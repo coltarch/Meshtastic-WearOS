@@ -702,6 +702,7 @@ export_tak_data_package
 external_notification
 external_notification_config
 external_power_short
+externally_powered
 factory_reset
 fair
 fallback_node_name
@@ -1074,6 +1075,7 @@ label_print_wifi
 label_with_unit
 last_heard_filter_label
 last_position_update
+last_seen
 latest_alpha_firmware
 latest_stable_firmware
 latitude
@@ -1615,6 +1617,7 @@ nfc_disabled
 nitrate
 nitrogen
 ### NO ###
+no
 no_bluetooth_devices_hint
 no_bluetooth_devices_seen
 no_custom_tile_sources_found
@@ -1693,6 +1696,7 @@ node_sort_last_heard
 node_sort_title
 node_sort_via_favorite
 node_sort_via_mqtt
+node_unavailable
 nodedb_reset
 ### NODES ###
 nodes
@@ -1733,6 +1737,7 @@ notifications_turn_on
 notifications_turn_on_summary
 now
 ### OFFLINE ###
+offline
 offline_maps
 offline_maps_empty
 offline_terrain_cache_detail
@@ -1747,11 +1752,13 @@ one_hour_short
 one_month
 one_week
 one_wire_temperature
+online
 only_favorites
 ### OPEN ###
 open_bluetooth_settings
 open_compass
 open_location_settings
+open_on_phone
 open_settings
 open_source_description
 open_source_libraries
@@ -2412,6 +2419,7 @@ two_weeks
 type
 type_a_message
 udp_enabled
+unavailable
 undo
 unit_dbm
 unit_khz
@@ -2467,11 +2475,47 @@ view_on_map
 view_release
 voltage
 warning
+watch_settings_title
 water_ph
 waypoint_delete
 waypoint_edit
 waypoint_new
 waypoint_received
+### WEAR ###
+wear_alternate_colors
+wear_maintenance
+wear_messages_badge_chats
+wear_messages_badge_dms
+wear_mode_change_continue
+wear_no_channels
+wear_no_channels_description
+wear_no_messages
+wear_no_nodes
+wear_no_nodes_description
+wear_node_card_content_description
+wear_node_snr
+wear_nodes_empty_favorites
+wear_nodes_tab_all
+wear_nodes_tab_favorites
+wear_nodes_title
+wear_phone_connection
+wear_phone_linked
+wear_phone_linked_description
+wear_phone_not_linked
+wear_phone_not_linked_description
+wear_private_messages
+wear_private_messages_description
+wear_quick_reply
+wear_refresh_from_phone
+wear_reply_mic_keys
+wear_sync_badge
+wear_sync_failed
+wear_sync_failed_description
+wear_sync_in_progress
+wear_sync_now
+wear_sync_retrying
+wear_waiting_first_sync
+wear_waiting_first_sync_description
 ### WEB ###
 web_bluetooth_unsupported
 web_database_asking_other_tab
@@ -2614,6 +2658,7 @@ xr_terrain_map
 xr_terrain_on_desk
 xr_terrain_unavailable
 xr_terrain_zoom
+yes
 you
 zh_CN
 zh_TW
@@ -3271,39 +3316,3 @@ schema_trafficmanagement_rate_limit_window_secs
 schema_trafficmanagement_rate_limit_window_secs_description
 schema_trafficmanagement_unknown_packet_threshold
 schema_trafficmanagement_unknown_packet_threshold_description
-
-### WEAR ###
-wear_alternate_colors
-wear_maintenance
-wear_messages_badge_chats
-wear_messages_badge_dms
-wear_mode_change_continue
-wear_no_channels
-wear_no_channels_description
-wear_no_messages
-wear_no_nodes
-wear_no_nodes_description
-wear_node_card_content_description
-wear_node_snr
-wear_nodes_empty_favorites
-wear_nodes_tab_all
-wear_nodes_tab_favorites
-wear_nodes_title
-wear_phone_connection
-wear_phone_linked
-wear_phone_linked_description
-wear_phone_not_linked
-wear_phone_not_linked_description
-wear_private_messages
-wear_private_messages_description
-wear_quick_reply
-wear_refresh_from_phone
-wear_reply_mic_keys
-wear_sync_badge
-wear_sync_failed
-wear_sync_failed_description
-wear_sync_in_progress
-wear_sync_now
-wear_sync_retrying
-wear_waiting_first_sync
-wear_waiting_first_sync_description

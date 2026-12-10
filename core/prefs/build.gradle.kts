@@ -19,7 +19,6 @@ plugins {
     alias(libs.plugins.meshtastic.kmp.library)
     alias(libs.plugins.meshtastic.kmp.web)
     alias(libs.plugins.meshtastic.metro)
-    alias(libs.plugins.meshtastic.koin)
 }
 
 kotlin {

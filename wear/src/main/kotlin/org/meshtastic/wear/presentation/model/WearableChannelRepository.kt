@@ -19,10 +19,8 @@ package org.meshtastic.wear.presentation.model
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.koin.core.annotation.Single
 import org.meshtastic.core.model.WearableChannel
 
-@Single
 class WearableChannelRepository {
     private val _syncedChannels = MutableStateFlow<List<WearableChannel>>(emptyList())
     val syncedChannels: StateFlow<List<WearableChannel>> = _syncedChannels.asStateFlow()

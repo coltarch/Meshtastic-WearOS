@@ -34,6 +34,8 @@ import kotlinx.coroutines.SupervisorJob
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.prefs.store.PrefsStore
 import org.meshtastic.core.prefs.store.asPrefsStore
+import org.meshtastic.core.prefs.watch.WatchPrefsImpl
+import org.meshtastic.core.repository.WatchPrefs
 
 /**
  * Metro binding container providing Android [PrefsStore] instances (each backed by a real [DataStore]) for each
@@ -138,12 +140,18 @@ object CorePrefsAndroidBindings {
         createPreferencesDataStore(context, dispatchers, legacyName = "filter-prefs", fileName = "filter_ds")
             .asFilterDataStore()
 
-    @Single
+    @Provides
+    @SingleIn(AppScope::class)
     fun provideWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
         createWatchDataStore(context, dispatchers)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWatchPrefs(dataStore: WatchDataStore, dispatchers: CoroutineDispatchers): WatchPrefs =
+        WatchPrefsImpl(dataStore, dispatchers)
 }
 
-internal fun createWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
+fun createWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
     createPreferencesDataStore(context, dispatchers, legacyName = "watch-prefs", fileName = "watch_ds")
         .asWatchDataStore()
 

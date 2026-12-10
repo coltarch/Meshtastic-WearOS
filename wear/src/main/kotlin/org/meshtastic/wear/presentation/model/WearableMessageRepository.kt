@@ -19,10 +19,8 @@ package org.meshtastic.wear.presentation.model
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.koin.core.annotation.Single
 import org.meshtastic.core.model.WearableMessage
 
-@Single
 class WearableMessageRepository {
     private val _syncedMessages = MutableStateFlow<List<WearableMessage>>(emptyList())
     val syncedMessages: StateFlow<List<WearableMessage>> = _syncedMessages.asStateFlow()

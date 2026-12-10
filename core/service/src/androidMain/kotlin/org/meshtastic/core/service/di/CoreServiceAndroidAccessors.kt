@@ -18,6 +18,7 @@ package org.meshtastic.core.service.di
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
+import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.state.RadioOperationLock
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.repository.LiveUpdatePrefs
@@ -28,14 +29,19 @@ import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.RadioLinks
+import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.core.service.ConversationShortcutPublisher
 import org.meshtastic.core.service.MeshServiceOrchestrator
 import org.meshtastic.core.service.QuickSettingsTileController
+import org.meshtastic.core.service.WearableSyncService
 
 /** Dependencies read by the Android framework components (services and receivers) that the system constructs. */
 @ContributesTo(AppScope::class)
 interface CoreServiceAndroidAccessors {
+    val wearableSyncService: WearableSyncService
+    val watchPrefs: WatchPrefs
+    val serviceScope: ServiceScope
     val meshPrefs: MeshPrefs
     val coroutineDispatchers: CoroutineDispatchers
     val meshNotificationManager: MeshNotificationManager

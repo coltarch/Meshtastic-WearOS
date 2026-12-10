@@ -21,7 +21,10 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
-import org.koin.core.annotation.Single
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /** Injectable seam for the Wearable Data Layer clients so synchronization can be tested without Play Services. */
 interface WearableClients {
@@ -31,8 +34,10 @@ interface WearableClients {
 }
 
 /** Production implementation backed by the Google Play Services Wearable clients. */
-@Single(binds = [WearableClients::class])
-class GmsWearableClients(context: Context) : WearableClients {
+@ContributesBinding(AppScope::class)
+@SingleIn(AppScope::class)
+@Inject
+class GmsWearableClients(private val context: Context) : WearableClients {
     override val dataClient: DataClient = Wearable.getDataClient(context.applicationContext)
     override val messageClient: MessageClient = Wearable.getMessageClient(context.applicationContext)
     override val capabilityClient: CapabilityClient = Wearable.getCapabilityClient(context.applicationContext)

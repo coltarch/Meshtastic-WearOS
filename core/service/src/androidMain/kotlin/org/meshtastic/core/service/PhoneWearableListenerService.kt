@@ -24,17 +24,27 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.koin.android.ext.android.inject
 import org.meshtastic.core.common.di.ServiceScope
+import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
+import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
 
 /** Listener that receives validated commands from a watch through the Wearable Message API. */
 class PhoneWearableListenerService : WearableListenerService() {
-    private val syncService: WearableSyncService by inject()
-    private val sendMessageUseCase: SendMessageUseCase by inject()
-    private val watchPrefs: WatchPrefs by inject()
-    private val serviceScope: ServiceScope by inject()
+    private val accessors by lazy { graphAccessor<CoreServiceAndroidAccessors>() }
+    private val syncService: WearableSyncService
+        get() = accessors.wearableSyncService
+
+    private val sendMessageUseCase: SendMessageUseCase
+        get() = accessors.sendMessageUseCase
+
+    private val watchPrefs: WatchPrefs
+        get() = accessors.watchPrefs
+
+    private val serviceScope: ServiceScope
+        get() = accessors.serviceScope
+
     private val failureLogger = WearableFailureLogger(Logger.withTag("PhoneWearableListenerService"))
     private val router = WearableIncomingActionRouter()
     private val handler by lazy {

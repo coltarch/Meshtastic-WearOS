@@ -16,10 +16,9 @@
  */
 package org.meshtastic.wear.di
 
-import android.app.Application
-import org.koin.core.annotation.KoinViewModel
-import org.koin.core.annotation.Module
-import org.koin.core.annotation.Single
+import org.koin.core.module.Module
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
 import org.meshtastic.wear.data.PlayServicesWearDataLayerClient
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.data.WearDataLayerClient
@@ -35,50 +34,28 @@ import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 
 /** Phone-synchronized graph. No direct-radio, database, network, USB, or worker definitions are included. */
-@Module
-class WearCompanionModule {
-    @Single fun provideCompanionGraphMarker(): CompanionGraphMarker = CompanionGraphMarker
-
-    @Single
-    fun provideDataLayerClient(
-        application: Application,
-        syncStateHolder: WearCompanionSyncStateHolder,
-    ): WearDataLayerClient = PlayServicesWearDataLayerClient(application, syncStateHolder)
-
-    @KoinViewModel
-    fun provideChannelsViewModel(
-        repository: WearableChannelRepository,
-        dataLayerClient: WearDataLayerClient,
-    ): ChannelsViewModel = ChannelsViewModel(repository, dataLayerClient)
-
-    @KoinViewModel
-    fun provideMessagesViewModel(
-        repository: WearableMessageRepository,
-        channelRepository: WearableChannelRepository,
-        dataLayerClient: WearDataLayerClient,
-    ): MessagesViewModel = MessagesViewModel(repository, channelRepository, dataLayerClient)
-
-    @KoinViewModel
-    fun provideChatViewModel(
-        repository: WearableMessageRepository,
-        channelRepository: WearableChannelRepository,
-        quickReplyRepository: WearableQuickReplyRepository,
-        dataLayerClient: WearDataLayerClient,
-    ): ChatViewModel = ChatViewModel(repository, channelRepository, quickReplyRepository, dataLayerClient)
-
-    @KoinViewModel
-    fun provideNodesViewModel(
-        repository: WearableNodeRepository,
-        dataLayerClient: WearDataLayerClient,
-    ): NodesViewModel = NodesViewModel(repository, dataLayerClient)
-
-    @KoinViewModel
-    fun provideNodeDetailsViewModel(dataLayerClient: WearDataLayerClient): NodeDetailsViewModel =
-        NodeDetailsViewModel(dataLayerClient)
-
-    @KoinViewModel
-    fun provideCompanionConnectionViewModel(dataLayerClient: WearDataLayerClient): CompanionConnectionViewModel =
-        CompanionConnectionViewModel(dataLayerClient)
+internal fun wearCompanionModule(): Module = module {
+    single { CompanionGraphMarker }
+    single<WearDataLayerClient> { PlayServicesWearDataLayerClient(get(), get<WearCompanionSyncStateHolder>()) }
+    viewModel { ChannelsViewModel(get<WearableChannelRepository>(), get<WearDataLayerClient>()) }
+    viewModel {
+        MessagesViewModel(
+            get<WearableMessageRepository>(),
+            get<WearableChannelRepository>(),
+            get<WearDataLayerClient>(),
+        )
+    }
+    viewModel {
+        ChatViewModel(
+            get<WearableMessageRepository>(),
+            get<WearableChannelRepository>(),
+            get<WearableQuickReplyRepository>(),
+            get<WearDataLayerClient>(),
+        )
+    }
+    viewModel { NodesViewModel(get<WearableNodeRepository>(), get<WearDataLayerClient>()) }
+    viewModel { NodeDetailsViewModel(get<WearDataLayerClient>()) }
+    viewModel { CompanionConnectionViewModel(get<WearDataLayerClient>()) }
 }
 
-data object CompanionGraphMarker
+internal data object CompanionGraphMarker

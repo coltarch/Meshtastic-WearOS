@@ -79,48 +79,52 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
-        for (event in dataEvents) {
-            if (event.type == DataEvent.TYPE_CHANGED) {
-                val path = event.dataItem.uri.path
-                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+        try {
+            for (event in dataEvents) {
+                if (event.type == DataEvent.TYPE_CHANGED) {
+                    val path = event.dataItem.uri.path
+                    val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
 
-                when (path) {
-                    "/nodes" -> {
-                        val nodesJson = dataMap.getString("nodes_json")
-                        if (nodesJson != null) {
-                            dispatchWhenCompanion { handleNodesJson(nodesJson) }
+                    when (path) {
+                        "/nodes" -> {
+                            val nodesJson = dataMap.getString("nodes_json")
+                            if (nodesJson != null) {
+                                dispatchWhenCompanion { handleNodesJson(nodesJson) }
+                            }
                         }
-                    }
 
-                    "/messages" -> {
-                        val messagesJson = dataMap.getString("messages_json")
-                        if (messagesJson != null) {
-                            dispatchWhenCompanion { handleMessagesJson(messagesJson) }
+                        "/messages" -> {
+                            val messagesJson = dataMap.getString("messages_json")
+                            if (messagesJson != null) {
+                                dispatchWhenCompanion { handleMessagesJson(messagesJson) }
+                            }
                         }
-                    }
 
-                    "/channels" -> {
-                        val channelsJson = dataMap.getString("channels_json")
-                        if (channelsJson != null) {
-                            dispatchWhenCompanion { handleChannelsJson(channelsJson) }
+                        "/channels" -> {
+                            val channelsJson = dataMap.getString("channels_json")
+                            if (channelsJson != null) {
+                                dispatchWhenCompanion { handleChannelsJson(channelsJson) }
+                            }
                         }
-                    }
 
-                    "/quick_replies" -> {
-                        val repliesJson = dataMap.getString("quick_replies_json")
-                        if (repliesJson != null) {
-                            dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
+                        "/quick_replies" -> {
+                            val repliesJson = dataMap.getString("quick_replies_json")
+                            if (repliesJson != null) {
+                                dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
+                            }
                         }
-                    }
 
-                    "/radio_status" -> {
-                        val statusJson = dataMap.getString("radio_status_json")
-                        if (statusJson != null) {
-                            dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
+                        "/radio_status" -> {
+                            val statusJson = dataMap.getString("radio_status_json")
+                            if (statusJson != null) {
+                                dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
+                            }
                         }
                     }
                 }
             }
+        } finally {
+            dataEvents.release()
         }
     }
 

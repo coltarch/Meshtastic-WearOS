@@ -25,6 +25,9 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.PutDataRequest
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -48,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.di.CoroutineDispatchers
@@ -79,7 +81,8 @@ import kotlinx.coroutines.channels.Channel as CoroutineChannel
 import org.meshtastic.core.model.Channel as MeshChannel
 
 /** Synchronizes phone repositories with connected Wear OS nodes through the Wearable Data Layer. */
-@Single
+@Inject
+@SingleIn(AppScope::class)
 @Suppress("TooManyFunctions", "LongParameterList", "SpreadOperator")
 class WearableSyncService(
     clients: WearableClients,
@@ -242,13 +245,6 @@ class WearableSyncService(
         }
 
         val preferences = watchPrefs.syncPreferences.value
-        if (!preferences.hasEnabledCategory) {
-            // Nothing is enabled, so there is nothing to sync — but a watch that asked for the sync
-            // still needs a terminal answer instead of a timeout.
-            targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it)) }
-            return
-        }
-
         watchSyncStateHolder.checkingConnection()
         val reachableNodes =
             capabilityClient
@@ -274,6 +270,25 @@ class WearableSyncService(
         val targetNodeIds = targetNodes.map { it.id }
 
         val syncPlan = preferences.toSyncPlan()
+        if (!preferences.hasEnabledCategory) {
+            val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds)
+            val allClearsSent = clearDisabledCategories(syncPlan.disabledCategories, targetNodeIds)
+            if (startSent && allClearsSent) {
+                val completedAtMillis = nowMillis
+                if (sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds)) {
+                    watchSyncStateHolder.syncSucceeded(completedAtMillis)
+                    watchPrefs.setLastSuccessfulSyncMillis(completedAtMillis)
+                } else {
+                    sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds)
+                    watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
+                }
+            } else {
+                sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds)
+                watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
+            }
+            return
+        }
+
         val totalStages = syncPlan.totalStages
 
         val nodesMap = nodeRepository.nodeDBbyNum.value

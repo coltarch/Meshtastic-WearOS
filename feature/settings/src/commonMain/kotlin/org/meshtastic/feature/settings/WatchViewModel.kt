@@ -18,9 +18,12 @@ package org.meshtastic.feature.settings
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchConnectionError
 import org.meshtastic.core.repository.WatchConnectionState
@@ -31,7 +34,8 @@ import org.meshtastic.core.repository.WatchSyncState
 import org.meshtastic.core.repository.WatchSyncStateHolder
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 
-@KoinViewModel
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class WatchViewModel(private val watchPrefs: WatchPrefs, private val watchSyncStateHolder: WatchSyncStateHolder) :
     ViewModel() {
     val uiState: StateFlow<WatchSettingsUiState> =
