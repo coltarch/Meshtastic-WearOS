@@ -28,9 +28,10 @@ import org.meshtastic.core.prefs.watch.WatchPrefsImpl
 import org.meshtastic.core.repository.WatchPrefs
 
 /** Platform bindings needed by the companion-only Wear application. */
+@Suppress("InjectDispatcher") // Composition root: creates the dispatchers that consumers inject.
 internal fun wearPlatformModule(): Module = module {
     single { CoroutineDispatchers(io = Dispatchers.IO, main = Dispatchers.Main, default = Dispatchers.Default) }
     single<WatchDataStore> { createWatchDataStore(get(), get()) }
-    single<WatchPrefs> { WatchPrefsImpl(get(), get()) }
+    single<WatchPrefs> { WatchPrefsImpl(get(), get<ApplicationCoroutineScope>()) }
     single<ApplicationCoroutineScope> { ApplicationCoroutineScopeImpl() }
 }

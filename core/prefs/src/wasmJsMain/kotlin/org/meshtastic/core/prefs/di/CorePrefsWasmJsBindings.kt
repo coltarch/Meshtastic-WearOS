@@ -84,4 +84,8 @@ object CorePrefsWasmJsBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun provideFilterDataStore(): FilterDataStore = LocalStoragePrefsStore("filter_ds").asFilterDataStore()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWatchDataStore(): WatchDataStore = LocalStoragePrefsStore("watch_ds").asWatchDataStore()
 }

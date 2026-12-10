@@ -24,7 +24,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import okio.Path
-import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.di.asWatchDataStore
 import org.meshtastic.core.prefs.store.asPrefsStore
@@ -55,11 +54,13 @@ class WatchPrefsImplTest {
             PreferenceDataStoreFactory.createWithPath(
                 scope = testScope,
                 produceFile = { tmpDir / "test.preferences_pb" },
-            ).asPrefsStore().asWatchDataStore()
+            )
+                .asPrefsStore()
+                .asWatchDataStore()
         prefs =
             WatchPrefsImpl(
                 dataStore,
-                CoroutineDispatchers(testDispatcher, testDispatcher, testDispatcher),
+                testScope.backgroundScope,
             )
     }
 
@@ -133,9 +134,10 @@ class WatchPrefsImplTest {
         )
         assertEquals(
             false,
-            dataStore.data.first {
-                it[WatchPrefsImpl.KEY_SYNC_MESSAGES] == false
-            }[WatchPrefsImpl.KEY_SYNC_MESSAGES],
+            dataStore.data
+                .first {
+                    it[WatchPrefsImpl.KEY_SYNC_MESSAGES] == false
+                }[WatchPrefsImpl.KEY_SYNC_MESSAGES],
         )
         dataStore.data.first { it[WatchPrefsImpl.KEY_SYNC_RADIO_STATUS] == false }
 
@@ -153,9 +155,7 @@ class WatchPrefsImplTest {
         val restored =
             WatchPrefsImpl(
                 dataStore,
-                UnconfinedTestDispatcher(testScope.testScheduler).let { dispatcher ->
-                    CoroutineDispatchers(dispatcher, dispatcher, dispatcher)
-                },
+                testScope.backgroundScope,
             )
         assertEquals(prefs.syncPreferences.value, restored.syncPreferences.first { !it.hasEnabledCategory })
         assertEquals(
@@ -170,9 +170,7 @@ class WatchPrefsImplTest {
         dataStore.edit { it[WatchPrefsImpl.KEY_MESSAGE_LIMIT] = "100" }
         assertEquals(
             RecentMessageLimit.ONE_HUNDRED,
-            prefs.syncPreferences
-                .first { it.recentMessageLimit == RecentMessageLimit.ONE_HUNDRED }
-                .recentMessageLimit,
+            prefs.syncPreferences.first { it.recentMessageLimit == RecentMessageLimit.ONE_HUNDRED }.recentMessageLimit,
         )
 
         dataStore.edit { it[WatchPrefsImpl.KEY_MESSAGE_LIMIT] = "FUTURE_LIMIT" }
@@ -180,9 +178,7 @@ class WatchPrefsImplTest {
 
         assertEquals(
             RecentMessageLimit.TWENTY_FIVE,
-            prefs.syncPreferences
-                .first { it.recentMessageLimit == RecentMessageLimit.TWENTY_FIVE }
-                .recentMessageLimit,
+            prefs.syncPreferences.first { it.recentMessageLimit == RecentMessageLimit.TWENTY_FIVE }.recentMessageLimit,
         )
     }
 

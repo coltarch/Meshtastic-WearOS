@@ -24,8 +24,7 @@ import android.os.Process
 import co.touchlab.kermit.Logger
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -34,6 +33,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.meshtastic.core.common.ContextServices
+import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.repository.WATCH_COMPANION_SYNC_CAPABILITY
 import org.meshtastic.core.repository.WatchPrefs
@@ -48,7 +48,7 @@ import kotlin.time.Duration.Companion.seconds
 private const val RESTART_PROCESS_SUFFIX = ":restart"
 
 class WearApplication : Application() {
-    private val applicationJob = SupervisorJob()
+    private var applicationScope: ApplicationCoroutineScope? = null
     private lateinit var dispatchers: CoroutineDispatchers
 
     override fun onCreate() {
@@ -61,7 +61,7 @@ class WearApplication : Application() {
 
         val standaloneSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
         val startupState = GlobalContext.get().get<WearStartupState>()
-        val applicationScope = CoroutineScope(applicationJob + dispatchers.default)
+        val applicationScope = GlobalContext.get().get<ApplicationCoroutineScope>().also { applicationScope = it }
         applicationScope.launch {
             try {
                 val storedMode = readStoredMode()
@@ -146,7 +146,7 @@ class WearApplication : Application() {
     }
 
     override fun onTerminate() {
-        applicationJob.cancel()
+        applicationScope?.cancel()
         super.onTerminate()
     }
 
