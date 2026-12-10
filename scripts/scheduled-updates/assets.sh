@@ -5,7 +5,7 @@
 set -e
 
 assets_dir=androidApp/src/main/assets
-keys=(firmware hardware event_firmware device_links bootloader_quirks maintenance_uf2)
+keys=(firmware hardware event_firmware device_links bootloader_quirks maintenance_uf2 mqtt_roots)
 
 # `compare` is the jq filter both copies are diffed through and `write` the one the new copy is written through
 # (empty copies it as served). Each `guards` line is a jq count that must not be 0, so a degraded response never
@@ -26,6 +26,10 @@ asset() {
       url=https://api.meshtastic.org/resource/deviceHardware
       fetching="device hardware data" api="hardware API" skipping="hardware update" subject="hardware list"
       compare=. write=""
+      # Each nrf52840 row's softDevice gates factory erase, so a catalog that drops the field fails closed.
+      guards='[.[] | select(.architecture == "nrf52840")] | if all(has("softDevice")) then map(select(.softDevice != null)) | length else 0 end'
+      guard_warning="Hardware API returned nrf52840 rows without softDevice. Skipping to protect the bundled seed."
+      guard_detail="nrf52840 rows missing softDevice from hardware API"
       ;;
     event_firmware)
       file=event_firmware.json
@@ -48,11 +52,11 @@ asset() {
       file=device_bootloader_ota_quirks.json
       url=https://api.meshtastic.org/resource/bootloaderOtaQuirks
       fetching="bootloader OTA quirks" api="bootloader quirks API" skipping="quirks update" subject="bootloader quirks"
-      compare=. write=.
-      # softDeviceVariants gates a destructive flash, so it fails closed.
-      guards='if (.softDeviceVariants | type) == "array" then (.softDeviceVariants | length) else 0 end'
-      guard_warning="Bootloader quirks API returned no softDeviceVariants. Skipping to protect the bundled seed."
-      guard_detail="empty softDeviceVariants from bootloader quirks API"
+      # softDeviceVariants is derived from the hardware catalog, where the app reads each board's SoftDevice.
+      compare='del(.softDeviceVariants)' write='del(.softDeviceVariants)'
+      guards='if (.devices | type) == "array" then (.devices | length) else 0 end'
+      guard_warning="Bootloader quirks API returned no devices. Skipping to protect the bundled seed."
+      guard_detail="empty devices from bootloader quirks API"
       ;;
     maintenance_uf2)
       file=maintenance_uf2.json
@@ -66,6 +70,16 @@ asset() {
 if (.erase | type) == "object" and (.erase.nrf52Bootloader | type) == "object" then 1 else 0 end'
       guard_warning="Maintenance UF2 API response is missing the erase set (incl. erase.nrf52Bootloader) or board map. Skipping to protect the bundled seed."
       guard_detail="degraded maintenance UF2 manifest (no erase set, no erase.nrf52Bootloader, or empty board map)"
+      ;;
+    mqtt_roots)
+      file=mqtt_roots.json
+      url=https://api.meshtastic.org/resource/mqttRoots
+      fetching="MQTT root directory" api="MQTT roots API" skipping="MQTT roots update" subject="MQTT root directory"
+      compare=. write=.
+      # Counts the subdivision names under every country, so `{"US": {}}` trips it like a missing map.
+      guards='if (.subdivisionSegments | type) == "object" then ([.subdivisionSegments[] | objects | length] | add // 0) else 0 end'
+      guard_warning="MQTT roots API returned no subdivisionSegments mappings. Skipping to protect the bundled seed."
+      guard_detail="empty subdivisionSegments mappings from MQTT roots API"
       ;;
     *)
       echo "unknown asset: $1" >&2
@@ -86,7 +100,7 @@ guard_tripped() {
   while IFS= read -r expr; do
     [ -n "$expr" ] || continue
     count=$(jq -r "$expr" "$tmp" 2>/dev/null || echo 0)
-    if [ "$count" -eq 0 ]; then
+    if ! [[ "$count" =~ ^[0-9]+$ ]] || [ "$count" -eq 0 ]; then
       return 0
     fi
   done <<< "$guards"
@@ -99,13 +113,15 @@ fetch() {
   tmp=/tmp/new_$file
 
   echo "Fetching latest $fetching..."
-  http_code=$(curl -s --max-time 90 -o "$tmp" -w '%{http_code}' "$url" || true)
+  # The query string is a fresh CDN cache key; Cloudflare ignores a no-cache request header.
+  http_code=$(curl -s --max-time 90 -o "$tmp" -w '%{http_code}' "$url?_=$(date +%s)" || true)
   http_code="${http_code:-0}"
 
   if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
     echo "::warning::${api^} returned HTTP $http_code. Skipping $skipping."
     output error "HTTP $http_code from $api"
-  elif ! jq empty "$tmp" 2>/dev/null; then
+  # -e also rejects an empty body, which `jq empty` accepts.
+  elif ! jq -e . "$tmp" >/dev/null 2>&1; then
     echo "::warning::${api^} returned invalid JSON data. Skipping $skipping."
     output error "Invalid JSON response from $api"
   elif guard_tripped; then

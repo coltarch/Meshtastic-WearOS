@@ -15,7 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-plugins { alias(libs.plugins.meshtastic.kmp.feature) }
+plugins {
+    alias(libs.plugins.meshtastic.kmp.feature)
+    alias(libs.plugins.meshtastic.kmp.web)
+}
 
 kotlin {
     // No withHostTest: commonTest holds Compose UI tests, which NPE on the host-test stubs' null Build.FINGERPRINT.
@@ -40,8 +43,6 @@ kotlin {
             implementation(libs.jetbrains.compose.material3.adaptive.navigation3)
         }
 
-        androidMain.dependencies { implementation(libs.androidx.work.runtime.ktx) }
-
         commonTest.dependencies { implementation(libs.compose.multiplatform.ui.test) }
 
         jvmTest.dependencies { implementation(compose.desktop.currentOs) }
@@ -49,3 +50,11 @@ kotlin {
 }
 
 // Gradle's KMP variant resolution follows `available-at` redirects in module
+
+// Compose UI tests that find no displayed node or cannot inject input in headless Chrome, or that read string
+// resources, which the browser test page does not serve.
+meshtasticWeb.browserTestExclusions.addAll(
+    "*MessageItemTest.*",
+    "*ReactionDialogTest.*",
+    "*ContactsSelectionToolbarTest.*",
+)

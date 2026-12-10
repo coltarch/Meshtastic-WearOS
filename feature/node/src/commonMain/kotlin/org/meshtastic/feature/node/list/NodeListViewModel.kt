@@ -18,7 +18,16 @@ package org.meshtastic.feature.node.list
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +36,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.common.util.LocaleUnitsProvider
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.common.util.TemperatureUnit
@@ -36,6 +44,8 @@ import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.NodeListDensity
 import org.meshtastic.core.model.NodeSortOption
+import org.meshtastic.core.model.effectiveLongName
+import org.meshtastic.core.model.heroImageFile
 import org.meshtastic.core.repository.AdminController
 import org.meshtastic.core.repository.ConnectionStateProvider
 import org.meshtastic.core.repository.DeviceHardwareRepository
@@ -51,23 +61,31 @@ import org.meshtastic.feature.node.domain.usecase.GetFilteredNodesUseCase
 import org.meshtastic.proto.ChannelSet
 import org.meshtastic.proto.Config
 
-@Suppress("LongParameterList")
-@KoinViewModel
+@Suppress("LongParameterList", "TooManyFunctions")
+@AssistedInject
 class NodeListViewModel(
-    private val savedStateHandle: SavedStateHandle,
+    @Assisted private val savedStateHandle: SavedStateHandle,
     private val nodeRepository: NodeRepository,
     private val radioConfigRepository: RadioConfigRepository,
-    private val connectionStateProvider: ConnectionStateProvider,
+    connectionStateProvider: ConnectionStateProvider,
     private val adminController: AdminController,
-    private val radioInterfaceService: RadioInterfaceService,
+    radioInterfaceService: RadioInterfaceService,
     private val deviceHardwareRepository: DeviceHardwareRepository,
     val nodeManagementActions: NodeManagementActions,
     private val nodeRequestActions: NodeRequestActions,
-    private val getFilteredNodesUseCase: GetFilteredNodesUseCase,
+    getFilteredNodesUseCase: GetFilteredNodesUseCase,
     val nodeFilterPreferences: NodeFilterPreferences,
     private val nodeManager: NodeManager,
     localeUnitsProvider: LocaleUnitsProvider,
 ) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(NodeListViewModel::class)
+    @ContributesIntoMap(AppScope::class)
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): NodeListViewModel = create(extras.createSavedStateHandle())
+
+        fun create(savedStateHandle: SavedStateHandle): NodeListViewModel
+    }
 
     val ourNodeInfo: StateFlow<Node?> = nodeRepository.ourNodeInfo
 
@@ -170,6 +188,15 @@ class NodeListViewModel(
             }
         }
 
+    /** The nodes the unheard banner offers for removal: see [selectRemovableUnheardNodes], less the ones kept. */
+    val unheardBannerNodes: StateFlow<List<Node>> =
+        combine(unfilteredNodeList, ourNodeInfo, nodeFilterPreferences.keptUnheardNodes) { nodes, ourNode, kept ->
+            selectRemovableUnheardNodes(nodes, ourNode?.num).filterNot { it.num in kept }
+        }
+            .stateInWhileSubscribed(initialValue = emptyList())
+
+    fun keepUnheardNodes(nodes: List<Node>) = nodeFilterPreferences.keepUnheardNodes(nodes.mapTo(HashSet()) { it.num })
+
     private val _deviceImageUrls = MutableStateFlow<Map<Int, String>>(emptyMap())
 
     /** Maps hw_model int value → device image URL from the flasher CDN. */
@@ -185,11 +212,29 @@ class NodeListViewModel(
                 }
             }
         }
+        // A kept node that is heard again leaves the kept set, so a later LoRa change offers it again. Reads the raw
+        // rows, and only once they are authoritative: unfilteredNodeList shows every node heard until then.
+        viewModelScope.launch {
+            combine(nodeRepository.getNodes(), unheardFilterAllowed, nodeFilterPreferences.keptUnheardNodes) {
+                    nodes,
+                    authoritative,
+                    kept,
+                ->
+                if (!authoritative || kept.isEmpty()) {
+                    emptySet()
+                } else {
+                    nodes.filter { it.num in kept && it.heardOnCurrentLora }.mapTo(HashSet()) { it.num }
+                }
+            }
+                .collect { heardAgain ->
+                    if (heardAgain.isNotEmpty()) nodeFilterPreferences.forgetKeptUnheardNodes(heardAgain)
+                }
+        }
     }
 
     private suspend fun resolveDeviceImageUrl(hwModel: Int) {
         val hw = deviceHardwareRepository.getDeviceHardwareByModel(hwModel).getOrNull() ?: return
-        val imageFile = hw.images?.getOrNull(1) ?: hw.images?.getOrNull(0) ?: return
+        val imageFile = hw.heroImageFile ?: return
         val url = "$FLASHER_DEVICE_IMAGE_BASE_URL$imageFile"
         _deviceImageUrls.value = _deviceImageUrls.value + (hwModel to url)
     }
@@ -216,9 +261,13 @@ class NodeListViewModel(
 
     fun ignoreNode(node: Node) = nodeManagementActions.requestIgnoreNode(viewModelScope, node)
 
+    fun setNodeDisplayName(nodeNum: Int, displayName: String) {
+        safeLaunch(tag = "setNodeDisplayName") { nodeManagementActions.setNodeDisplayName(nodeNum, displayName) }
+    }
+
     fun muteNode(node: Node) = nodeManagementActions.requestMuteNode(viewModelScope, node)
 
-    fun removeNode(node: Node) = nodeManagementActions.requestRemoveNode(viewModelScope, node)
+    fun removeNodes(nodes: List<Node>) = nodeManagementActions.requestRemoveNodes(viewModelScope, nodes)
 
     /** Returns the contact key for navigating to a direct message conversation with this node. */
     fun getDirectMessageRoute(node: Node): String {
@@ -233,7 +282,7 @@ class NodeListViewModel(
 
     /** Initiates a trace route request to the specified node. */
     fun traceRoute(node: Node) {
-        safeLaunch(tag = "requestTraceroute") { nodeRequestActions.requestTraceroute(node.num, node.user.long_name) }
+        safeLaunch(tag = "requestTraceroute") { nodeRequestActions.requestTraceroute(node.num, node.effectiveLongName) }
     }
 
     companion object {

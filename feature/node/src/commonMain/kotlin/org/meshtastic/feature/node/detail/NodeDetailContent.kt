@@ -36,9 +36,11 @@ import org.meshtastic.core.model.FirmwareRelease
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.loading
+import org.meshtastic.core.ui.component.ListScrollbar
 import org.meshtastic.feature.node.component.AdministrationSection
 import org.meshtastic.feature.node.component.DeviceActions
 import org.meshtastic.feature.node.component.DeviceLinksSection
+import org.meshtastic.feature.node.component.DisplayNameSection
 import org.meshtastic.feature.node.component.NodeDetailsSection
 import org.meshtastic.feature.node.component.NodeMenuAction
 import org.meshtastic.feature.node.component.NotesSection
@@ -57,20 +59,27 @@ fun NodeDetailContent(
     onAction: (NodeDetailAction) -> Unit,
     onFirmwareSelect: (FirmwareRelease) -> Unit,
     onSaveNotes: (Int, String) -> Unit,
+    onSaveDisplayName: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    trackedInLiveUpdate: Boolean? = null,
 ) {
     Crossfade(targetState = uiState.node != null, label = "NodeDetailContent", modifier = modifier) { isNodePresent ->
         if (isNodePresent && uiState.node != null) {
-            NodeDetailList(
-                node = uiState.node,
-                ourNode = uiState.ourNode,
-                uiState = uiState,
-                listState = listState,
-                onAction = onAction,
-                onFirmwareSelect = onFirmwareSelect,
-                onSaveNotes = onSaveNotes,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                NodeDetailList(
+                    node = uiState.node,
+                    ourNode = uiState.ourNode,
+                    uiState = uiState,
+                    listState = listState,
+                    onAction = onAction,
+                    onFirmwareSelect = onFirmwareSelect,
+                    onSaveNotes = onSaveNotes,
+                    onSaveDisplayName = onSaveDisplayName,
+                    trackedInLiveUpdate = trackedInLiveUpdate,
+                )
+                ListScrollbar(listState)
+            }
         } else {
             val loadingDescription = stringResource(Res.string.loading)
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -93,7 +102,9 @@ fun NodeDetailList(
     onAction: (NodeDetailAction) -> Unit,
     onFirmwareSelect: (FirmwareRelease) -> Unit,
     onSaveNotes: (Int, String) -> Unit,
+    onSaveDisplayName: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
+    trackedInLiveUpdate: Boolean? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -110,6 +121,8 @@ fun NodeDetailList(
                 onRequestUserInfo = {
                     onAction(NodeDetailAction.HandleNodeMenuAction(NodeMenuAction.RequestUserInfo(node)))
                 },
+                hasDeviceModel = uiState.metricsState.hasDeviceModel,
+                onOpenDeviceModel = { onAction(NodeDetailAction.OpenDeviceModel(it)) },
             )
         }
         if (uiState.metricsState.deviceLinks.isNotEmpty()) {
@@ -121,6 +134,7 @@ fun NodeDetailList(
                 ourNode = ourNode,
                 lastTracerouteTime = uiState.lastTracerouteTime,
                 lastRequestNeighborsTime = uiState.lastRequestNeighborsTime,
+                canRequestNeighborInfo = uiState.metricsState.canRequestNeighborInfo,
                 availableLogs = uiState.availableLogs,
                 onAction = onAction,
                 displayUnits = uiState.metricsState.displayUnits,
@@ -128,8 +142,10 @@ fun NodeDetailList(
                 isLocal = uiState.metricsState.isLocal,
                 hasConversation = uiState.hasConversation,
                 airQualityHistory = uiState.metricsState.airQualityMetrics,
+                trackedInLiveUpdate = trackedInLiveUpdate,
             )
         }
+        item { DisplayNameSection(node = node, onSaveDisplayName = onSaveDisplayName) }
         item { NotesSection(node = node, onSaveNotes = onSaveNotes) }
         if (!uiState.metricsState.isManaged) {
             item {

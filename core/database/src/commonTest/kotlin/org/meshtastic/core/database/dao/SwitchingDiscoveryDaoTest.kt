@@ -39,9 +39,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Regression for #6235: the DAO Koin hands to `feature:discovery` used to be pinned to the injection-time database, so
- * a device/DB switch left long-lived consumers reading (and writing!) the old DB. [SwitchingDiscoveryDao] must resolve
- * the active database per call/collection instead.
+ * Regression for #6235: the DAO the graph hands to `feature:discovery` used to be pinned to the injection-time
+ * database, so a device/DB switch left long-lived consumers reading (and writing!) the old DB. [SwitchingDiscoveryDao]
+ * must resolve the active database per call/collection instead.
  */
 class SwitchingDiscoveryDaoTest {
 
@@ -207,7 +207,7 @@ class SwitchingDiscoveryDaoTest {
         private var writesAvailable = true
         override val currentDb: StateFlow<MeshtasticDatabase> = _currentDb
 
-        override fun <T> observeCurrentDb(query: (MeshtasticDatabase) -> Flow<T>): Flow<T> =
+        override fun <T> observeCurrentDb(name: String?, query: (MeshtasticDatabase) -> Flow<T>): Flow<T> =
             currentDb.flatMapLatest(query)
 
         override suspend fun <T> withReadDb(block: suspend (MeshtasticDatabase) -> T): T = block(_currentDb.value)

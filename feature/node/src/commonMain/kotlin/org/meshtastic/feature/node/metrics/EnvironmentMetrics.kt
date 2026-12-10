@@ -37,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +47,7 @@ import org.meshtastic.core.common.util.MetricFormatter
 import org.meshtastic.core.common.util.NumberFormatter
 import org.meshtastic.core.common.util.formatString
 import org.meshtastic.core.model.TelemetryType
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.util.TimeConstants.MS_PER_SEC
 import org.meshtastic.core.model.util.adcVoltage
 import org.meshtastic.core.model.util.oneWireTemperature
@@ -114,7 +114,7 @@ fun EnvironmentMetricsScreen(viewModel: MetricsViewModel, onNavigateUp: () -> Un
         onNavigateUp = onNavigateUp,
         telemetryType = TelemetryType.ENVIRONMENT,
         titleRes = Res.string.env_metrics_log,
-        nodeName = state.node?.user?.long_name ?: "",
+        nodeName = state.node?.effectiveLongName.orEmpty(),
         data = filteredTelemetries,
         timeProvider = { it.time.toDouble() },
         infoData = listOf(InfoDialogData(Res.string.iaq, Res.string.iaq_definition, Environment.IAQ.color)),
@@ -204,7 +204,7 @@ private fun HumidityAndBarometricPressureDisplay(envMetrics: org.meshtastic.prot
                         text =
                         "${stringResource(
                             Res.string.humidity,
-                        )} ${MetricFormatter.percent(humidity, decimalPlaces = 2)}",
+                        )} ${MetricFormatter.percent(humidity, decimalPlaces = 0)}",
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(vertical = 0.dp),
@@ -216,7 +216,7 @@ private fun HumidityAndBarometricPressureDisplay(envMetrics: org.meshtastic.prot
                     MetricIndicator(Environment.BAROMETRIC_PRESSURE.color)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = MetricFormatter.pressure(pressure, decimalPlaces = 2),
+                        text = MetricFormatter.pressure(pressure, decimalPlaces = 1),
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(vertical = 0.dp),
@@ -333,7 +333,7 @@ private fun VoltageCurrentDisplay(envMetrics: org.meshtastic.proto.EnvironmentMe
                     text =
                     "${stringResource(
                         Res.string.current,
-                    )} ${MetricFormatter.current(currentValue, decimalPlaces = 2)}",
+                    )} ${MetricFormatter.current(currentValue, decimalPlaces = 1)}",
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelLarge,
                 )
@@ -367,7 +367,7 @@ private fun GasCompositionDisplay(envMetrics: org.meshtastic.proto.EnvironmentMe
                     MetricIndicator(Environment.GAS_RESISTANCE.color)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = formatString("%s %.2f Ohm", stringResource(Res.string.gas_resistance), gasResistance),
+                        text = formatString("%s %.2f MΩ", stringResource(Res.string.gas_resistance), gasResistance),
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -380,13 +380,13 @@ private fun GasCompositionDisplay(envMetrics: org.meshtastic.proto.EnvironmentMe
 @Composable
 private fun RadiationDisplay(envMetrics: org.meshtastic.proto.EnvironmentMetrics) {
     envMetrics.radiation?.let { radiation ->
-        if (!radiation.isNaN() && radiation > 0f) {
+        if (!radiation.isNaN()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MetricIndicator(Environment.RADIATION.color)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = formatString("%s %.2f µR/h", stringResource(Res.string.radiation), radiation),
+                        text = formatString("%s %.1f µR/h", stringResource(Res.string.radiation), radiation),
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -599,7 +599,7 @@ private fun EnvironmentMetricsCard(
 }
 
 @Composable
-private fun EnvironmentMetricsContent(
+internal fun EnvironmentMetricsContent(
     telemetry: Telemetry,
     environmentDisplayFahrenheit: Boolean,
     isImperial: Boolean,
@@ -613,7 +613,6 @@ private fun EnvironmentMetricsContent(
             Text(
                 text = timeTextOverride ?: DateFormatter.formatDateTime(time),
                 style = MaterialTheme.typography.titleMediumEmphasized,
-                fontWeight = FontWeight.Bold,
             )
             TemperatureDisplay(envMetrics, environmentDisplayFahrenheit)
         }

@@ -18,8 +18,11 @@ package org.meshtastic.feature.firmware
 
 import org.meshtastic.core.common.util.CommonUri
 import org.meshtastic.core.model.DeviceHardware
+import org.meshtastic.core.model.DeviceVersion
+import org.meshtastic.core.model.FirmwareRelease
 import org.meshtastic.core.model.MaintenanceUf2Manifest
 import org.meshtastic.core.model.SoftDeviceVariant
+import org.meshtastic.core.model.asDeviceVersion
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.UiText
 import org.meshtastic.core.resources.firmware_maintenance_data_unavailable
@@ -32,11 +35,8 @@ import org.meshtastic.core.resources.firmware_maintenance_unsupported_device
 import org.meshtastic.core.resources.firmware_maintenance_wrong_destination
 
 /**
- * Which leg of a multi-pass USB/UF2 sequence a file-save prompt belongs to.
- *
- * Also the recomposition key for the instruction dialog in `AwaitingFileSaveState`. Every sequence shipped today is
- * (FactoryErase | BootloaderUpgrade) → Firmware, so the key always changes between passes; a future sequence with two
- * consecutive identical steps would need a pass index added here.
+ * Which leg of a multi-pass USB/UF2 sequence a file-save prompt belongs to. Every sequence shipped today is
+ * (FactoryErase | BootloaderUpgrade) → Firmware.
  */
 enum class UsbFileSaveStep {
     /**
@@ -148,8 +148,8 @@ internal fun usbMaintenanceRefusalMessage(reason: UsbMaintenanceRefusal): UiText
  * @property eraseRefusal Non-null when erase is shown but cannot run; the reason is displayed and the action disabled.
  * @property showBootloaderUpgrade Whether a bootloader-upgrade action is offered. Absent (not refused) when no image is
  *   mapped for the board — an unmapped board is a coverage gap, not a safety decision the user can act on.
- * @property latestBootloader The OTAFIX release the upgrade installs, shown next to the action. The installed version
- *   is unknowable here: only the mounted drive reports it.
+ * @property latestBootloader The OTAFIX release the upgrade installs, shown next to the action only while the device
+ *   reports no bootloader version; otherwise the device card shows installed against latest.
  */
 data class UsbMaintenanceGate(
     val show: Boolean = false,
@@ -180,6 +180,8 @@ data class BootloaderVersions(val installed: String?, val available: String) {
  * @param platformSupportsMaintenance Whether this platform can run the sequence at all
  *   ([FirmwareUsbManager.supportsUf2Maintenance]). Hidden rather than refused: a platform with no UF2 maintenance flow
  *   is shaped like the wrong transport, not like data the user could go and fix.
+ * @param bootloader What the running device reports, or `null` when it reports nothing. Only a bootloader known to be
+ *   at or past the latest release withdraws the upgrade.
  */
 internal fun usbMaintenanceGate(
     manifest: MaintenanceUf2Manifest,
@@ -187,6 +189,7 @@ internal fun usbMaintenanceGate(
     updateMethod: FirmwareUpdateMethod,
     hasRelease: Boolean,
     platformSupportsMaintenance: Boolean,
+    bootloader: BootloaderStatus? = null,
 ): UsbMaintenanceGate {
     val uf2Architecture = hardware.isNrf52Arc || hardware.isRp2040Arc
     if (!platformSupportsMaintenance || updateMethod !is FirmwareUpdateMethod.Usb || !uf2Architecture || !hasRelease) {
@@ -205,13 +208,79 @@ internal fun usbMaintenanceGate(
 
     // nRF-only: RP2040 boards run no Adafruit bootloader, so OTAFIX does not apply. This is a visibility hint only
     // — which image gets written is decided later from the Board-ID the drive reports.
-    val showBootloaderUpgrade = hardware.isNrf52Arc && otafixSupportsTarget(manifest, hardware.effectiveTarget)
+    val showBootloaderUpgrade =
+        hardware.isNrf52Arc && otafixSupportsTarget(manifest, hardware.effectiveTarget) && bootloader?.isCurrent != true
     return UsbMaintenanceGate(
         show = true,
         eraseRefusal = eraseRefusal,
         showBootloaderUpgrade = showBootloaderUpgrade,
-        latestBootloader = manifest.otafixReleaseTag.takeIf { showBootloaderUpgrade && it.isNotBlank() },
+        latestBootloader =
+        manifest.otafixReleaseTag.takeIf { showBootloaderUpgrade && bootloader == null && it.isNotBlank() },
     )
+}
+
+/** A BLE bootloader upgrade: the package it installs and the release it puts back, which the upgrade erases. */
+data class BleBootloaderOffer(val asset: BootloaderDfuZip, val reinstall: FirmwareRelease)
+
+/**
+ * The BLE bootloader upgrade offered, or `null`: only an nRF52 node on BLE with a release to put back, whose
+ * `DeviceMetadata.bootloader_version` is older than the latest or not reported. Firmware that predates the field
+ * reports none; the bootloader's own version is then read in DFU mode, and nothing is written if it is current.
+ */
+internal fun bleBootloaderUpgradeFor(
+    manifest: MaintenanceUf2Manifest,
+    hardware: DeviceHardware,
+    updateMethod: FirmwareUpdateMethod,
+    reinstall: FirmwareRelease?,
+    bootloader: BootloaderStatus?,
+): BleBootloaderOffer? {
+    val mayBeOutdated = bootloader == null || (bootloader.latest != null && !bootloader.isCurrent)
+    if (updateMethod !is FirmwareUpdateMethod.Ble || !hardware.isNrf52Arc || reinstall == null || !mayBeOutdated) {
+        return null
+    }
+    return bootloaderDfuZipFor(manifest, hardware.effectiveTarget, hardware.softDeviceVariant)?.let {
+        BleBootloaderOffer(it, reinstall)
+    }
+}
+
+/** [error] with the bootloader advice when this radio qualifies and the run never reached update mode. */
+internal fun FirmwareUpdateState.Ready.withBootloaderAdvice(
+    error: FirmwareUpdateState.Error,
+): FirmwareUpdateState.Error = error.copy(bootloaderAdvice = error.notInUpdateMode && bleBootloaderAdvice)
+
+/**
+ * Whether a Bluetooth update that never reaches update mode should point at the bootloader: an nRF52 on BLE with a
+ * Meshtastic bootloader build for its board, whose bootloader may predate 2.6.0. The advice is to update it over USB,
+ * since a Bluetooth bootloader upgrade needs the same update mode.
+ */
+internal fun bleBootloaderAdviceFor(
+    manifest: MaintenanceUf2Manifest,
+    hardware: DeviceHardware,
+    updateMethod: FirmwareUpdateMethod,
+    bootloader: BootloaderStatus?,
+): Boolean = updateMethod is FirmwareUpdateMethod.Ble &&
+    hardware.isNrf52Arc &&
+    otafixSupportsTarget(manifest, hardware.effectiveTarget) &&
+    bootloader.mayPredateFirstNumbered()
+
+/**
+ * The release a BLE bootloader upgrade puts back: the one the node runs when it is listed, else the newest stable that
+ * is not older, else the alpha when it is not older. A nightly only when it is the running build. `null` when none
+ * fits, so the node is never moved to older firmware.
+ */
+internal fun bleBootloaderReinstall(
+    running: String?,
+    stable: FirmwareRelease?,
+    alpha: FirmwareRelease?,
+    nightly: FirmwareRelease?,
+): FirmwareRelease? {
+    val runningVersion = running?.let(::DeviceVersion)?.takeIf { it.isValid }
+    return listOfNotNull(stable, alpha, nightly).firstOrNull { running != null && it.reportedVersion() == running }
+        ?: if (runningVersion == null) {
+            stable
+        } else {
+            listOfNotNull(stable, alpha).firstOrNull { it.asDeviceVersion() >= runningVersion }
+        }
 }
 
 /**
@@ -225,12 +294,14 @@ internal fun usbMaintenanceGate(
  *   silently ignore the file, so `null` means "use the SoftDevice-specific sketch", never "refuse".
  * @property bootloaderVersion The installed bootloader's version, from the `UF2 Bootloader` line. The running firmware
  *   cannot report it, so this drive is the only place the app learns it.
+ * @property lastFault The fault the bootloader recorded since its last drive session, from its `Last-Fault:` line.
  */
 internal data class MaintenanceVolume(
     val boardId: String,
     val softDevice: SoftDeviceVariant?,
     val factoryEraseFamily: Long? = null,
     val bootloaderVersion: String? = null,
+    val lastFault: BootloaderFault? = null,
 )
 
 /** Outcome of vetting a user-picked volume before anything is written to it. */
@@ -264,6 +335,7 @@ internal suspend fun inspectMaintenanceVolume(treeUri: CommonUri, fileHandler: F
             softDevice = parseUf2SoftDevice(info),
             factoryEraseFamily = parseUf2FactoryEraseFamily(info),
             bootloaderVersion = parseUf2BootloaderVersion(info),
+            lastFault = parseUf2LastFault(info),
         ),
     )
 }
@@ -335,6 +407,7 @@ internal fun chooseMaintenanceImage(
         }
 
     UsbMaintenanceRequest.BootloaderUpgrade ->
-        otafixUf2ForBoardId(manifest, volume.boardId)?.let { MaintenanceImageChoice.Resolved(it) }
-            ?: MaintenanceImageChoice.Refused(UsbMaintenanceRefusal.UnknownBoardId)
+        otafixUf2ForBoardId(manifest, volume.boardId, hardware.effectiveTarget)?.let {
+            MaintenanceImageChoice.Resolved(it)
+        } ?: MaintenanceImageChoice.Refused(UsbMaintenanceRefusal.UnknownBoardId)
 }

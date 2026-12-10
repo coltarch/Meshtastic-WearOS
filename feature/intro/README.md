@@ -4,19 +4,31 @@
 
 **Targets:** Android · JVM (Desktop) · iOS
 
-The `:feature:intro` module provides the onboarding experience for new users. It handles the initial welcome flow and requests mandatory permissions (Location, Bluetooth, Notifications).
+The `:feature:intro` module provides the onboarding experience for new users. It handles the initial welcome flow and explains and requests the Bluetooth, Location and Notifications permissions. Every permission screen can be skipped.
+
+The screens and their logic are in `commonMain`. The Android app shows `AppIntroductionScreen` from `MainActivity`, and the web app from `WebIntroGate`, until the intro is completed. `IntroPlatform` (`rememberIntroPlatform`) supplies the platform differences: in a browser the browser owns the permissions and the critical-alerts step is skipped. Desktop does not host the flow.
 
 ## Key Components
 
 ### 1. `AppIntroductionScreen`
-Orchestrates the multi-step onboarding process. The flow opens with `WelcomeScreen`, then steps through the permission screens below.
+Hosts the multi-step onboarding flow and hoists the live permission states. The steps are Navigation 3 keys (`IntroNavKeys.kt`) registered by `introGraph()`, and `IntroViewModel.getNextKey()` picks each next step:
+
+`Welcome` → `Bluetooth` → `Location` → `Notifications` → `CriticalAlerts`
+
+`Bluetooth` is skipped on a device without Bluetooth. `Location` is skipped when the Bluetooth request already covered it, as on Android versions where BLE scanning needs the location permission. `CriticalAlerts` appears only when the notification permission was granted and the platform has a notification channel that can override Do Not Disturb, so never in a browser.
 
 ### 2. Permission Screens
 Dedicated screens for explaining and requesting specific permissions:
-- `LocationScreen`: Necessary for mapping and BLE scanning (on older Android versions).
-- `BluetoothScreen`: Necessary for connecting to radios.
-- `NotificationsScreen`: Necessary for foreground service and message alerts.
-- `CriticalAlertsScreen`: Necessary for emergency alerts that bypass Do Not Disturb.
+- `BluetoothScreen`: Needed for finding and connecting to nodes.
+- `LocationScreen`: Optional. Every location-backed feature asks again in context.
+- `NotificationsScreen`: Needed for the foreground service and message alerts.
+- `CriticalAlertsScreen`: Opens the system settings for emergency alerts that bypass Do Not Disturb.
+
+`introPermissionAction()` maps each permission's status to the primary button's action: request it, advance, or open the app settings when it is blocked.
+
+## Testing
+
+`./gradlew :feature:intro:allTests` covers the step order (`IntroViewModelTest`) and the permission action mapping (`IntroPermissionActionTest`).
 
 
 ## Dependency Graph

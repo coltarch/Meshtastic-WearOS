@@ -18,6 +18,7 @@ package org.meshtastic.feature.settings.radio.component
 
 import org.meshtastic.core.model.Capabilities
 import org.meshtastic.core.model.RegionPresetConstraint
+import org.meshtastic.core.ui.util.formatFrequencyMhz
 import org.meshtastic.proto.Config.LoRaConfig.ModemPreset
 import org.meshtastic.proto.Config.LoRaConfig.RegionCode
 import kotlin.test.Test
@@ -83,6 +84,15 @@ class LoRaPresetItemsTest {
         val tiny = items.single { it.value == ModemPreset.TINY_FAST }
 
         assertFalse(tiny.enabled)
+    }
+
+    @Test
+    fun veryLongSlow_isNotOfferedToFirmwareThatNoLongerRunsIt() {
+        assertFalse(ModemPreset.VERY_LONG_SLOW in presets(null))
+
+        // A node still holding it keeps it visible, greyed out, so the field never goes blank.
+        val items = buildPresetItems(null, false, ModemPreset.VERY_LONG_SLOW, caps, emptyMap())
+        assertFalse(items.single { it.value == ModemPreset.VERY_LONG_SLOW }.enabled)
     }
 
     @Test

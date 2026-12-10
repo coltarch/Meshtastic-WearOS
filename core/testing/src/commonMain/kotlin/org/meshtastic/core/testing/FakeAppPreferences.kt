@@ -32,6 +32,7 @@ import org.meshtastic.core.repository.MapConsentPrefs
 import org.meshtastic.core.repository.MapFilterPrefs
 import org.meshtastic.core.repository.MapPrefs
 import org.meshtastic.core.repository.MapTileProviderPrefs
+import org.meshtastic.core.repository.MeshBeaconPrefs
 import org.meshtastic.core.repository.MeshPrefs
 import org.meshtastic.core.repository.NodeFilterPrefs
 import org.meshtastic.core.repository.RadioPrefs
@@ -88,6 +89,12 @@ class FakeUiPrefs : UiPrefs {
 
     override fun setAppIntroCompleted(completed: Boolean) {
         appIntroCompleted.value = completed
+    }
+
+    override val radioSetupOfferedNodes = MutableStateFlow<Set<Int>>(emptySet())
+
+    override fun markRadioSetupOffered(nodeNum: Int) {
+        radioSetupOfferedNodes.update { it + nodeNum }
     }
 
     override val theme = MutableStateFlow(0)
@@ -170,6 +177,16 @@ class FakeUiPrefs : UiPrefs {
         firmwareUpdateNotificationKeys.value += key
     }
 
+    override val keptUnheardNodes = MutableStateFlow<Set<Int>>(emptySet())
+
+    override fun keepUnheardNodes(nodeNums: Set<Int>) {
+        keptUnheardNodes.value += nodeNums
+    }
+
+    override fun forgetKeptUnheardNodes(nodeNums: Set<Int>) {
+        keptUnheardNodes.value -= nodeNums
+    }
+
     private val nodeLocationEnabled = mutableMapOf<Int, MutableStateFlow<Boolean>>()
 
     override fun shouldProvideNodeLocation(nodeNum: Int): StateFlow<Boolean> =
@@ -246,6 +263,14 @@ class FakeUiPrefs : UiPrefs {
     }
 }
 
+class FakeMeshBeaconPrefs : MeshBeaconPrefs {
+    override val storedBeacons = MutableStateFlow(emptyList<String>())
+
+    override fun setStoredBeacons(records: List<String>) {
+        storedBeacons.value = records
+    }
+}
+
 @Suppress("TooManyFunctions")
 class FakeMapPrefs : MapPrefs {
     private var cameraPosition: MapCameraPosition? = null
@@ -291,6 +316,12 @@ class FakeMapPrefs : MapPrefs {
     }
 
     override suspend fun awaitCameraPosition(): MapCameraPosition? = cameraPosition
+
+    override val meshHudCoachSeen = MutableStateFlow(false)
+
+    override fun setMeshHudCoachSeen(seen: Boolean) {
+        meshHudCoachSeen.value = seen
+    }
 }
 
 class FakeMapConsentPrefs : MapConsentPrefs {
@@ -323,6 +354,9 @@ class FakeMapTileProviderPrefs : MapTileProviderPrefs {
 
 class FakeRadioPrefs : RadioPrefs {
     override val devAddr = MutableStateFlow<String?>(null)
+
+    override suspend fun awaitDevAddr(): String? = devAddr.value
+
     override val devName = MutableStateFlow<String?>(null)
 
     override fun setDevAddr(address: String?) {

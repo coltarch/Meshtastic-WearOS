@@ -31,6 +31,13 @@ interface DfuUploadTransport {
     val isLowSpeedTransfer: Boolean
         get() = false
 
+    /**
+     * True once a [connectToDfuMode] scan found the device in DFU mode, even if the connect then failed or was
+     * cancelled.
+     */
+    val bootloaderFound: Boolean
+        get() = false
+
     /** Establish the GATT session with the device in DFU mode. */
     suspend fun connectToDfuMode(): Result<Unit>
 
@@ -57,8 +64,10 @@ interface DfuUploadTransport {
     /**
      * Best-effort abort. Operational transport exceptions are swallowed; structured-concurrency cancellation and Error
      * subtypes propagate.
+     *
+     * @return False when the abort write failed, so the device never got it. True when it may have arrived.
      */
-    suspend fun abort()
+    suspend fun abort(): Boolean
 
     /** Disconnect and release resources. */
     suspend fun close()
@@ -69,6 +78,9 @@ enum class DfuUploadPhase {
     /** Start request sent; the bootloader is erasing flash and will not accept data until it has finished. */
     PREPARING,
 
-    /** The bootloader accepted the start; firmware bytes are streaming and progress callbacks follow. */
+    /** The bootloader accepted the start, so the old application is gone; init parameters follow before streaming. */
+    STARTED,
+
+    /** Firmware bytes are streaming and progress callbacks follow. */
     STREAMING,
 }

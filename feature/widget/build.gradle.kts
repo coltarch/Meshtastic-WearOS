@@ -18,7 +18,7 @@
 plugins {
     alias(libs.plugins.meshtastic.android.library)
     alias(libs.plugins.meshtastic.android.library.compose)
-    alias(libs.plugins.meshtastic.koin)
+    alias(libs.plugins.meshtastic.metro)
 }
 
 android {
@@ -35,10 +35,17 @@ android {
 dependencies {
     implementation(projects.core.common)
     implementation(projects.core.model)
+    implementation(projects.core.navigation)
     implementation(projects.core.resources)
     implementation(projects.core.repository)
+    implementation(projects.core.ui)
 
+    implementation(libs.metrox.viewmodel.compose)
     implementation(libs.compose.multiplatform.ui) // LocalConfiguration, LocalDensity
+    implementation(libs.compose.multiplatform.foundation)
+    implementation(libs.compose.multiplatform.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.datastore.preferences) // Glance per-instance state; Glance ships it runtime-only
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.glance.preview)
@@ -46,7 +53,9 @@ dependencies {
 
     implementation(libs.compose.multiplatform.resources)
     implementation(libs.kermit)
+    implementation(libs.okio) // base64 for the Telemetry widget's last-known readings
 
+    testImplementation(projects.core.testing)
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.androidx.glance.testing)
     testImplementation(libs.androidx.glance.appwidget.testing)

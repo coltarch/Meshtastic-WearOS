@@ -83,6 +83,7 @@ class AndroidScannerViewModelBondingTest {
                 usbRepository = inertUsbRepository(),
                 uiPrefs = harness.uiPrefs,
                 firmwareRecoveryDataSource = harness.firmwareRecoveryDataSource,
+                launchOptions = harness.launchOptions,
                 bleScanner = harness.bleScanner,
             )
     }
@@ -124,6 +125,53 @@ class AndroidScannerViewModelBondingTest {
         assertEquals(1, harness.bluetoothRepository.bondCalls.size)
         assertEquals(expectedFullAddress, harness.radioController.lastSetDeviceAddress)
         assertNull(harness.serviceRepository.errorMessage.value)
+    }
+
+    @Test
+    fun `a linked BLE address with a PIN bonds with that PIN, then arms the transport`() =
+        runTest(harness.testDispatcher) {
+            viewModel.connectToLinkedAddress(expectedFullAddress, pin = "123456")
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(listOf(mac), harness.bluetoothRepository.bondCalls.map { it.address })
+            assertEquals(listOf<String?>("123456"), harness.bluetoothRepository.bondPins)
+            assertEquals(expectedFullAddress, harness.radioController.lastSetDeviceAddress)
+        }
+
+    @Test
+    fun `a linked BLE address without a PIN connects without bonding first`() = runTest(harness.testDispatcher) {
+        viewModel.connectToLinkedAddress(expectedFullAddress, pin = null)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(harness.bluetoothRepository.bondCalls.isEmpty())
+        assertEquals(expectedFullAddress, harness.radioController.lastSetDeviceAddress)
+    }
+
+    @Test
+    fun `a linked BLE address with a leading-zero PIN connects directly with no PIN bond`() =
+        runTest(harness.testDispatcher) {
+            listOf("012345", "000000").forEach { pin ->
+                harness.radioController.lastSetDeviceAddress = null
+
+                viewModel.connectToLinkedAddress(expectedFullAddress, pin = pin)
+                testScheduler.advanceUntilIdle()
+
+                assertTrue(harness.bluetoothRepository.bondCalls.isEmpty(), "PIN '$pin' bonded")
+                assertTrue(harness.bluetoothRepository.bondPins.isEmpty(), "PIN '$pin' was passed on")
+                assertEquals(expectedFullAddress, harness.radioController.lastSetDeviceAddress, "PIN '$pin'")
+            }
+        }
+
+    @Test
+    fun `a linked PIN that fails to bond does not arm the transport`() = runTest(harness.testDispatcher) {
+        // A wrong PIN ends the bond as BOND_NONE; like a tapped device, wait for the user to retry.
+        harness.bluetoothRepository.failBondWith(Exception("Bonding failed or rejected"))
+
+        viewModel.connectToLinkedAddress(expectedFullAddress, pin = "123456")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf<String?>("123456"), harness.bluetoothRepository.bondPins)
+        assertNull(harness.radioController.lastSetDeviceAddress)
     }
 
     @Test

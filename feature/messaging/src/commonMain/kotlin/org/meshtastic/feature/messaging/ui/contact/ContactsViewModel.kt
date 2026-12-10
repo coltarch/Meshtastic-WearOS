@@ -18,20 +18,31 @@ package org.meshtastic.feature.messaging.ui.contact
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.common.util.ioDispatcher
 import org.meshtastic.core.model.Contact
 import org.meshtastic.core.model.ContactKey
 import org.meshtastic.core.model.DataPacket
 import org.meshtastic.core.model.MyNodeInfo
 import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.model.effectiveLongName
+import org.meshtastic.core.model.hasDirectMessagePath
 import org.meshtastic.core.model.isBroadcast
 import org.meshtastic.core.model.isFromLocal
+import org.meshtastic.core.model.isLicensedLocal
 import org.meshtastic.core.model.util.getChannel
 import org.meshtastic.core.repository.ConnectionStateProvider
 import org.meshtastic.core.repository.NodeRepository
@@ -43,15 +54,24 @@ import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.proto.ChannelSet
 import kotlin.collections.map as collectionsMap
 
-@KoinViewModel
+@AssistedInject
 class ContactsViewModel(
-    private val savedStateHandle: SavedStateHandle,
+    @Assisted private val savedStateHandle: SavedStateHandle,
     private val nodeRepository: NodeRepository,
     private val packetRepository: PacketRepository,
     private val snackbarManager: SnackbarManager,
     radioConfigRepository: RadioConfigRepository,
     connectionStateProvider: ConnectionStateProvider,
 ) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(ContactsViewModel::class)
+    @ContributesIntoMap(AppScope::class)
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): ContactsViewModel = create(extras.createSavedStateHandle())
+
+        fun create(savedStateHandle: SavedStateHandle): ContactsViewModel
+    }
+
     val ourNodeInfo = nodeRepository.ourNodeInfo
 
     private val collapsedSectionsCsv = savedStateHandle.getStateFlow(KEY_COLLAPSED_SECTIONS, "")
@@ -88,6 +108,17 @@ class ContactsViewModel(
             .map { db -> db.values.filter { it.hasPKC }.mapTo(mutableSetOf()) { node -> node.num } }
             .distinctUntilChanged()
 
+    /** Local display names by node number, so a rename recomputes the list without observing the whole node DB. */
+    private val displayNames: Flow<Map<Int, String>> =
+        nodeRepository.nodeDBbyNum.map { db -> db.mapValues { (_, node) -> node.displayName } }.distinctUntilChanged()
+
+    /** Whether our own node is licensed; a licensed radio sends direct messages on the channel without a key. */
+    private val localIsLicensed: Flow<Boolean> =
+        nodeRepository.ourNodeInfo.map { it.isLicensedLocal }.distinctUntilChanged()
+
+    private val nodeProjection: Flow<Boolean> =
+        combine(keyedNodeNums, displayNames, localIsLicensed) { _, _, licensed -> licensed }
+
     /**
      * Flat contact list (channels + DMs) with empty-channel placeholders merged in, consumed by both ContactsScreen and
      * ShareScreen. ContactsScreen groups it into collapsible Channels/DirectMessages sections at render time.
@@ -98,8 +129,9 @@ class ContactsViewModel(
             packetRepository.getContacts(),
             channels,
             packetRepository.getContactSettings(),
-            keyedNodeNums,
-        ) { identity, contacts, channelSet, settings, keyedNodes ->
+            nodeProjection,
+        ) { identity, contacts, channelSet, settings, projection ->
+            val localIsLicensed = projection
             val (myNodeInfo, _) = identity
             val myNodeNum = myNodeInfo?.myNodeNum ?: return@combine emptyList<Contact>()
             // Add empty channel placeholders (always show Broadcast contacts, even when empty)
@@ -133,7 +165,7 @@ class ContactsViewModel(
                         toBroadcast ->
                             channelSet.getChannel(packetData.channel)?.name ?: "Channel ${packetData.channel}"
 
-                        else -> user.long_name
+                        else -> node.effectiveLongName
                     }
 
                 Contact(
@@ -152,11 +184,12 @@ class ContactsViewModel(
                     isMuted = settings[contactKey]?.isMuted == true,
                     draft = settings[contactKey]?.draft.orEmpty(),
                     isPinned = settings[contactKey]?.pinned == true,
-                    // Keyless DM threads stay in the list (never hide a conversation) but are flagged: without a
-                    // public key the radio refuses to send, the same as an unmessagable node. A retired channel has
-                    // no slot at all, so nothing can be sent there either.
+                    // Threads we cannot send to stay in the list (never hide a conversation) but are flagged. A
+                    // retired channel has no slot at all, so nothing can be sent there either.
                     isUnmessageable =
-                    isRetired || (user.is_unmessagable ?: false) || (!toBroadcast && node.num !in keyedNodes),
+                    isRetired ||
+                        (user.is_unmessagable ?: false) ||
+                        (!toBroadcast && !node.hasDirectMessagePath(localIsLicensed)),
                     isRetired = isRetired,
                     nodeColors =
                     if (!toBroadcast) {

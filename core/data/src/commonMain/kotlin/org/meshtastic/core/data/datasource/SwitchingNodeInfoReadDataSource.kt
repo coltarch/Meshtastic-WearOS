@@ -16,24 +16,29 @@
  */
 package org.meshtastic.core.data.datasource
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
-import org.koin.core.annotation.Single
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.entity.MyNodeEntity
 import org.meshtastic.core.database.entity.NodeEntity
 import org.meshtastic.core.database.entity.NodeWithRelations
 import org.meshtastic.core.database.retryOnDbPoolFailure
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class SwitchingNodeInfoReadDataSource(private val dbManager: DatabaseProvider) : NodeInfoReadDataSource {
 
     // These flows back process-lifetime eager StateFlows (NodeRepositoryImpl); retryOnDbPoolFailure keeps them
     // restartable after a pool-wedge failure exhausts observeCurrentDb's in-place recovery budget (#6608).
-    override fun myNodeInfoFlow(): Flow<MyNodeEntity?> =
-        dbManager.observeCurrentDb { db -> db.nodeInfoDao().getMyNodeInfo() }.retryOnDbPoolFailure("myNodeInfo")
+    override fun myNodeInfoFlow(): Flow<MyNodeEntity?> = dbManager
+        .observeCurrentDb("NodeInfoDataSource.myNodeInfoFlow") { db -> db.nodeInfoDao().getMyNodeInfo() }
+        .retryOnDbPoolFailure("myNodeInfo")
 
-    override fun nodeDBbyNumFlow(): Flow<Map<Int, NodeWithRelations>> =
-        dbManager.observeCurrentDb { db -> db.nodeInfoDao().nodeDBbyNum() }.retryOnDbPoolFailure("nodeDBbyNum")
+    override fun nodeDBbyNumFlow(): Flow<Map<Int, NodeWithRelations>> = dbManager
+        .observeCurrentDb("NodeInfoDataSource.nodeDBbyNumFlow") { db -> db.nodeInfoDao().nodeDBbyNum() }
+        .retryOnDbPoolFailure("nodeDBbyNum")
 
     override fun getNodesFlow(
         sort: String,
@@ -41,7 +46,7 @@ class SwitchingNodeInfoReadDataSource(private val dbManager: DatabaseProvider) :
         onlyDirect: Boolean,
         lastHeardMin: Int,
     ): Flow<List<NodeWithRelations>> = dbManager
-        .observeCurrentDb { db ->
+        .observeCurrentDb("NodeInfoDataSource.getNodesFlow") { db ->
             db.nodeInfoDao()
                 .getNodes(
                     sort = sort,
@@ -52,12 +57,15 @@ class SwitchingNodeInfoReadDataSource(private val dbManager: DatabaseProvider) :
         }
         .retryOnDbPoolFailure("getNodes")
 
-    override suspend fun getNodesOlderThan(lastHeard: Int): List<NodeEntity> =
-        dbManager.withReadDb { it.nodeInfoDao().getNodesOlderThan(lastHeard) }
+    override suspend fun getNodesOlderThan(lastHeard: Int): List<NodeEntity> = dbManager.withReadDb {
+        it.nodeInfoDao().getNodesOlderThan(lastHeard)
+    }
 
-    override suspend fun getUnknownNodes(): List<NodeEntity> =
-        dbManager.withReadDb { it.nodeInfoDao().getUnknownNodes() }
+    override suspend fun getUnknownNodes(): List<NodeEntity> = dbManager.withReadDb {
+        it.nodeInfoDao().getUnknownNodes()
+    }
 
-    override suspend fun getNodeDbSnapshot(): Map<Int, NodeWithRelations> =
-        dbManager.withReadDb { it.nodeInfoDao().nodeDBbyNumSnapshot() }
+    override suspend fun getNodeDbSnapshot(): Map<Int, NodeWithRelations> = dbManager.withReadDb {
+        it.nodeInfoDao().nodeDBbyNumSnapshot()
+    }
 }

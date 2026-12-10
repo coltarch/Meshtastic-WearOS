@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -91,6 +89,7 @@ internal fun TelemetricActionsSection(
     onAction: (NodeDetailAction) -> Unit,
     isLocal: Boolean = false,
     airQualityHistory: List<Telemetry> = emptyList(),
+    canRequestNeighborInfo: Boolean = false,
 ) {
     val features =
         rememberTelemetricFeatures(
@@ -102,6 +101,7 @@ internal fun TelemetricActionsSection(
             isFahrenheit,
             isLocal,
             airQualityHistory,
+            canRequestNeighborInfo,
         )
 
     SectionCard(title = Res.string.telemetry) {
@@ -134,6 +134,7 @@ private fun rememberTelemetricFeatures(
     isFahrenheit: Boolean,
     isLocal: Boolean,
     airQualityHistory: List<Telemetry>,
+    canRequestNeighborInfo: Boolean,
 ): List<TelemetricFeature> = remember(
     node,
     ourNode,
@@ -143,6 +144,7 @@ private fun rememberTelemetricFeatures(
     isFahrenheit,
     isLocal,
     airQualityHistory,
+    canRequestNeighborInfo,
 ) {
     listOf(
         TelemetricFeature(
@@ -154,7 +156,7 @@ private fun rememberTelemetricFeatures(
         TelemetricFeature(
             titleRes = LogsType.TRACEROUTE.titleRes,
             icon = LogsType.TRACEROUTE.icon,
-            requestAction = { NodeMenuAction.TraceRoute(it) },
+            requestAction = if (isLocal) null else { n -> NodeMenuAction.TraceRoute(n) },
             logsType = LogsType.TRACEROUTE,
             cooldownTimestamp = lastTracerouteTime,
             isVisible = { !isLocal },
@@ -162,9 +164,9 @@ private fun rememberTelemetricFeatures(
         TelemetricFeature(
             titleRes = LogsType.NEIGHBOR_INFO.titleRes,
             icon = LogsType.NEIGHBOR_INFO.icon,
-            requestAction = { NodeMenuAction.RequestNeighborInfo(it) },
+            requestAction = if (canRequestNeighborInfo) { n -> NodeMenuAction.RequestNeighborInfo(n) } else null,
             logsType = LogsType.NEIGHBOR_INFO,
-            isVisible = { it.capabilities.canRequestNeighborInfo },
+            isVisible = { canRequestNeighborInfo },
             cooldownTimestamp = lastRequestNeighborsTime,
             cooldownDuration = REQUEST_NEIGHBORS_COOL_DOWN_TIME_MS,
         ),
@@ -256,11 +258,10 @@ private fun FeatureRow(node: Node, feature: TelemetricFeature, hasLogs: Boolean,
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
-            headlineContent = {
+            content = {
                 Text(
                     text = stringResource(feature.titleRes),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             },
@@ -274,7 +275,6 @@ private fun FeatureRow(node: Node, feature: TelemetricFeature, hasLogs: Boolean,
                             state = rememberTooltipState(),
                         ) {
                             FilledTonalIconButton(
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(),
                                 onClick = {
                                     feature.logsType?.let {
                                         onAction(NodeDetailAction.Navigate(it.routeFactory(node.num)))

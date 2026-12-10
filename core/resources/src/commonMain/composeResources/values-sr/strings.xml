@@ -66,6 +66,7 @@
     <string name="cancel">Откажи</string>
     <string name="cant_change_no_radio">Није било могуће променити канал, јер радио још није повезан. Молимо покушајте поново.</string>
     <string name="cant_shutdown">Искључивање није подржано на овом уређају</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Искоришћење за тренутни канал, укључујући добро формиран TX, RX и неисправан RX (такође познат као шум).</string>
     <!-- CHANNEL -->
     <string name="channel_1">Канал 1</string>
@@ -86,6 +87,8 @@
     <!-- CLEAR -->
     <string name="clear">Очисти</string>
     <string name="close">Затвори</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Добро</string>
     <!-- COMPASS -->
     <!-- CONFIG -->
     <string name="config_device_ledHeartbeatEnabled_summary">Контролише трепћућу LED лампицу на уређају. За већину уређаја ово ће контролисати једну од до 4 LED лампице, LED лампице за пуњач и GPS нису контролисане.</string>
@@ -96,6 +99,7 @@
     <string name="config_security_private_key">Користи се за креирање заједничког кључа са удаљеним уређајем.</string>
     <string name="connected">Блутут повезан</string>
     <string name="connected_sleeping">Повезан на радио уређај, али уређај је у стању спавања</string>
+    <!-- CONNECTION -->
     <string name="contrast_standard">Стандардно</string>
     <string name="copy">Копирај</string>
     <string name="copyright_notice">Meshtastic® Ауторска права Meshtastic LLC</string>
@@ -106,6 +110,7 @@
     <!-- DEBUG -->
     <string name="debug">Дебагуј</string>
     <string name="debug_panel">Панел за отклањање грешака</string>
+    <!-- DEEP -->
     <string name="default_">Подразумевано</string>
     <!-- DELETE -->
     <string name="delete">Обриши</string>
@@ -173,7 +178,6 @@
     <string name="firmware_gate_title">Ажурирање фирмвера је неопходно</string>
     <string name="firmware_old">Радио фирмвер је превише стар да би комуницирао са овом апликацијом. За више информација о овоме погледајте <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">наш водич за инсталацију фирмвера</a>.</string>
     <string name="firmware_too_old">Ажурирање фирмвера је неопходно.</string>
-    <string name="firmware_update_error">Грешка: %1$s</string>
     <string name="firmware_update_failed">Ажурирање неуспело</string>
     <string name="firmware_update_no_device">Нема повезаних уређаја</string>
     <string name="firmware_update_release_notes">Белешке о издању</string>
@@ -188,8 +192,10 @@
     <string name="hops_away">Скокова удаљено</string>
     <string name="humidity">Влажност</string>
     <string name="i_know_what_i_m_doing">Знам шта радим.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">Индекс квалитета ваздуха (IAQ) као мера за одређивање квалитета ваздуха унутрашњости, мерен са Bosch BME680. Вредности се крећу у распону од 0 до 500.</string>
+    <string name="iaq_level_good">Добро</string>
     <string name="ignore">Игнориши</string>
     <string name="ignore_add">Додати '%1$s' на листу игнорисаних?</string>
     <string name="ignore_remove">Уклнити '%1$s' на листу игнорисаних?</string>
@@ -201,9 +207,13 @@
     <string name="intro_show">Прикажи упутства</string>
     <string name="ip_address">IP адреса:</string>
     <!-- KEY -->
+    <!-- LABEL -->
     <string name="latitude">Ширина</string>
     <!-- LAYER -->
     <!-- LICENSED -->
+    <!-- LIVE -->
+    <string name="live_update_direct">Директно</string>
+    <string name="live_update_start">Почетак</string>
     <!-- LOAD -->
     <!-- LOCAL -->
     <!-- LOCATION -->
@@ -217,6 +227,7 @@
     <!-- LORA -->
     <string name="lora">LoRA</string>
     <string name="lora_config">LoRA</string>
+    <string name="lora_value_none">Ништа</string>
     <string name="low_battery_message">Чвор %1$s има низак ниво батерије (%2$d%)</string>
     <string name="low_battery_title">Низак ниво батерије: %1$s</string>
     <!-- MAP -->
@@ -261,12 +272,20 @@
     <string name="message_status_queued">У реду за слање</string>
     <string name="message_status_unknown">Непознато</string>
     <string name="messages">Поруке</string>
+    <!-- MIRROR -->
+    <string name="mirror_back">Назад</string>
+    <string name="mirror_key_down">Доле</string>
+    <string name="mirror_key_left">Лево</string>
+    <string name="mirror_key_ok">ОК</string>
+    <string name="mirror_key_right">Десно</string>
+    <string name="mirror_key_up">Горе</string>
     <string name="modem_preset">Унапред подешено</string>
     <string name="module_settings">Конфигурација модула</string>
     <!-- MQTT -->
     <string name="mqtt_config">MQTT подешавања</string>
     <string name="mqtt_status_connected">Блутут повезан</string>
     <string name="mqtt_status_disconnected">Раскачено</string>
+    <string name="mqtt_topic_finder_level_region">Регион</string>
     <string name="must_set_region">Мораш одабрати регион!</string>
     <string name="must_update">Морате ажурирати ову апликацију у продавници апликација (или на Гитхабу). Превише је стара да би могла комуницирати са овим радио фирмвером. Молимо вас да прочитате наша &lt;a href='https://meshtastic.org/docs/software/android/installation'&gt;документа&lt;/a&gt; на ову тему.</string>
     <!-- MUTE -->
@@ -276,8 +295,8 @@
     <string name="mute_notifications">Утишај нотификације</string>
     <string name="name">Назив</string>
     <string name="navigate_back">Иди назад</string>
+    <!-- NEIGHBOR -->
     <string name="network">Мрежа</string>
-    <string name="new_channel_rcvd">Примљен нови линк канала</string>
     <!-- NO -->
     <!-- NODE -->
     <string name="node_filter_include_unknown">Укључи непознато</string>
@@ -339,12 +358,16 @@
     <string name="quick_chat_edit">Измени брзо ћаскање</string>
     <string name="quick_chat_instant">Моментално пошаљи</string>
     <string name="quick_chat_new">Ново брзо ћаскање</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Конфигурација радио уређаја</string>
+    <string name="radio_setup_name_headline">Пријатељски назив</string>
     <string name="range_test">Тест домета</string>
     <string name="range_test_config">Конфигурација теста домета</string>
     <string name="reboot">Поново покрени</string>
     <!-- REMOTE -->
     <string name="remote_admin">Удаљена администрација</string>
+    <string name="remote_contacts_ignore">Игнориши</string>
+    <string name="remote_contacts_remove">Уклони</string>
     <string name="remote_shell_key_alt">Висина</string>
     <string name="remote_shell_modifier_locked">Закључан</string>
     <string name="remote_shell_send">Пошаљи</string>
@@ -364,6 +387,7 @@
     <string name="resend">Поново пошаљи</string>
     <string name="reset">Поново покрени</string>
     <string name="reset_to_defaults">Врати на подразумевана подешавања</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Мелодија звона</string>
     <!-- ROLE -->
     <string name="role">Улога уређаја</string>
@@ -380,7 +404,6 @@
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Примљена негативна потврда</string>
     <string name="routing_error_no_route">Нема руте</string>
-    <string name="routing_error_none">Потврђено</string>
     <string name="routing_error_timeout">Истекло време</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Индикатор јачине примљеног сигнала RSSI је мера која се користи за одређивање нивоа снаге која се прима преко антене. Виша вредност RSSI генерално указује на јачу и стабилнију везу.</string>
@@ -396,6 +419,7 @@
     <string name="select">Изабери</string>
     <string name="select_all">Изабери све</string>
     <string name="send">Пошаљи</string>
+    <!-- SERIAL -->
     <string name="serial">Серијска веза</string>
     <string name="serial_config">Подешавања серијске везе</string>
     <string name="settings">подешавања</string>
@@ -405,6 +429,7 @@
     <string name="short_name">Кратко име</string>
     <!-- SHOW -->
     <string name="shutdown">Искључи</string>
+    <!-- SIGNAL -->
     <string name="signal">Сингал</string>
     <string name="signal_quality">Квалитет сигнала</string>
     <!-- SITE -->
@@ -442,6 +467,7 @@
     <string name="traceroute_no_response">Нема одговора</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_ble">БЛЕ</string>
     <string name="transport_lora">LoRA</string>
@@ -468,14 +494,21 @@
     <string name="waypoint_edit">Измените тачку путање</string>
     <string name="waypoint_new">Нова тачка путање</string>
     <string name="waypoint_received">Примљена тачка путање: %1$s</string>
+    <!-- WEB -->
     <string name="website">Вебсајт</string>
+    <!-- WEBSOCKET -->
     <string name="what_is_meshtastic">Шта је Мештастик?</string>
     <string name="what_is_meshtastic_description">Отворена, off-grid, децентрализована, меш мрежа која ради на приступачним радио уређајима мале снаге.</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Лош</string>
+    <string name="widget_telemetry_title">Телеметрија (сензори)</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">IP адреса</string>
     <string name="wifi_provision_success_username">Корисничко име</string>
     <!-- WIND -->
     <string name="wind_speed">Брзина ветра</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Очисти</string>
     <string name="you">Ти</string>
 </resources>

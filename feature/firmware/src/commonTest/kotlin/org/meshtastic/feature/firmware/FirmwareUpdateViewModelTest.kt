@@ -29,25 +29,31 @@ import dev.mokkery.verifySuspend
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.meshtastic.core.common.state.HiddenFeaturesUnlock
+import kotlinx.coroutines.withContext
+import org.meshtastic.core.common.state.RadioOperation
 import org.meshtastic.core.common.state.RadioOperationLock
-import org.meshtastic.core.datastore.BootloaderWarningDataSource
-import org.meshtastic.core.datastore.FirmwareRecoveryDataSource
+import org.meshtastic.core.common.util.CommonUri
 import org.meshtastic.core.datastore.model.PendingFirmwareRecovery
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.DeviceHardware
 import org.meshtastic.core.model.FirmwareRelease
 import org.meshtastic.core.model.FirmwareReleaseType
 import org.meshtastic.core.model.MaintenanceUf2Manifest
+import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.OtafixBleDfuEntry
+import org.meshtastic.core.model.SoftDeviceVariant
 import org.meshtastic.core.repository.DeviceHardwareRepository
 import org.meshtastic.core.repository.FirmwareReleaseRepository
 import org.meshtastic.core.repository.FirmwareUpdateProgress
@@ -58,14 +64,24 @@ import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioPrefs
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.UiText
+import org.meshtastic.core.resources.firmware_recovery_ble_usb
 import org.meshtastic.core.resources.firmware_update_battery_low
 import org.meshtastic.core.resources.firmware_update_no_device
+import org.meshtastic.core.resources.firmware_update_stage_sending
 import org.meshtastic.core.resources.firmware_update_unknown_hardware
 import org.meshtastic.core.testing.FakeBluetoothRepository
 import org.meshtastic.core.testing.FakeNodeRepository
+import org.meshtastic.core.testing.FakeRadioConfigRepository
 import org.meshtastic.core.testing.FakeRadioController
 import org.meshtastic.core.testing.FakeUiPrefs
 import org.meshtastic.core.testing.TestDataFactory
+import org.meshtastic.feature.firmware.ota.UpdateEvent
+import org.meshtastic.feature.firmware.ota.UpdateFailure
+import org.meshtastic.feature.firmware.ota.dfu.DfuException
+import org.meshtastic.proto.Config
+import org.meshtastic.proto.DeviceMetadata
+import org.meshtastic.proto.LocalConfig
+import org.meshtastic.sdk.ConnectionState
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -73,6 +89,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -89,14 +107,16 @@ class FirmwareUpdateViewModelTest {
     private val nodeRepository = FakeNodeRepository()
     private val radioController = FakeRadioController()
     private val radioPrefs: RadioPrefs = mock(MockMode.autofill)
-    private val bootloaderWarningDataSource: BootloaderWarningDataSource = mock(MockMode.autofill)
-    private val firmwareRecoveryDataSource: FirmwareRecoveryDataSource = mock(MockMode.autofill)
+    private val bootloaderWarningDataSource: BootloaderWarningSource = mock(MockMode.autofill)
+    private val firmwareRecoveryDataSource: FirmwareRecoverySource = mock(MockMode.autofill)
     private val firmwareUpdateManager: FirmwareUpdateManager = mock(MockMode.autofill)
     private val usbManager: FirmwareUsbManager = mock(MockMode.autofill)
     private val fileHandler: FirmwareFileHandler = mock(MockMode.autofill)
     private val firmwareRetriever: FirmwareRetriever = mock(MockMode.autofill)
     private val analytics: PlatformAnalytics = mock(MockMode.autofill)
     private val bluetoothRepository = FakeBluetoothRepository()
+    private val radioOperationLock = RadioOperationLock()
+    private val radioConfigRepository = FakeRadioConfigRepository()
 
     private lateinit var viewModel: FirmwareUpdateViewModel
 
@@ -146,9 +166,7 @@ class FirmwareUpdateViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private val hiddenFeaturesUnlock = HiddenFeaturesUnlock()
-
-    private fun createViewModel() = FirmwareUpdateViewModel(
+    private fun createViewModel(analytics: PlatformAnalytics = this.analytics) = FirmwareUpdateViewModel(
         firmwareReleaseRepository,
         deviceHardwareRepository,
         maintenanceUf2Repository,
@@ -161,14 +179,14 @@ class FirmwareUpdateViewModelTest {
         usbManager,
         fileHandler,
         firmwareRetriever,
-        RadioOperationLock(),
+        radioOperationLock,
         TestApplicationCoroutineScope(testDispatcher),
-        hiddenFeaturesUnlock,
         analytics,
         NodeRestartTracker(TestApplicationCoroutineScope(testDispatcher)),
         bluetoothRepository,
         firmwareUpdateStatusRepository,
         FakeUiPrefs(),
+        radioConfigRepository,
     )
 
     private val firmwareUpdateStatusRepository = FirmwareUpdateStatusRepository()
@@ -252,6 +270,95 @@ class FirmwareUpdateViewModelTest {
     }
 
     @Test
+    fun `a BLE update the radio confirms is reported as a device success`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        val recorded = RecordingAnalytics()
+        viewModel = createViewModel(recorded)
+        advanceUntilIdle()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Success())
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("flash_start", "flash_success"),
+            recorded.named("flash_start", "flash_success", "flash_error"),
+        )
+        assertEquals("esp32-ble", recorded.action("flash_success")["method"])
+        assertEquals("device", recorded.action("flash_success")["outcome_source"])
+    }
+
+    @Test
+    fun `cancelling a running update is reported as user_cancelled`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        val recorded = RecordingAnalytics()
+        viewModel = createViewModel(recorded)
+        advanceUntilIdle()
+        val parked = CompletableDeferred<Unit>()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Updating(ProgressState(progress = 0.5f)))
+                parked.await()
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        val error = recorded.action("flash_error")
+        assertEquals("user_cancelled", error["error_kind"])
+        assertEquals(50, error["flash_percent_done"])
+        assertEquals(emptyList(), recorded.named("flash_success"))
+    }
+
+    @Test
+    fun `a refused update drive fails the attempt and the next pick starts another`() = runTest {
+        val hardware = DeviceHardware(hwModel = 1, architecture = "nrf52", platformioTarget = "tbeam")
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        every { radioPrefs.devAddr } returns MutableStateFlow("s/dev/ttyUSB0")
+        everySuspend { fileHandler.isRemovableDestination(any()) } returns false
+        val recorded = RecordingAnalytics()
+        viewModel = createViewModel(recorded)
+        advanceUntilIdle()
+        val artifact = FirmwareArtifact(uri = CommonUri.parse("file:///tmp/firmware.uf2"), fileName = "firmware.uf2")
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.AwaitingFileSave(uf2Artifact = artifact, fileName = "firmware.uf2"))
+                artifact
+            }
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        viewModel.writeToVolume(CommonUri.parse("content://downloads/tree"))
+        advanceUntilIdle()
+        viewModel.writeToVolume(CommonUri.parse("content://downloads/tree"))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("flash_start", "flash_error", "flash_start", "flash_error"),
+            recorded.named("flash_start", "flash_error", "flash_success"),
+        )
+        val firstError = recorded.actions.first { it.first == "flash_error" }.second
+        assertEquals("uf2", firstError["method"])
+        assertEquals("flash_failed", firstError["error_kind"])
+        // The drive is a content URI: a refused write reports its class and never a message.
+        assertEquals("", firstError["error_message"])
+    }
+
+    @Test
     fun `startUpdate transitions to Success if manager returns Success`() = runTest {
         advanceUntilIdle()
 
@@ -294,7 +401,10 @@ class FirmwareUpdateViewModelTest {
         viewModel.startUpdate()
         runCurrent()
 
-        assertEquals(FirmwareUpdateProgress(message, percent = 42), firmwareUpdateStatusRepository.progress.value)
+        assertEquals(
+            FirmwareUpdateProgress(UiText.Resource(Res.string.firmware_update_stage_sending), percent = 42),
+            firmwareUpdateStatusRepository.progress.value,
+        )
 
         transferring.complete(Unit)
         advanceUntilIdle()
@@ -347,6 +457,550 @@ class FirmwareUpdateViewModelTest {
 
         assertIs<FirmwareUpdateState.VerificationFailed>(viewModel.state.value)
         assertTrue(radioController.factoryResetCalls.isEmpty(), "no factory reset without a verified update")
+    }
+
+    @Test
+    fun `a failed bootloader check after the firmware was put back shows only once the device is verified`() = runTest {
+        advanceUntilIdle()
+        val notUpgraded =
+            FirmwareUpdateState.Error(UiText.DynamicString("bootloader not upgraded"), firmwareReinstalled = true)
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(notUpgraded)
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Verifying>(viewModel.state.value)
+
+        radioController.setConnectionState(ConnectionState.Connected)
+        advanceUntilIdle()
+        assertEquals(notUpgraded, viewModel.state.value)
+    }
+
+    @Test
+    fun `a failed bootloader check still shows when the device is verified on a retry`() = runTest {
+        advanceUntilIdle()
+        val notUpgraded =
+            FirmwareUpdateState.Error(UiText.DynamicString("bootloader not upgraded"), firmwareReinstalled = true)
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(notUpgraded)
+                null
+            }
+        viewModel.startUpdate()
+        advanceUntilIdle()
+        assertIs<FirmwareUpdateState.VerificationFailed>(viewModel.state.value)
+
+        viewModel.retryVerification()
+        runCurrent()
+        radioController.setConnectionState(ConnectionState.Connected)
+        advanceUntilIdle()
+
+        assertEquals(notUpgraded, viewModel.state.value)
+    }
+
+    @Test
+    fun `a bootloader that is already current is reported as not needed`() = runTest {
+        val analytics = RecordingAnalytics()
+        viewModel = createViewModel(analytics)
+        advanceUntilIdle()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(UpdateEvent.Failed(UpdateFailure.BootloaderAlreadyCurrent("2.6.2")).toErrorState())
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertEquals("not_needed", analytics.action("flash_error")["error_kind"])
+    }
+
+    @Test
+    fun `a failure shown as the plain message still reports the library failure class`() = runTest {
+        // Wi-Fi, because the web app has no Bluetooth update and so would start no attempt to report.
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(DeviceHardware(hwModel = 1, architecture = "esp32", platformioTarget = "tbeam"))
+        every { radioPrefs.devAddr } returns MutableStateFlow("t192.168.1.1")
+        val analytics = RecordingAnalytics()
+        viewModel = createViewModel(analytics)
+        advanceUntilIdle()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(UpdateEvent.Failed(UpdateFailure.Other("link lost"), writeStarted = true).toErrorState())
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        val error = analytics.action("flash_error")
+        assertEquals("firmware_update_ota_failed", error["error_class"])
+        // A library message can carry addresses, so this class never sends one.
+        assertEquals("", error["error_message"])
+    }
+
+    /** An nRF52 on BLE with a Meshtastic bootloader build, whose firmware reports [packedBootloader] (0 for none). */
+    private fun TestScope.useBleNrf52WithBootloaderBuild(packedBootloader: Int, notInUpdateMode: Boolean = true) {
+        val hardware = DeviceHardware(hwModel = 1, architecture = "nrf52", platformioTarget = "tbeam")
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        every { radioPrefs.devName } returns MutableStateFlow(null)
+        everySuspend { maintenanceUf2Repository.getSnapshot() } returns
+            MaintenanceUf2Manifest(otafixReleaseTag = "2.6.0", otafixSupportedTargets = listOf("tbeam"))
+        val node = TestDataFactory.createTestNode(num = 123, userId = "!1234abcd")
+        nodeRepository.setOurNode(
+            node.copy(metadata = DeviceMetadata.Builder().bootloader_version(packedBootloader).build()),
+        )
+        viewModel = createViewModel()
+        advanceUntilIdle()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(
+                    UpdateEvent.Failed(UpdateFailure.Other("device not found"), notInUpdateMode = notInUpdateMode)
+                        .toErrorState(),
+                )
+                null
+            }
+    }
+
+    @Test
+    fun `a radio on an outdated bootloader that never reaches update mode gets the bootloader advice`() = runTest {
+        useBleNrf52WithBootloaderBuild(packedBootloader = 0x020509)
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        // The web app has no Bluetooth update, so it never gives Bluetooth advice.
+        assertEquals(
+            bluetoothFirmwareUpdateSupported,
+            assertIs<FirmwareUpdateState.Error>(viewModel.state.value).bootloaderAdvice,
+        )
+    }
+
+    @Test
+    fun `a radio on an outdated bootloader that failed for another reason gets no bootloader advice`() = runTest {
+        useBleNrf52WithBootloaderBuild(packedBootloader = 0x020509, notInUpdateMode = false)
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertFalse(assertIs<FirmwareUpdateState.Error>(viewModel.state.value).bootloaderAdvice)
+    }
+
+    @Test
+    fun `a radio on a current bootloader that never reaches update mode gets no bootloader advice`() = runTest {
+        useBleNrf52WithBootloaderBuild(packedBootloader = 0x020600)
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertFalse(assertIs<FirmwareUpdateState.Error>(viewModel.state.value).bootloaderAdvice)
+    }
+
+    @Test
+    fun `retrying verification waits for the device again without flashing it again`() = runTest {
+        advanceUntilIdle()
+        var flashes = 0
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                flashes++
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Success())
+                null
+            }
+        viewModel.startUpdate()
+        advanceUntilIdle()
+        assertIs<FirmwareUpdateState.VerificationFailed>(viewModel.state.value)
+
+        viewModel.retryVerification()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Verifying>(viewModel.state.value)
+        radioController.setConnectionState(ConnectionState.Connected)
+        advanceUntilIdle()
+
+        assertIs<FirmwareUpdateState.Success>(viewModel.state.value)
+        assertEquals(1, flashes)
+    }
+
+    @Test
+    fun `verification waits for the device to report the installed release`() = runTest {
+        val release = FirmwareRelease(id = "v2.8.3.771efca", title = "2.8.3", zipUrl = "url", releaseNotes = "")
+        every { firmwareReleaseRepository.stableRelease } returns flowOf(release)
+        viewModel = createViewModel()
+        advanceUntilIdle()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Success())
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        radioController.setConnectionState(ConnectionState.Connected)
+        runCurrent()
+        assertIs<FirmwareUpdateState.Verifying>(viewModel.state.value, "the old firmware is still reporting")
+
+        nodeRepository.setMyNodeInfo(
+            TestDataFactory.createMyNodeInfo(myNodeNum = 123, firmwareVersion = "2.8.3.771efca", pioEnv = "tbeam"),
+        )
+        advanceUntilIdle()
+        assertIs<FirmwareUpdateState.Success>(viewModel.state.value)
+    }
+
+    @Test
+    fun `a verified update shows the version the radio now reports`() = runTest {
+        val release = FirmwareRelease(id = "v2.8.3.771efca", title = "2.8.3", zipUrl = "url", releaseNotes = "")
+        every { firmwareReleaseRepository.stableRelease } returns flowOf(release)
+        viewModel = createViewModel()
+        advanceUntilIdle()
+        val before = viewModel.currentFirmwareVersion.value
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Success())
+                null
+            }
+
+        viewModel.startUpdate()
+        radioController.setConnectionState(ConnectionState.Connected)
+        nodeRepository.setMyNodeInfo(
+            TestDataFactory.createMyNodeInfo(myNodeNum = 123, firmwareVersion = "2.8.3.771efca", pioEnv = "tbeam"),
+        )
+        advanceUntilIdle()
+
+        assertIs<FirmwareUpdateState.Success>(viewModel.state.value)
+        assertNotEquals("2.8.3.771efca", before)
+        assertEquals("2.8.3.771efca", viewModel.currentFirmwareVersion.value)
+    }
+
+    @Test
+    fun `release ids map to the version the device reports`() {
+        assertEquals("2.8.3.771efca", FirmwareRelease(id = "v2.8.3.771efca").reportedVersion())
+        assertEquals(null, FirmwareRelease(id = "1").reportedVersion())
+        assertEquals(null, FirmwareRelease(id = "v2.7.17").reportedVersion())
+    }
+
+    @Test
+    fun `an error that wrote nothing retires the recovery record`() = runTest {
+        useRecoverableBleNode()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Error(UiText.DynamicString("refused"), nothingWritten = true))
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertEquals(UiText.DynamicString("refused"), (viewModel.state.value as FirmwareUpdateState.Error).error)
+        verifySuspend { firmwareRecoveryDataSource.clear() }
+    }
+
+    /** An nRF52 node over BLE, whose normal update persists a recovery record. */
+    private fun TestScope.useRecoverableBleNode() {
+        val hardware = DeviceHardware(hwModel = 1, architecture = "nrf52", platformioTarget = "tbeam")
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        every { radioPrefs.devName } returns MutableStateFlow(null)
+        viewModel = createViewModel()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `cancelling during the download retires the recovery record`() = runTest {
+        useRecoverableBleNode()
+        val parked = CompletableDeferred<Unit>()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Downloading(ProgressState(UiText.DynamicString("downloading"))))
+                parked.await()
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        verifySuspend { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `cancelling a recovery re-flash during its download keeps the recovery record`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow(null)
+        every { firmwareRecoveryDataSource.pending } returns
+            flowOf(
+                PendingFirmwareRecovery(
+                    fullAddress = "x1234abcd",
+                    hwModel = 1,
+                    pioEnv = "tbeam",
+                    releaseType = "STABLE",
+                    deviceName = "My Node",
+                ),
+            )
+        val parked = CompletableDeferred<Unit>()
+        everySuspend { firmwareUpdateManager.recoverDfuDevice(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Downloading(ProgressState(UiText.DynamicString("downloading"))))
+                parked.await()
+                null
+            }
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `a cancelled run that unwinds late holds off a new run until it has stopped`() = runTest {
+        useRecoverableBleNode()
+        val releaseOld = CompletableDeferred<Unit>()
+        val parkedNew = CompletableDeferred<Unit>()
+        var runs = 0
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Downloading(ProgressState(UiText.DynamicString("downloading"))))
+                if (runs++ == 0) {
+                    // The first run keeps unwinding after it is cancelled, as DFU transport cleanup can.
+                    withContext(NonCancellable) { releaseOld.await() }
+                    currentCoroutineContext().ensureActive()
+                } else {
+                    parkedNew.await()
+                }
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        runCurrent()
+        // The cancelled run may still be resetting the bootloader, so nothing new may start yet.
+        viewModel.startUpdate()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Processing>(viewModel.state.value)
+        // Cancel is still on screen while stopping; pressing it again must not release the radio early.
+        viewModel.cancelUpdate()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Processing>(viewModel.state.value)
+
+        releaseOld.complete(Unit)
+        advanceUntilIdle()
+        assertIs<FirmwareUpdateState.Ready>(viewModel.state.value)
+
+        viewModel.startUpdate()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Downloading>(viewModel.state.value, "the replacement run keeps its state")
+        assertEquals(2, runs, "the refused start never reached the manager")
+        verifySuspend(mode = VerifyMode.exactly(1)) { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `a screen opened while a stopped flash still holds the radio waits for it before offering anything`() =
+        runTest {
+            // Stop leaves the screen, so the next one can open while the old run is still resetting the bootloader.
+            val oldRun = radioOperationLock.acquire(RadioOperation.FirmwareUpdate)
+            viewModel = createViewModel()
+            advanceUntilIdle()
+            assertIs<FirmwareUpdateState.Processing>(viewModel.state.value)
+
+            radioOperationLock.release(oldRun)
+            advanceUntilIdle()
+            assertIs<FirmwareUpdateState.Ready>(viewModel.state.value)
+        }
+
+    @Test
+    fun `cancelling a download that persisted no record leaves another device's record alone`() = runTest {
+        advanceUntilIdle() // the default node has a non-BLE address, so it persists no recovery record
+        val parked = CompletableDeferred<Unit>()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Downloading(ProgressState(UiText.DynamicString("downloading"))))
+                parked.await()
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `cancelling after the device entered its bootloader keeps the recovery record`() = runTest {
+        advanceUntilIdle()
+        val parked = CompletableDeferred<Unit>()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Updating(ProgressState(UiText.DynamicString("flashing"))))
+                parked.await()
+                null
+            }
+
+        viewModel.startUpdate()
+        runCurrent()
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+    }
+
+    private fun TestScope.assertFailureRetiresRecord(failure: Exception) {
+        useRecoverableBleNode()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(failure.toErrorState())
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertIs<FirmwareUpdateState.Error>(viewModel.state.value)
+        verifySuspend { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `a Secure DFU refusal retires the recovery record`() = runTest {
+        assertFailureRetiresRecord(DfuException.BootloaderNotLegacy())
+    }
+
+    @Test
+    fun `an unreadable package retires the recovery record`() = runTest {
+        assertFailureRetiresRecord(DfuException.InvalidPackage("manifest.json not found"))
+    }
+
+    @Test
+    fun `a recovery re-flash with an unreadable package keeps the USB recovery guidance and the record`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow(null)
+        every { firmwareRecoveryDataSource.pending } returns
+            flowOf(
+                PendingFirmwareRecovery(
+                    fullAddress = "x1234abcd",
+                    hwModel = 1,
+                    pioEnv = "tbeam",
+                    releaseType = "STABLE",
+                    deviceName = "My Node",
+                ),
+            )
+        everySuspend { firmwareUpdateManager.recoverDfuDevice(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(DfuException.InvalidPackage("manifest.json not found").toErrorState())
+                null
+            }
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertEquals(
+            UiText.Resource(Res.string.firmware_recovery_ble_usb),
+            (viewModel.state.value as FirmwareUpdateState.Error).error,
+        )
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `a failed run that persisted no record leaves another device's record alone`() = runTest {
+        advanceUntilIdle() // the default node has a non-BLE address, so it persists no recovery record
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Error(UiText.DynamicString("offline"), nothingWritten = true))
+                null
+            }
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertIs<FirmwareUpdateState.Error>(viewModel.state.value)
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+    }
+
+    @Test
+    fun `a maintenance run on another device does not inherit an earlier run's record`() = runTest {
+        // A BLE run persists a record and fails after writing, so the record stays and the run still owns it.
+        useRecoverableBleNode()
+        everySuspend { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Error(UiText.DynamicString("link lost"), nothingWritten = false))
+                null
+            }
+        viewModel.startUpdate()
+        advanceUntilIdle()
+        assertIs<FirmwareUpdateState.Error>(viewModel.state.value)
+
+        // A USB bootloader upgrade on another device parks in its download, then the user cancels.
+        val usbHardware =
+            DeviceHardware(
+                hwModel = 1,
+                architecture = "nrf52840",
+                platformioTarget = "rak4631",
+                softDeviceVariant = SoftDeviceVariant.S140_6_1_1,
+            )
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(usbHardware)
+        everySuspend { maintenanceUf2Repository.getSnapshot() } returns
+            MaintenanceUf2Manifest(otafixReleaseTag = "2.6.0", otafixSupportedTargets = listOf("rak4631"))
+        every { usbManager.supportsUf2Maintenance } returns true
+        every { radioPrefs.devAddr } returns MutableStateFlow("s/dev/ttyUSB0")
+        val parked = CompletableDeferred<FirmwareArtifact?>()
+        everySuspend { firmwareRetriever.retrieveUsbFirmware(any(), any(), any()) } calls { parked.await() }
+        viewModel.checkForUpdates()
+        advanceUntilIdle()
+
+        viewModel.startBootloaderUpgrade()
+        runCurrent()
+        assertIs<FirmwareUpdateState.Downloading>(viewModel.state.value)
+        viewModel.cancelUpdate()
+        advanceUntilIdle()
+
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
     }
 
     @Test
@@ -417,6 +1071,36 @@ class FirmwareUpdateViewModelTest {
         val dismissedState = viewModel.state.value
         assertIs<FirmwareUpdateState.Ready>(dismissedState)
         assertFalse(dismissedState.showBootloaderWarning, "Bootloader warning should be dismissed")
+    }
+
+    @Test
+    fun `bootloader warning hidden when the device reports the latest bootloader`() = runTest {
+        val hardware =
+            DeviceHardware(
+                hwModel = 1,
+                architecture = "nrf52",
+                platformioTarget = "tbeam",
+                requiresBootloaderUpgradeForOta = true,
+            )
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        everySuspend { maintenanceUf2Repository.getSnapshot() } returns
+            MaintenanceUf2Manifest(otafixReleaseTag = "2.6.0")
+        nodeRepository.setMyNodeInfo(
+            TestDataFactory.createMyNodeInfo(myNodeNum = 123, firmwareVersion = "2.8.3", pioEnv = "tbeam"),
+        )
+        nodeRepository.setOurNode(
+            Node(num = 123, metadata = DeviceMetadata.Builder().bootloader_version(0x020600).build()),
+        )
+        everySuspend { bootloaderWarningDataSource.isDismissed(any()) } returns false
+
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        val readyState = viewModel.state.value
+        assertIs<FirmwareUpdateState.Ready>(readyState)
+        assertFalse(readyState.showBootloaderWarning)
     }
 
     @Test
@@ -548,6 +1232,153 @@ class FirmwareUpdateViewModelTest {
     }
 
     @Test
+    fun `bootloader metadata that arrives after the check withdraws the usb upgrade`() = runTest {
+        val hardware =
+            DeviceHardware(
+                hwModel = 1,
+                architecture = "nrf52840",
+                platformioTarget = "rak4631",
+                softDeviceVariant = SoftDeviceVariant.S140_6_1_1,
+            )
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        everySuspend { maintenanceUf2Repository.getSnapshot() } returns
+            MaintenanceUf2Manifest(otafixReleaseTag = "2.6.0", otafixSupportedTargets = listOf("rak4631"))
+        every { usbManager.supportsUf2Maintenance } returns true
+        every { radioPrefs.devAddr } returns MutableStateFlow("s/dev/ttyUSB0")
+
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        val before = viewModel.state.value
+        assertIs<FirmwareUpdateState.Ready>(before)
+        assertNull(before.bootloader)
+        assertTrue(before.maintenance.showBootloaderUpgrade)
+
+        val node = nodeRepository.ourNodeInfo.value!!
+        val metadata = DeviceMetadata.Builder().also { it.bootloader_version = (2 shl 16) or (6 shl 8) }.build()
+        nodeRepository.setOurNode(node.copy(metadata = metadata))
+        advanceUntilIdle()
+
+        val after = viewModel.state.value
+        assertIs<FirmwareUpdateState.Ready>(after)
+        assertEquals(InstalledBootloader.Known(KotlinVersion(2, 6, 0)), after.bootloader?.installed)
+        assertFalse(after.maintenance.showBootloaderUpgrade)
+    }
+
+    /** A RAK4631 over BLE on bootloader 0.9.2, which the 2.6.0 BLE bootloader package covers. */
+    private fun useRak4631WithBleBootloaderPackage() {
+        val hardware =
+            DeviceHardware(
+                hwModel = 1,
+                architecture = "nrf52840",
+                platformioTarget = "rak4631",
+                softDeviceVariant = SoftDeviceVariant.S140_6_1_1,
+            )
+        everySuspend { deviceHardwareRepository.getDeviceHardwareByModel(any(), any()) } returns
+            Result.success(hardware)
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        every { radioPrefs.devName } returns MutableStateFlow("RAK4631")
+        everySuspend { maintenanceUf2Repository.getSnapshot() } returns
+            MaintenanceUf2Manifest(
+                otafixReleaseTag = "2.6.0",
+                otafixBase = "https://github.com/meshtastic/nRF52_Bootloader/releases/download/2.6.0",
+                otafixBleDfuByTarget =
+                mapOf(
+                    "rak4631" to
+                        OtafixBleDfuEntry(
+                            otafixBoardSlug = "wiscore_rak4631_board",
+                            softDevice = "6.1.1",
+                            bleModel = "WisBlock RAK4631",
+                            sha256 = "00",
+                        ),
+                ),
+            )
+        nodeRepository.setOurNode(
+            TestDataFactory.createTestNode(num = 123, userId = "!1234abcd")
+                .copy(metadata = DeviceMetadata.Builder().bootloader_version(0x000902).build()),
+        )
+    }
+
+    @Test
+    fun `the BLE bootloader upgrade action hands the offered package to the manager`() = runTest {
+        useRak4631WithBleBootloaderPackage()
+        // The radio runs the alpha while the Stable chip is selected: the upgrade must put the alpha back.
+        val stable = FirmwareRelease(id = "v2.8.6.a1b2c3d", releaseType = FirmwareReleaseType.STABLE)
+        val alpha = FirmwareRelease(id = "v2.8.7.e4f5a6b", releaseType = FirmwareReleaseType.ALPHA)
+        every { firmwareReleaseRepository.stableRelease } returns flowOf(stable)
+        every { firmwareReleaseRepository.alphaRelease } returns flowOf(alpha)
+        nodeRepository.setMyNodeInfo(
+            TestDataFactory.createMyNodeInfo(myNodeNum = 123, firmwareVersion = "2.8.7.e4f5a6b", pioEnv = "rak4631"),
+        )
+        var recorded: PendingFirmwareRecovery? = null
+        everySuspend { firmwareRecoveryDataSource.set(any()) } calls
+            {
+                recorded = it.args[0] as PendingFirmwareRecovery
+            }
+        var requested: BootloaderDfuZip? = null
+        var reinstalled: FirmwareRelease? = null
+        everySuspend { firmwareUpdateManager.upgradeBootloaderOverBle(any(), any(), any(), any(), any()) }
+            .calls {
+                reinstalled = it.args[0] as FirmwareRelease
+                requested = it.args[3] as BootloaderDfuZip
+                null
+            }
+        viewModel = createViewModel()
+        advanceUntilIdle()
+        val offered = assertNotNull((viewModel.state.value as FirmwareUpdateState.Ready).bleBootloaderUpgrade)
+
+        viewModel.startBleBootloaderUpgrade()
+        advanceUntilIdle()
+
+        assertEquals(offered.asset, requested, "state after start: ${viewModel.state.value}")
+        assertEquals("wiscore_rak4631_board_bootloader-2.6.0_s140_6.1.1.zip", requested?.fileName)
+        assertEquals(alpha, reinstalled)
+        assertEquals(FirmwareReleaseType.ALPHA.name, recorded?.releaseType)
+    }
+
+    private fun pairing(mode: Config.BluetoothConfig.PairingMode) = radioConfigRepository.setLocalConfigDirect(
+        LocalConfig.Builder().bluetooth(Config.BluetoothConfig.Builder().enabled(true).mode(mode).build()).build(),
+    )
+
+    @Test
+    fun `an nRF52 paired with No PIN is offered no BLE update until PIN pairing is on`() = runTest {
+        useRak4631WithBleBootloaderPackage()
+        val stable = FirmwareRelease(id = "v2.8.6.a1b2c3d", releaseType = FirmwareReleaseType.STABLE)
+        every { firmwareReleaseRepository.stableRelease } returns flowOf(stable)
+        nodeRepository.setMyNodeInfo(
+            TestDataFactory.createMyNodeInfo(myNodeNum = 123, firmwareVersion = "2.8.6.a1b2c3d", pioEnv = "rak4631"),
+        )
+        pairing(Config.BluetoothConfig.PairingMode.NO_PIN)
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        val blocked = assertIs<FirmwareUpdateState.Ready>(viewModel.state.value)
+        assertTrue(blocked.blePairingNeedsPin)
+        assertNull(blocked.bleBootloaderUpgrade)
+        viewModel.startUpdate()
+        advanceUntilIdle()
+        verifySuspend(VerifyMode.not) { firmwareUpdateManager.startUpdate(any(), any(), any(), any()) }
+
+        pairing(Config.BluetoothConfig.PairingMode.FIXED_PIN)
+        advanceUntilIdle()
+
+        val unblocked = assertIs<FirmwareUpdateState.Ready>(viewModel.state.value)
+        assertFalse(unblocked.blePairingNeedsPin)
+        assertNotNull(unblocked.bleBootloaderUpgrade)
+    }
+
+    @Test
+    fun `an ESP32 paired with No PIN still updates over BLE`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow("x1234abcd")
+        pairing(Config.BluetoothConfig.PairingMode.NO_PIN)
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        assertFalse(assertIs<FirmwareUpdateState.Ready>(viewModel.state.value).blePairingNeedsPin)
+    }
+
+    @Test
     fun `update method is Unknown for serial ESP32`() = runTest {
         // ESP32 over serial is not supported — should yield Unknown
         val hardware = DeviceHardware(hwModel = 1, architecture = "esp32", platformioTarget = "tbeam")
@@ -618,6 +1449,37 @@ class FirmwareUpdateViewModelTest {
     }
 
     @Test
+    fun `a recovery re-flash that wrote nothing keeps the record for the still stranded device`() = runTest {
+        every { radioPrefs.devAddr } returns MutableStateFlow(null)
+        every { firmwareRecoveryDataSource.pending } returns
+            flowOf(
+                PendingFirmwareRecovery(
+                    fullAddress = "x1234abcd",
+                    hwModel = 1,
+                    pioEnv = "tbeam",
+                    releaseType = "STABLE",
+                    deviceName = "My Node",
+                ),
+            )
+        everySuspend { firmwareUpdateManager.recoverDfuDevice(any(), any(), any(), any()) }
+            .calls {
+                @Suppress("UNCHECKED_CAST")
+                val updateState = it.args[3] as (FirmwareUpdateState) -> Unit
+                updateState(FirmwareUpdateState.Error(UiText.DynamicString("offline"), nothingWritten = true))
+                null
+            }
+        viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startUpdate()
+        advanceUntilIdle()
+
+        assertIs<FirmwareUpdateState.Error>(viewModel.state.value)
+        verifySuspend(mode = VerifyMode.not) { firmwareRecoveryDataSource.clear() }
+        assertNull(radioController.lastSetDeviceAddress, "a stranded device is not rebound")
+    }
+
+    @Test
     fun `recovery is not offered on hardware without Bluetooth`() = runTest {
         every { radioPrefs.devAddr } returns MutableStateFlow(null)
         every { firmwareRecoveryDataSource.pending } returns
@@ -642,9 +1504,7 @@ class FirmwareUpdateViewModelTest {
     }
 
     @Test
-    fun `nightly recovery record re-asserts the hidden-features unlock`() = runTest {
-        // A NIGHTLY record can only have been written while unlocked; recovery after a process restart
-        // (unlock re-locked) must restore the unlock so the nightly channel is visible and re-fetchable.
+    fun `nightly recovery record resumes on the nightly channel`() = runTest {
         every { radioPrefs.devAddr } returns MutableStateFlow(null)
         every { firmwareReleaseRepository.nightlyRelease } returns
             flowOf(FirmwareRelease(id = "v2.8.0.f52e2ea", title = "2.8.0 nightly", zipUrl = ""))
@@ -659,7 +1519,6 @@ class FirmwareUpdateViewModelTest {
                 ),
             )
 
-        assertEquals(false, hiddenFeaturesUnlock.unlocked.value)
         viewModel = createViewModel()
         advanceUntilIdle()
 
@@ -667,7 +1526,6 @@ class FirmwareUpdateViewModelTest {
         assertIs<FirmwareUpdateState.Ready>(state)
         assertTrue(state.isRecovery, "Expected recovery Ready but was $state")
         assertEquals(FirmwareReleaseType.NIGHTLY, viewModel.selectedReleaseType.value)
-        assertTrue(hiddenFeaturesUnlock.unlocked.value, "Nightly recovery must re-assert the unlock")
     }
 
     @Test

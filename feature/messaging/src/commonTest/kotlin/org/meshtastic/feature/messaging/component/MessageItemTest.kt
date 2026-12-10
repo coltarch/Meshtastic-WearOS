@@ -18,6 +18,7 @@ package org.meshtastic.feature.messaging.component
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -329,6 +330,88 @@ class MessageItemTest {
     }
 
     @Test
+    fun messageStatusDialog_namesTheRelay() = runComposeUiTest {
+        val message =
+            localMessage(node = NodePreviewParameterProvider().mickeyMouse, status = MessageStatus.RECEIVED)
+                .copy(fromLocal = false)
+
+        setContent {
+            MessageStatusDialog(
+                message = message,
+                resendOption = false,
+                onResend = {},
+                onDismiss = {},
+                relayNodeLabel = "Ridge (0x5A)",
+            )
+        }
+
+        onNodeWithText("Relayed by Ridge (0x5A)").assertIsDisplayed()
+    }
+
+    @Test
+    fun messageStatusDialog_labelsTheAckRelayOfASentDirectMessage() = runComposeUiTest {
+        val message = localMessage(node = NodePreviewParameterProvider().mickeyMouse, status = MessageStatus.RECEIVED)
+
+        setContent {
+            MessageStatusDialog(
+                message = message,
+                resendOption = false,
+                onResend = {},
+                onDismiss = {},
+                isDirectMessage = true,
+                relayNodeLabel = "Ridge (0x5A)",
+            )
+        }
+
+        onNodeWithText("Ack relayed by Ridge (0x5A)").assertIsDisplayed()
+    }
+
+    @Test
+    fun messageStatusDialog_showsNoRelayWithoutALabel() = runComposeUiTest {
+        val message = localMessage(node = NodePreviewParameterProvider().mickeyMouse, status = MessageStatus.RECEIVED)
+
+        setContent { MessageStatusDialog(message = message, resendOption = false, onResend = {}, onDismiss = {}) }
+
+        onNodeWithText("elayed by", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun receivedMessageActions_nameTheRelay() = runComposeUiTest {
+        val testNode = NodePreviewParameterProvider().mickeyMouse
+        val message =
+            localMessage(node = testNode, status = MessageStatus.RECEIVED)
+                .copy(fromLocal = false, hopsAway = 2, relayNode = 0x5A)
+        openActionsSheet(message, testNode)
+
+        onNodeWithText("Relayed by Ridge (0x5A)").assertIsDisplayed()
+    }
+
+    @Test
+    fun sentMessageActions_leaveTheAckRelayToTheStatusDialog() = runComposeUiTest {
+        val testNode = NodePreviewParameterProvider().mickeyMouse
+        val message =
+            localMessage(node = testNode, status = MessageStatus.RECEIVED).copy(hopsAway = 2, relayNode = 0x5A)
+        openActionsSheet(message, testNode)
+
+        onNodeWithText("Relayed by", substring = true).assertDoesNotExist()
+    }
+
+    private fun ComposeUiTest.openActionsSheet(message: Message, node: Node) {
+        setContent {
+            MessageItem(
+                message = message,
+                node = node,
+                selected = false,
+                ourNode = node,
+                quickReactionsOpen = true,
+                resolveRelay = { relay -> if (relay == 0x5A) "Ridge (0x5A)" else null },
+            )
+        }
+        onNodeWithContentDescription("More message actions").performClick()
+        waitForIdle()
+    }
+
+    @Test
     fun localMessageStatus_invokesStatusClick() = runComposeUiTest {
         val testNode = NodePreviewParameterProvider().mickeyMouse
         val message = localMessage(node = testNode, status = MessageStatus.QUEUED)
@@ -369,7 +452,7 @@ class MessageItemTest {
         val meshTime = 1_700_000_000_000L
         val message =
             localMessage(node = testNode, status = MessageStatus.RECEIVED).copy(time = "compact", meshTime = meshTime)
-        val expectedTimestamp = DateFormatter.formatDateTime(meshTime)
+        val expectedTimestamp = DateFormatter.formatDateTimeShort(meshTime)
 
         setContent {
             MessageItem(

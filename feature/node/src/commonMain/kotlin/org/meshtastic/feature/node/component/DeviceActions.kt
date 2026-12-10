@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconToggleButton
@@ -34,16 +33,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.isLicensedLocal
+import org.meshtastic.core.model.showsDirectMessageAction
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.actions
 import org.meshtastic.core.resources.direct_message
 import org.meshtastic.core.resources.favorite
 import org.meshtastic.core.resources.ignore
+import org.meshtastic.core.resources.live_update_track_in
 import org.meshtastic.core.resources.mute_notifications
 import org.meshtastic.core.resources.remove
 import org.meshtastic.core.resources.share_contact
@@ -54,13 +55,13 @@ import org.meshtastic.core.ui.icon.Favorite
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Message
 import org.meshtastic.core.ui.icon.NotFavorite
+import org.meshtastic.core.ui.icon.Notifications
 import org.meshtastic.core.ui.icon.QrCode2
 import org.meshtastic.core.ui.icon.VolumeMute
 import org.meshtastic.core.ui.icon.VolumeOff
 import org.meshtastic.core.ui.icon.VolumeUp
 import org.meshtastic.feature.node.model.LogsType
 import org.meshtastic.feature.node.model.NodeDetailAction
-import org.meshtastic.feature.node.model.showsDirectMessageAction
 import org.meshtastic.proto.Telemetry
 
 @Composable
@@ -77,14 +78,27 @@ fun DeviceActions(
     isLocal: Boolean = false,
     hasConversation: Boolean = false,
     airQualityHistory: List<Telemetry> = emptyList(),
+    trackedInLiveUpdate: Boolean? = null,
+    canRequestNeighborInfo: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SectionCard(title = Res.string.actions) {
-            PrimaryActionsRow(node = node, isLocal = isLocal, hasConversation = hasConversation, onAction = onAction)
+            PrimaryActionsRow(
+                node = node,
+                ourNode = ourNode,
+                isLocal = isLocal,
+                hasConversation = hasConversation,
+                onAction = onAction,
+            )
 
             if (!isLocal) {
                 SectionDivider(Modifier.padding(vertical = 8.dp))
-                ManagementActions(node = node, onAction = onAction)
+                ManagementActions(
+                    node = node,
+                    canMute = canMuteFrom(ourNode),
+                    trackedInLiveUpdate = trackedInLiveUpdate,
+                    onAction = onAction,
+                )
             }
         }
 
@@ -99,6 +113,7 @@ fun DeviceActions(
             onAction = onAction,
             isLocal = isLocal,
             airQualityHistory = airQualityHistory,
+            canRequestNeighborInfo = canRequestNeighborInfo,
         )
     }
 }
@@ -106,13 +121,16 @@ fun DeviceActions(
 @Composable
 private fun PrimaryActionsRow(
     node: Node,
+    ourNode: Node?,
     isLocal: Boolean,
     hasConversation: Boolean,
     onAction: (NodeDetailAction) -> Unit,
 ) {
-    // Hidden for a node the radio would refuse to send to: unmessagable, or no public key on file. An existing
-    // thread keeps it visible so a conversation is never stranded.
-    val showMessageAction = !isLocal && node.showsDirectMessageAction(hasConversation)
+    // Hidden for a node our radio would refuse to send to: unmessagable, or no public key on file unless we are
+    // licensed. An existing thread keeps it visible so a conversation is never stranded.
+    val showMessageAction =
+        !isLocal &&
+            node.showsDirectMessageAction(hasConversation = hasConversation, localIsLicensed = ourNode.isLicensedLocal)
     Row(
         modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -155,7 +173,6 @@ private fun PrimaryActionsRow(
                 Icon(
                     imageVector = if (node.isFavorite) MeshtasticIcons.Favorite else MeshtasticIcons.NotFavorite,
                     contentDescription = stringResource(Res.string.favorite),
-                    tint = if (node.isFavorite) Color.Yellow else LocalContentColor.current,
                 )
             }
         }
@@ -163,8 +180,23 @@ private fun PrimaryActionsRow(
 }
 
 @Composable
-private fun ManagementActions(node: Node, onAction: (NodeDetailAction) -> Unit) {
+private fun ManagementActions(
+    node: Node,
+    canMute: Boolean,
+    trackedInLiveUpdate: Boolean?,
+    onAction: (NodeDetailAction) -> Unit,
+) {
     Column {
+        // Null where Live Updates do not exist; an ignored node cannot be tracked.
+        if (trackedInLiveUpdate != null && !node.isIgnored) {
+            SwitchListItem(
+                text = stringResource(Res.string.live_update_track_in),
+                leadingIcon = MeshtasticIcons.Notifications,
+                checked = trackedInLiveUpdate,
+                onClick = { onAction(NodeDetailAction.TrackInLiveUpdate(node.num, track = !trackedInLiveUpdate)) },
+            )
+        }
+
         SwitchListItem(
             text = stringResource(Res.string.ignore),
             leadingIcon =
@@ -177,7 +209,7 @@ private fun ManagementActions(node: Node, onAction: (NodeDetailAction) -> Unit) 
             onClick = { onAction(NodeDetailAction.HandleNodeMenuAction(NodeMenuAction.Ignore(node))) },
         )
 
-        if (node.capabilities.canMuteNode) {
+        if (canMute) {
             SwitchListItem(
                 text = stringResource(Res.string.mute_notifications),
                 leadingIcon =

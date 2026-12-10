@@ -86,6 +86,7 @@ class MetricsViewModelTest {
         every { tracerouteResponseProvider.tracerouteResponse } returns MutableStateFlow(null)
         every { nodeRequestActions.lastTracerouteTime } returns MutableStateFlow(null)
         every { nodeRequestActions.lastRequestNeighborTimes } returns MutableStateFlow(emptyMap())
+        every { nodeRequestActions.tracerouteNaks } returns MutableStateFlow(emptyMap())
         every { nodeRepository.nodeDBbyNum } returns MutableStateFlow(emptyMap())
 
         // Mock the case where we get node details
@@ -552,6 +553,23 @@ class MetricsViewModelTest {
 
         verifySuspend { meshLogRepository.deleteLocalStatsLogs(1234) }
     }
+
+    @Test
+    fun `deleteTelemetry deletes the entry for the route node and then the manually chosen node`() =
+        runTest(testDispatcher) {
+            val telemetry = Telemetry.Builder().also { wb -> wb.time = 1 }.build()
+            everySuspend { meshLogRepository.deleteTelemetryLog(any(), any()) } returns Unit
+
+            val vm = createViewModel()
+            vm.deleteTelemetry(telemetry)
+            runCurrent()
+            verifySuspend { meshLogRepository.deleteTelemetryLog(1234, telemetry) }
+
+            vm.setNodeId(5678)
+            vm.deleteTelemetry(telemetry)
+            runCurrent()
+            verifySuspend { meshLogRepository.deleteTelemetryLog(5678, telemetry) }
+        }
 
     @Test
     fun `savePowerMetricsCSV writes correct data`() = runTest(testDispatcher) {

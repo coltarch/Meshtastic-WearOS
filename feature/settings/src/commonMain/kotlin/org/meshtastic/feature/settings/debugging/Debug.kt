@@ -19,7 +19,6 @@ package org.meshtastic.feature.settings.debugging
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +34,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -54,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +77,7 @@ import org.meshtastic.core.resources.debug_panel
 import org.meshtastic.core.resources.debug_store_logs_summary
 import org.meshtastic.core.resources.debug_store_logs_title
 import org.meshtastic.core.resources.debug_tab_app_logs
+import org.meshtastic.core.resources.debug_tab_mirror
 import org.meshtastic.core.resources.debug_tab_packets
 import org.meshtastic.core.resources.log_retention_days
 import org.meshtastic.core.resources.log_retention_days_quantity
@@ -90,7 +91,6 @@ import org.meshtastic.core.ui.component.MeshtasticResourceDialog
 import org.meshtastic.core.ui.component.SwitchPreference
 import org.meshtastic.core.ui.icon.Delete
 import org.meshtastic.core.ui.icon.MeshtasticIcons
-import org.meshtastic.core.ui.icon.Settings
 import org.meshtastic.core.ui.theme.AnnotationColor
 import org.meshtastic.feature.settings.debugging.DebugViewModel.UiMeshLog
 
@@ -163,9 +163,7 @@ fun DebugScreen(onNavigateUp: () -> Unit, viewModel: DebugViewModel) {
                 actions = {
                     // The settings and delete actions apply to the Packets (MeshLog) list only.
                     if (selectedTab == 0) {
-                        IconToggleButton(checked = showSettings, onCheckedChange = { showSettings = it }) {
-                            Icon(imageVector = MeshtasticIcons.Settings, contentDescription = null)
-                        }
+                        DebugSettingsToggle(checked = showSettings, onCheckedChange = { showSettings = it })
                         DebugMenuActions(deleteLogs = { viewModel.requestDeleteAllLogs() })
                     }
                 },
@@ -185,9 +183,18 @@ fun DebugScreen(onNavigateUp: () -> Unit, viewModel: DebugViewModel) {
                     onClick = { selectedTab = 1 },
                     text = { Text(stringResource(Res.string.debug_tab_app_logs)) },
                 )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text(stringResource(Res.string.debug_tab_mirror)) },
+                )
             }
             if (selectedTab == 1) {
                 LogcatContent(modifier = Modifier.fillMaxSize())
+                return@Column
+            }
+            if (selectedTab == 2) {
+                DisplayMirrorContent(modifier = Modifier.fillMaxSize())
                 return@Column
             }
             LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
@@ -195,6 +202,7 @@ fun DebugScreen(onNavigateUp: () -> Unit, viewModel: DebugViewModel) {
                     val animatedAlpha by
                         animateFloatAsState(
                             targetValue = if (!listState.isScrollInProgress) 1.0f else 0f,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                             label = "alpha",
                         )
                     DebugSearchStateWithViewModel(
@@ -275,7 +283,8 @@ internal fun DebugItem(
     val colorScheme = MaterialTheme.colorScheme
 
     Card(
-        modifier = modifier.fillMaxWidth().padding(4.dp),
+        onClick = onLogClick,
+        modifier = modifier.fillMaxWidth().padding(4.dp).semantics { selected = isSelected },
         colors =
         CardDefaults.cardColors(
             containerColor =
@@ -293,9 +302,7 @@ internal fun DebugItem(
         },
     ) {
         SelectionContainer {
-            Column(
-                modifier = Modifier.padding(if (isSelected) 12.dp else 8.dp).fillMaxWidth().clickable { onLogClick() },
-            ) {
+            Column(modifier = Modifier.padding(if (isSelected) 12.dp else 8.dp).fillMaxWidth()) {
                 DebugItemHeader(log = log, searchTerms = searchTerms, isSelected = isSelected, theme = colorScheme)
                 val messageAnnotatedString = rememberAnnotatedLogMessage(log, searchTerms)
                 Text(

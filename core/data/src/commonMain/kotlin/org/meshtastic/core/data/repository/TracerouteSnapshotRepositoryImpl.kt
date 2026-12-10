@@ -16,27 +16,32 @@
  */
 package org.meshtastic.core.data.repository
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
-import org.koin.core.annotation.Single
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.entity.TracerouteNodePositionEntity
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.repository.TracerouteSnapshotRepository
 import org.meshtastic.proto.Position
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class TracerouteSnapshotRepositoryImpl(
     private val dbManager: DatabaseProvider,
     private val dispatchers: CoroutineDispatchers,
 ) : TracerouteSnapshotRepository {
 
     override fun getSnapshotPositions(logUuid: String): Flow<Map<Int, Position>> = dbManager
-        .observeCurrentDb { it.tracerouteNodePositionDao().getByLogUuid(logUuid) }
+        .observeCurrentDb("TracerouteSnapshotRepository.getSnapshotPositions") {
+            it.tracerouteNodePositionDao().getByLogUuid(logUuid)
+        }
         .distinctUntilChanged()
         .mapLatest { list -> list.associate { it.nodeNum to it.position } }
         .flowOn(dispatchers.io)
@@ -44,15 +49,14 @@ class TracerouteSnapshotRepositoryImpl(
 
     override suspend fun upsertSnapshotPositions(logUuid: String, requestId: Int, positions: Map<Int, Position>) {
         withContext(dispatchers.io) {
-            val entities =
-                positions.map { (nodeNum, position) ->
-                    TracerouteNodePositionEntity(
-                        logUuid = logUuid,
-                        requestId = requestId,
-                        nodeNum = nodeNum,
-                        position = position,
-                    )
-                }
+            val entities = positions.map { (nodeNum, position) ->
+                TracerouteNodePositionEntity(
+                    logUuid = logUuid,
+                    requestId = requestId,
+                    nodeNum = nodeNum,
+                    position = position,
+                )
+            }
             // Single transactional DAO call — delete + insert is atomic. An authoritative empty result deliberately
             // deletes the previous snapshot instead of retaining stale positions.
             dbManager.withDb { it.tracerouteNodePositionDao().replaceByLogUuid(logUuid, entities) }

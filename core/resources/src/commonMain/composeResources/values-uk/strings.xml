@@ -90,7 +90,6 @@
     <string name="bad">Поганий</string>
     <string name="baro_pressure">Бар</string>
     <string name="battery">Батарея</string>
-    <string name="battery_ina_2xx_i2c_address">I2C адреса INA_2XX батареї</string>
     <string name="ble_devices">Bluetooth пристрої</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Bluetooth</string>
@@ -110,6 +109,7 @@
     <string name="canned_message_enabled">Шаблонне повідомлення активоване</string>
     <string name="cant_change_no_radio">Неможливо змінити канал, тому що радіо поки що не підключені. Будь ласка, спробуйте ще раз.</string>
     <string name="cant_shutdown">Вимкнення не підтримується на цьому пристрої</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Загальна завантаженість поточного каналу, включно з коректною передачею TX, прийом RX та помилкові пакети (шум).</string>
     <!-- CHANNEL -->
     <string name="channel">Кн</string>
@@ -148,8 +148,10 @@
     <string name="client_notification">Клієнтські повідомлення</string>
     <string name="close">Закрити</string>
     <string name="close_selection">Закрити вибір</string>
+    <!-- CO2 -->
     <string name="co2">CO₂</string>
     <string name="co2_humidity">CO₂ Волог</string>
+    <string name="co2_level_good">Хороший</string>
     <string name="co2_temperature">CO₂ Темп</string>
     <string name="collapse_chart">Згорнути графік</string>
     <string name="communicate_off_the_grid">Спілкуйтеся з друзями та спільнотою поза мережею, навіть без мобільного зв'язку.</string>
@@ -178,6 +180,8 @@
     <string name="connected_device">Під'єднаний пристрій</string>
     <string name="connected_sleeping">Підключено до радіомодуля, але він в режимі сну</string>
     <string name="connecting">Під’єднання</string>
+    <!-- CONNECTION -->
+    <string name="connection_failed">З'єднання неможливе</string>
     <string name="connection_status">Поточні з'єднання:</string>
     <string name="connections">Підключення</string>
     <string name="contrast">Контраст</string>
@@ -207,7 +211,6 @@
     <string name="debug_filter_add">Додати фільтр</string>
     <string name="debug_filter_add_custom">Додати свій фільтр</string>
     <string name="debug_filter_clear">Очистити всі фільтри</string>
-    <string name="debug_filter_included">Фільтр включено</string>
     <string name="debug_filter_preset_title">Готові фільтри</string>
     <string name="debug_filters">Фільтри</string>
     <string name="debug_logcat_refresh">Оновити</string>
@@ -220,6 +223,7 @@
     <string name="debug_store_logs_title">Сховище для логування</string>
     <string name="debug_tab_app_logs">Журнали програми</string>
     <string name="debug_tab_packets">Пакетів</string>
+    <!-- DEEP -->
     <string name="default_">За замовчуванням</string>
     <!-- DELETE -->
     <string name="delete">Видалити</string>
@@ -280,7 +284,6 @@
     <string name="discovery_stat_direct">Прямий</string>
     <string name="discovery_stat_messages">Повідомлення</string>
     <string name="discovery_stat_online_total_nodes">Онлайн / Всього вузлів</string>
-    <string name="discovery_stat_selected">Вибраний</string>
     <string name="discovery_stat_status">Статус</string>
     <string name="discovery_stop_scan">Зупинити сканування</string>
     <string name="discovery_time_remaining">%1$s залишилось</string>
@@ -317,6 +320,8 @@
     <string name="download">Завантажити</string>
     <string name="duplicated_public_key_title">Виявлено дублікат публічного ключа</string>
     <!-- DURATION -->
+    <string name="duration_value_label_milliseconds">Мілісекунди</string>
+    <string name="duration_value_label_seconds">Секунд</string>
     <string name="dynamic">Динамічна</string>
     <string name="easily_set_up_private_mesh_networks">Легко налаштовуйте приватні mesh-мережі для безпечного та надійного зв'язку у віддалених районах.</string>
     <string name="edit">Редагувати</string>
@@ -364,59 +369,40 @@
     <string name="firmware_gate_title">Потрібне оновлення прошивки</string>
     <string name="firmware_old">Прошивка радіо застаріла для зв’язку з цією програмою. Для отримання додаткової інформації дивіться <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">наш посібник із встановлення мікропрограми</a>.</string>
     <string name="firmware_too_old">Потрібне оновлення прошивки.</string>
-    <string name="firmware_update_almost_there">Майже готово...</string>
     <string name="firmware_update_alpha">Альфа</string>
     <string name="firmware_update_checking">Перевірка наявності оновлень...</string>
     <string name="firmware_update_connecting_attempt">Підключення до пристрою (спроба %1$d/%2$d)...</string>
-    <string name="firmware_update_currently_installed">Наразі встановлено: %1$s</string>
+    <string name="firmware_update_details">Подробиці</string>
     <string name="firmware_update_device">Пристрій: %1$s</string>
-    <string name="firmware_update_disclaimer_chirpy_says">Chirpy каже: "Тримайся напоготові!"</string>
-    <string name="firmware_update_disclaimer_text">Ви збираєтеся встановити нову прошивку на свій пристрій. Цей процес несе ризики.\n\n• Переконайтеся, що ваш пристрій заряджений.\n• Тримайте пристрій поруч із телефоном.\n• Не закривайте програму під час оновлення.\n\nПереконайтеся, що ви вибрали правильну прошивку для вашого обладнання.</string>
-    <string name="firmware_update_disclaimer_title">Попередження про оновлення</string>
-    <string name="firmware_update_disconnect_warning">Примітка: це тимчасово від'єднає ваш пристрій на час оновлення.</string>
-    <string name="firmware_update_do_not_close">Не закривайте застосунок.</string>
     <string name="firmware_update_done">Готово</string>
     <string name="firmware_update_downloading_percent">Завантаження прошивки... %1$d%</string>
     <string name="firmware_update_enabling_dfu">Увімкнення режиму DFU...</string>
     <string name="firmware_update_erasing">Видалення...</string>
-    <string name="firmware_update_error">Помилка: %1$s</string>
     <string name="firmware_update_extracting">Розпакування прошивки...</string>
     <string name="firmware_update_failed">Помилка оновлення</string>
-    <string name="firmware_update_flashing">Прошивка пристрою, будь ласка, зачекайте...</string>
-    <string name="firmware_update_hang_tight">Зачекайте, ми над цим працюємо...</string>
-    <string name="firmware_update_keep_device_close">Тримайте пристрій близько до вашого телефону.</string>
-    <string name="firmware_update_latest">Оновити до: %1$s</string>
     <string name="firmware_update_local_file">Файл</string>
     <string name="firmware_update_method_ble">BLE OTA</string>
-    <string name="firmware_update_method_detail">Оновлення через %1$s</string>
     <string name="firmware_update_method_usb">Передача файлів через USB</string>
     <string name="firmware_update_no_device">Немає під'єднаних пристроїв</string>
     <string name="firmware_update_not_found_in_release">Не вдалося знайти прошивку %1$s в релізі.</string>
     <string name="firmware_update_ota_failed">Помилка оновлення ОТА: %1$s</string>
-    <string name="firmware_update_rebooting">Перезавантаження у DFU...</string>
     <string name="firmware_update_release_notes">Примітки до релізу</string>
     <string name="firmware_update_retrieval_failed">Не вдалося отримати файл прошивки.</string>
-    <string name="firmware_update_retry">Повторити спробу</string>
     <string name="firmware_update_select_file">Вибрати локальний файл</string>
     <string name="firmware_update_source_local">Джерело: локальний файл</string>
     <string name="firmware_update_stable">Стабільна</string>
     <string name="firmware_update_starting_dfu">Запуск DFU...</string>
     <string name="firmware_update_starting_ota">Запуск OTA оновлення...</string>
-    <string name="firmware_update_success">Оновлення успішне!</string>
-    <string name="firmware_update_taking_a_while">Це може зайняти хвилинку...</string>
     <string name="firmware_update_target">Ціль: %1$s</string>
     <string name="firmware_update_title">Оновити прошивку</string>
+    <string name="firmware_update_try_again">Спробувати ще раз</string>
     <string name="firmware_update_unknown_error">Невідома помилка</string>
     <string name="firmware_update_unknown_hardware">Невідома модель обладнання: %1$d</string>
-    <string name="firmware_update_unknown_release">Невідомий віддалений реліз</string>
+    <string name="firmware_update_update">Оновити</string>
     <string name="firmware_update_uploading">Завантаження прошивки...</string>
-    <string name="firmware_update_usb_bootloader_warning">%1$s зазвичай постачається із завантажувачем, який не підтримує оновлення OTA. Вам може знадобитися завантажувач з можливістю оновлень OTA через USB перед прошиванням OTA.</string>
-    <string name="firmware_update_usb_instruction_text">Ваш пристрій перезавантажився в режим DFU і повинен з'явитися як USB накопичувач (наприклад, RAK4631).\n\nУ вікні "Зберегти як", виберіть кореневу теку цього диску, щоб зберегти файл прошивки.</string>
-    <string name="firmware_update_usb_instruction_title">Оберіть USB DFU накопичувач</string>
     <string name="firmware_update_validating">Перевірка прошивки...</string>
     <string name="firmware_update_verification_failed">Час очікування підтвердження минув. Пристрій не під'єднався вчасно.</string>
-    <string name="firmware_update_verifying">Перевірка оновлення...</string>
-    <string name="firmware_update_waiting_reconnect">Очікування на перепідключення пристрою...</string>
+    <string name="firmware_usb_step_done">Готово</string>
     <string name="firmware_version">Версія прошивки: %1$s</string>
     <string name="fixed_position">Фіксована позиція</string>
     <string name="for_more_information_see_our_privacy_policy">Для додаткової інформації, перегляньте нашу політику конфіденційності.</string>
@@ -426,7 +412,6 @@
     <string name="format_italic">Курсив</string>
     <string name="format_link">Посилання</string>
     <string name="format_strikethrough">Закреслений</string>
-    <string name="free_memory">Вільна пам'ять</string>
     <string name="free_memory_description">Доступно системної пам'яті в байтах</string>
     <string name="freq">Част</string>
     <string name="gas_resistance">Опір газового сенсора</string>
@@ -451,8 +436,10 @@
     <string name="i_agree">Погоджуюся.</string>
     <string name="i_agree_to_share_my_location">Я прочитав і розумію, текст вище. Я добровільно даю згоду на незашифровану передачу даних мого вузла через MQTT</string>
     <string name="i_know_what_i_m_doing">Я знаю, що роблю.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Якість повітря в приміщенні) відносна шкала IAQ за вимірюваннями Bosch BME680. Діапазон значень: 0–500.</string>
+    <string name="iaq_level_good">Хороший</string>
     <string name="icon_meanings">Значення іконок</string>
     <string name="ignore">Ігнорувати</string>
     <string name="ignore_add">Додати '%1$s' до чорного списку? Після цієї зміни ваш пристрій перезавантажиться.</string>
@@ -477,12 +464,13 @@
     <string name="ip">IP-адреса</string>
     <string name="ip_address">IP Адреса:</string>
     <string name="ip_port">Порт:</string>
-    <string name="json_output_enabled">Вивід JSON увімкнено</string>
     <string name="jump_to_latest_from">%1$s</string>
     <!-- KEY -->
     <string name="key_verification_final_title">Перевірку ключа завершено</string>
     <string name="key_verification_request_title">Запит ключа верифікації</string>
     <string name="key_verification_title">Ключ верифікації</string>
+    <!-- LABEL -->
+    <string name="label_print_print">Видрукувати</string>
     <string name="last_heard_filter_label">Фільтрувати за часом останньої активності:%1$s</string>
     <string name="last_position_update">Останнє оновлення позиції</string>
     <string name="latest_alpha_firmware">Остання альфа</string>
@@ -495,6 +483,9 @@
     <!-- LICENSED -->
     <string name="licensed_amateur_radio">Ліцензований радіоаматор (Ham)</string>
     <string name="licensed_amateur_radio_text">Включення цієї опції вимикає шифрування і не сумісне зі стандартною мережею Meshtastic.</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">Прямий</string>
+    <string name="live_update_distance">%1$s від вас</string>
     <!-- LOAD -->
     <string name="load">Завантажити</string>
     <string name="load_15_min">Навантаження 15 хвилин</string>
@@ -545,6 +536,7 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_value_none">Жоден</string>
     <string name="low_battery">Низький заряд батареї</string>
     <string name="low_battery_message">Вузол %1$s має низький заряд батареї (%2$d%)</string>
     <string name="low_battery_title">Низький заряд батареї: %1$s</string>
@@ -593,6 +585,7 @@
     <string name="mesh_beacon_region_label">Регіон</string>
     <string name="mesh_beacon_target_channel_index">Канал</string>
     <string name="mesh_beacon_target_default">За замовчуванням</string>
+    <string name="mesh_beacon_target_frequency_slot">Слот</string>
     <!-- MESHTASTIC -->
     <string name="meshtastic">Meshtastic</string>
     <string name="meshtastic_alerts_notifications">Сповіщення про тривоги</string>
@@ -617,7 +610,9 @@
     <string name="messages">Повідомлення</string>
     <string name="micrograms_per_cubic_meter">мкг/м³</string>
     <string name="min">Мінімум</string>
-    <string name="minimum_wake_time_seconds">Мінімальний час в робочому режимі</string>
+    <!-- MIRROR -->
+    <string name="mirror_back">Назад</string>
+    <string name="mirror_key_ok">Гаразд</string>
     <string name="modem_preset">Пресети</string>
     <string name="module_settings">Налаштування модуля</string>
     <string name="modules_already_unlocked">Модулі вже розблоковано</string>
@@ -642,6 +637,8 @@
     <string name="mqtt_status_reconnecting">Роз'єднання…</string>
     <string name="mqtt_status_reconnecting_with_attempt">Роз'єднання (спроба %1$d) - %2$s</string>
     <string name="mqtt_test_connection">Перевірка зʼєднання</string>
+    <string name="mqtt_topic_finder_connecting">З'єднання…</string>
+    <string name="mqtt_topic_finder_level_region">Регіон</string>
     <string name="must_set_region">Ви повинні встановити регіон!</string>
     <string name="must_update">Ви повинні оновити цю програму в App Store (або Github). Він занадто старий, щоб спілкуватися з цією прошивкою радіо. Будь ласка, прочитайте нашу <a href="https://meshtastic.org/docs/software/android/installation">документацію</a> у вказаній темі.</string>
     <!-- MUTE -->
@@ -659,10 +656,10 @@
     <string name="name_cannot_be_empty">Назва не може бути порожньою.</string>
     <string name="navigate_back">Перейти назад</string>
     <string name="navigate_into_label">Навігаційна інформація</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Інформація про сусідів</string>
     <string name="neighbor_info_config">Налаштування інформації про сусідів</string>
     <string name="network">Мережа</string>
-    <string name="new_channel_rcvd">Отримано URL-адресу нового каналу</string>
     <string name="new_messages_below">Нові повідомлення нище</string>
     <string name="new_node_seen">Виявлено новий вузол: %1$s</string>
     <string name="new_nodes">Нові Вузли</string>
@@ -755,7 +752,6 @@
     <string name="options">Налаштування</string>
     <string name="orient_north">Орієнтація північ</string>
     <string name="overflow_menu">Додаткове меню</string>
-    <string name="override_console_serial_port">Перевизначити послідовний порт</string>
     <!-- PACKET -->
     <string name="password">Пароль</string>
     <!-- PAX -->
@@ -810,6 +806,7 @@
     <string name="preserve_favorites">Зберегти улюблені?</string>
     <string name="press_and_drag">Натисніть і перетягніть, щоб змінити порядок</string>
     <string name="pressure">Атмосферний тиск</string>
+    <string name="pressure_high">Високий</string>
     <!-- PREVIEW -->
     <string name="preview_custom_composable_line_one">Це кастомна комбінація</string>
     <string name="preview_custom_composable_line_two">З декількома лініями та стилями</string>
@@ -837,7 +834,9 @@
     <string name="quick_chat_new">Новий швидкий чат</string>
     <string name="quick_chat_show">Показати меню швидкого чату</string>
     <string name="radiation">Радіація</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Налаштування пристрою</string>
+    <string name="radio_setup_name_headline">Дружня назва</string>
     <string name="rainfall_1h">Дощ (1 год)</string>
     <string name="rainfall_24h">Дощ (24 год)</string>
     <string name="range_test">Тест дальності</string>
@@ -856,10 +855,13 @@
         <item quantity="many">Пройшло через %1$d вузлів</item>
         <item quantity="other">Пройшло через %1$d вузли</item>
     </plurals>
+    <string name="reload">Перезавантажити</string>
     <!-- REMOTE -->
     <string name="remote">Віддалений</string>
     <string name="remote_admin">Віддалене керування</string>
     <string name="remote_admin_unreachable">Не вдалося зв'язатися з вузлом — спробуйте ще раз або підійдіть ближче.</string>
+    <string name="remote_contacts_ignore">Ігнорувати</string>
+    <string name="remote_contacts_remove">Видалити</string>
     <string name="remote_hardware">Віддалене обладнання</string>
     <string name="remote_hardware_config">Конфігурація віддаленого пристрою</string>
     <string name="remote_hardware_enabled">Конфігурація віддаленого пристрою активована</string>
@@ -887,6 +889,7 @@
     <string name="request_local_stats">Локальна статистика</string>
     <string name="request_metadata">Метадані</string>
     <string name="request_pax_metrics">Показники Pax</string>
+    <string name="request_position">Запитати позицію</string>
     <string name="request_power_metrics">Показники живлення</string>
     <string name="request_telemetry">Запросити телеметрію</string>
     <string name="requesting_from">Запит %1$s з %2$s</string>
@@ -894,6 +897,7 @@
     <string name="reset">Скинути</string>
     <string name="reset_to_defaults">Відновити налаштування за замовчуванням</string>
     <string name="retry">Повторити</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Мелодія</string>
     <string name="ringtone_file_empty">Файл порожній</string>
     <string name="ringtone_import_error">Помилка імпорту: %1$s</string>
@@ -917,7 +921,6 @@
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Отримано негативне підтвердження</string>
     <string name="routing_error_no_route">Маршрут відсутній</string>
-    <string name="routing_error_none">Підтверджено</string>
     <string name="routing_error_timeout">Таймаут</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Показник рівня потужності сигналу — вимірювання, що використовується для визначення рівня потужності, що приймається антеною. Вище значення RSSI зазвичай вказує на міцніше та стабільніше з'єднання.</string>
@@ -957,6 +960,7 @@
     <string name="select_all">Вибрати все</string>
     <string name="selected">Вибраний</string>
     <string name="send">Надіслати</string>
+    <!-- SERIAL -->
     <string name="serial">Серійний порт</string>
     <string name="serial_config">Налаштування послідовного порту</string>
     <string name="session_active">Сесія активна</string>
@@ -981,6 +985,7 @@
     <string name="shutdown">Вимкнути</string>
     <string name="shutdown_node_name">Вузол: %1$s</string>
     <string name="shutdown_warning">⚠️ Це призведе до ВИМКНЕННЯ вузла. Знадобиться фізична взаємодія для його увімкнення.</string>
+    <!-- SIGNAL -->
     <string name="signal">Сигнал</string>
     <string name="signal_quality">Якість сигналу</string>
     <!-- SITE -->
@@ -1001,7 +1006,6 @@
     <string name="speed_kmh">%1$d км/год</string>
     <string name="status_message">Статус повідомлення</string>
     <string name="stay_connected_anywhere">Залишайтесь на зв'язку будь-де</string>
-    <string name="super_deep_sleep_duration_seconds">Тривалість глибокого сну</string>
     <string name="supported">Підтримується</string>
     <string name="supported_by_community">Підтримується спільнотою Meshtastic</string>
     <string name="swipe_action_delete">Видалити</string>
@@ -1010,6 +1014,7 @@
     <string name="system_settings">Системі налаштування</string>
     <!-- TAK -->
     <string name="tak_server">Сервер TAK</string>
+    <string name="tak_server_regenerate_certs_confirm">Перегенерувати</string>
     <string name="tak_server_section">Сервер</string>
     <string name="tak_server_status">Статус</string>
     <string name="tak_server_test_result_bytes">%1$dB ✓</string>
@@ -1052,6 +1057,7 @@
     <!-- TRAFFIC -->
     <string name="translate">Перекласти</string>
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_api">API</string>
     <string name="transport_ble">BLE</string>
@@ -1110,18 +1116,21 @@
     <string name="waypoint_edit">Редагувати точку</string>
     <string name="waypoint_new">Новий мітка</string>
     <string name="waypoint_received">Отримано точку маршруту: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Вага</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Поганий</string>
+    <string name="widget_telemetry_title">Телеметрія</string>
     <!-- WIFI -->
     <string name="wifi_devices">Налаштування Wi-Fi для mPWRD-OS</string>
-    <string name="wifi_provision_available_networks">Доступні мережі</string>
     <string name="wifi_provision_hidden_network">Прихована мережа</string>
     <string name="wifi_provision_mpwrd_disclaimer">Дізнайтесь більше про проєкт mPWRD-OS \nhttps://github.com/mPWRD-OS</string>
+    <string name="wifi_provision_no_devices">Пристрої не знайдено</string>
     <string name="wifi_provision_no_networks">Не знайдено жодної мережі</string>
-    <string name="wifi_provision_scan_networks">Сканувати мережі</string>
     <string name="wifi_provision_scanning_ble">Пошук пристрою…</string>
     <string name="wifi_provision_scanning_wifi">Сканування…</string>
     <string name="wifi_provision_signal_strength">%1$d%</string>
-    <string name="wifi_provision_ssid_label">Назва мережі (SSID)</string>
     <string name="wifi_provision_ssid_placeholder">Введіть або оберіть мережу</string>
     <string name="wifi_provision_success_done">Готово</string>
     <string name="wifi_provision_success_ip_address">Адреса IP</string>
@@ -1135,6 +1144,8 @@
     <string name="wind_lull">Затишшя вітру</string>
     <string name="wind_speed">Швидкість вітру</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Очистити</string>
     <string name="you">Ви</string>
     <string name="zoom_in">Приблизити</string>
     <string name="zoom_out">Віддалити</string>

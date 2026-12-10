@@ -19,6 +19,10 @@ package org.meshtastic.core.data.repository
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
 import androidx.lifecycle.repeatOnLifecycle
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Named
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,9 +38,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.core.annotation.Named
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.di.PROCESS_LIFECYCLE
+import org.meshtastic.core.common.util.handledLaunch
 import org.meshtastic.core.data.datasource.NodeInfoReadDataSource
 import org.meshtastic.core.data.datasource.NodeInfoWriteDataSource
 import org.meshtastic.core.database.entity.MetadataEntity
@@ -57,7 +60,8 @@ import org.meshtastic.proto.LocalStats
 import org.meshtastic.proto.User
 
 /** Repository for managing node-related data, including hardware info, node database, and identity. */
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 @Suppress("TooManyFunctions")
 class NodeRepositoryImpl(
     @Named(PROCESS_LIFECYCLE) private val processLifecycle: Lifecycle,
@@ -74,17 +78,13 @@ class NodeRepositoryImpl(
             .flowOn(dispatchers.io)
             .stateIn(processLifecycle.coroutineScope, SharingStarted.Eagerly, null)
 
-    private val _ourNodeInfo = MutableStateFlow<Node?>(null)
-
     /** Information about the locally connected node, as seen from the mesh. */
     override val ourNodeInfo: StateFlow<Node?>
-        get() = _ourNodeInfo
-
-    private val _myId = MutableStateFlow<String?>(null)
+        field: MutableStateFlow<Node?> = MutableStateFlow(null)
 
     /** The unique userId (hex string) of our local node. */
     override val myId: StateFlow<String?>
-        get() = _myId
+        field: MutableStateFlow<String?> = MutableStateFlow(null)
 
     /** The latest local stats telemetry received from the locally connected node. */
     override val localStats: StateFlow<LocalStats> =
@@ -115,8 +115,9 @@ class NodeRepositoryImpl(
             .stateIn(processLifecycle.coroutineScope, SharingStarted.Eagerly, emptyMap())
 
     init {
-        // Backfill denormalized name columns for existing nodes on startup
-        processLifecycle.coroutineScope.launch {
+        // Backfill denormalized name columns for existing nodes on startup. A withDb timeout or SQL failure here is
+        // reported, not fatal: this scope has no exception handler.
+        processLifecycle.coroutineScope.handledLaunch {
             processLifecycle.repeatOnLifecycle(Lifecycle.State.CREATED) {
                 withContext(dispatchers.io) { nodeInfoWriteDataSource.backfillDenormalizedNames() }
             }
@@ -125,8 +126,8 @@ class NodeRepositoryImpl(
         // Keep ourNodeInfo and myId correctly updated based on current connection and node DB
         combine(nodeDBbyNum, nodeInfoReadDataSource.myNodeInfoFlow()) { db, info -> info?.myNodeNum?.let { db[it] } }
             .onEach { node ->
-                _ourNodeInfo.value = node
-                _myId.value = node?.user?.id
+                ourNodeInfo.value = node
+                myId.value = node?.user?.id
             }
             .launchIn(processLifecycle.coroutineScope)
     }
@@ -244,24 +245,21 @@ class NodeRepositoryImpl(
     override suspend fun insertMetadata(nodeNum: Int, metadata: DeviceMetadata) =
         withContext(dispatchers.io) { nodeInfoWriteDataSource.upsert(MetadataEntity(nodeNum, metadata)) }
 
-    /** Flow emitting the count of nodes currently considered "online". */
+    /**
+     * Flow emitting the count of nodes currently considered "online". Counted from [nodeDBbyNum], which already holds
+     * the table, so a collector adds no database query.
+     */
     override val onlineNodeCount: Flow<Int> =
-        nodeInfoReadDataSource
-            .nodeDBbyNumFlow()
-            .mapLatest { map -> map.values.count { it.node.lastHeard > onlineTimeThreshold() } }
-            .flowOn(dispatchers.io)
-            .conflate()
+        nodeDBbyNum.map { map -> map.values.count { it.lastHeard > onlineTimeThreshold() } }.distinctUntilChanged()
 
-    /** Flow emitting the total number of nodes in the database. */
-    override val totalNodeCount: Flow<Int> =
-        nodeInfoReadDataSource
-            .nodeDBbyNumFlow()
-            .mapLatest { map -> map.values.count() }
-            .flowOn(dispatchers.io)
-            .conflate()
+    /** Flow emitting the total number of nodes in the database, counted from [nodeDBbyNum]. */
+    override val totalNodeCount: Flow<Int> = nodeDBbyNum.map { it.size }.distinctUntilChanged()
 
     override suspend fun setNodeNotes(num: Int, notes: String) =
         withContext(dispatchers.io) { nodeInfoWriteDataSource.setNodeNotes(num, notes) }
+
+    override suspend fun setNodeDisplayName(num: Int, displayName: String) =
+        withContext(dispatchers.io) { nodeInfoWriteDataSource.setNodeDisplayName(num, displayName) }
 
     override suspend fun markAllHeardOnCurrentLora() =
         withContext(dispatchers.io) { nodeInfoWriteDataSource.markAllHeardOnCurrentLora() }
@@ -273,12 +271,7 @@ class NodeRepositoryImpl(
         myNodeNum = myNodeNum,
         model = model,
         firmwareVersion = firmwareVersion,
-        couldUpdate = couldUpdate,
-        shouldUpdate = shouldUpdate,
-        currentPacketId = currentPacketId,
-        messageTimeoutMsec = messageTimeoutMsec,
         minAppVersion = minAppVersion,
-        maxChannels = maxChannels,
         hasWifi = hasWifi,
         deviceId = deviceId,
         pioEnv = pioEnv,

@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -40,6 +39,7 @@ import org.meshtastic.core.resources.configure_critical_alerts
 import org.meshtastic.core.resources.critical_alerts
 import org.meshtastic.core.resources.critical_alerts_dnd_request_text
 import org.meshtastic.core.resources.skip
+import org.meshtastic.core.ui.component.OnboardingBottomBar
 import org.meshtastic.core.ui.theme.AppTheme
 
 /**
@@ -53,11 +53,11 @@ import org.meshtastic.core.ui.theme.AppTheme
 internal fun CriticalAlertsScreen(onSkip: () -> Unit, onConfigure: () -> Unit) {
     Scaffold(
         bottomBar = {
-            IntroBottomBar(
-                onSkip = onSkip,
-                onConfigure = onConfigure,
-                configureButtonText = stringResource(Res.string.configure_critical_alerts),
-                skipButtonText = stringResource(Res.string.skip),
+            OnboardingBottomBar(
+                primaryText = stringResource(Res.string.configure_critical_alerts),
+                onPrimary = onConfigure,
+                secondaryText = stringResource(Res.string.skip),
+                onSecondary = onSkip,
             )
         },
     ) { innerPadding ->
@@ -68,7 +68,7 @@ internal fun CriticalAlertsScreen(onSkip: () -> Unit, onConfigure: () -> Unit) {
         ) {
             Text(
                 text = stringResource(Res.string.critical_alerts),
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineLargeEmphasized,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(16.dp))

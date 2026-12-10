@@ -31,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.Capabilities
 import org.meshtastic.core.model.Channel
@@ -47,6 +46,8 @@ import org.meshtastic.core.resources.mesh_beacon_broadcast_summary
 import org.meshtastic.core.resources.mesh_beacon_channel_number
 import org.meshtastic.core.resources.mesh_beacon_interval
 import org.meshtastic.core.resources.mesh_beacon_interval_error
+import org.meshtastic.core.resources.mesh_beacon_legacy_split
+import org.meshtastic.core.resources.mesh_beacon_legacy_split_summary
 import org.meshtastic.core.resources.mesh_beacon_listen
 import org.meshtastic.core.resources.mesh_beacon_listen_summary
 import org.meshtastic.core.resources.mesh_beacon_no_channels
@@ -58,9 +59,9 @@ import org.meshtastic.core.resources.mesh_beacon_target
 import org.meshtastic.core.resources.mesh_beacon_target_add
 import org.meshtastic.core.resources.mesh_beacon_target_channel_index
 import org.meshtastic.core.resources.mesh_beacon_target_default
+import org.meshtastic.core.resources.mesh_beacon_target_frequency_slot
 import org.meshtastic.core.resources.mesh_beacon_target_remove
 import org.meshtastic.core.resources.mesh_beacon_targets
-import org.meshtastic.core.resources.plurals_seconds
 import org.meshtastic.core.resources.schema_meshbeacon_broadcast_interval_secs
 import org.meshtastic.core.resources.schema_meshbeacon_broadcast_message
 import org.meshtastic.core.ui.component.DropDownItem
@@ -75,13 +76,13 @@ import org.meshtastic.feature.settings.radio.RebootBehavior
 import org.meshtastic.feature.settings.search.SettingsSearchCatalog
 import org.meshtastic.feature.settings.util.FixedUpdateIntervals
 import org.meshtastic.feature.settings.util.IntervalConfiguration
-import org.meshtastic.feature.settings.util.toDisplayString
 import org.meshtastic.proto.ChannelSettings
 import org.meshtastic.proto.Config
 import org.meshtastic.proto.Config.LoRaConfig.ModemPreset
 import org.meshtastic.proto.Config.LoRaConfig.RegionCode
 import org.meshtastic.proto.ModuleConfig
 import org.meshtastic.proto.ModuleConfig.MeshBeaconConfig
+import org.meshtastic.proto.broadcast_interval_secs
 
 // nanopb's max_size is 61 because it counts the terminator; the string itself gets a round 60.
 private const val MESSAGE_MAX_BYTES = 60
@@ -91,9 +92,9 @@ private val MIN_INTERVAL_SECS = FixedUpdateIntervals.ONE_HOUR.value.toInt()
 // matches a radio channel, -2 marks an explicit "no channels" placeholder row. Never a real channel_index.
 private const val NO_CHANNELS_ITEM_VALUE = -2
 
-private fun Int.withFlag(flag: Int, on: Boolean): Int = if (on) this or flag else this and flag.inv()
+internal fun Int.withFlag(flag: Int, on: Boolean): Int = if (on) this or flag else this and flag.inv()
 
-private fun Int.hasFlag(flag: Int): Boolean = (this and flag) != 0
+internal fun Int.hasFlag(flag: Int): Boolean = (this and flag) != 0
 
 /**
  * Editor for `ModuleConfig.MeshBeaconConfig` (design#140, Android issue #6931). Reads via
@@ -204,7 +205,7 @@ fun MeshBeaconConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit, 
                     radioLora.region.schemaLabelRes()?.let { stringResource(it) }
                         ?: RegionInfo.fromRegionCode(radioLora.region)?.description
                         ?: radioLora.region.name.replace('_', ' '),
-                    onClick = {},
+                    onClick = null,
                     enabled = false,
                 )
                 HorizontalDivider()
@@ -262,29 +263,7 @@ fun MeshBeaconConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit, 
                         },
                     )
                     HorizontalDivider()
-                    val intervalOptions = remember { IntervalConfiguration.MESH_BEACON_BROADCAST.allowedIntervals }
-                    val storedIntervalSecs = formState.value.broadcast_interval_secs.toLong()
-                    val intervalFallback =
-                        remember(storedIntervalSecs, intervalOptions) {
-                            beaconIntervalFallback(storedIntervalSecs, intervalOptions)
-                        }
-                    val intervalItems =
-                        intervalOptions.map { DropDownItem(value = it.value, label = it.toDisplayString()) } +
-                            listOfNotNull(
-                                intervalFallback?.let { fallbackSecs ->
-                                    DropDownItem(
-                                        value = fallbackSecs,
-                                        label =
-                                        pluralStringResource(
-                                            Res.plurals.plurals_seconds,
-                                            fallbackSecs.toInt(),
-                                            fallbackSecs.toInt(),
-                                        ),
-                                        enabled = false,
-                                    )
-                                },
-                            )
-                    DropDownPreference(
+                    IntervalPreference(
                         title = stringResource(Res.string.mesh_beacon_interval),
                         modifier = Modifier.settingsField(Res.string.schema_meshbeacon_broadcast_interval_secs),
                         summary =
@@ -293,18 +272,23 @@ fun MeshBeaconConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit, 
                         } else {
                             stringResource(Res.string.mesh_beacon_interval_error)
                         },
-                        items = intervalItems,
-                        selectedItem = storedIntervalSecs,
+                        configuration = IntervalConfiguration.MESH_BEACON_BROADCAST,
+                        metadata = ModuleConfig.MeshBeaconConfig.broadcast_interval_secs,
+                        selectedValue = formState.value.broadcast_interval_secs,
                         enabled = broadcastGate.sectionsEnabled,
-                        onItemSelected = {
+                        onValueSelect = {
                             formState.value =
-                                formState.value
-                                    .newBuilder()
-                                    .also { wb -> wb.broadcast_interval_secs = it.toInt() }
-                                    .build()
+                                formState.value.newBuilder().also { wb -> wb.broadcast_interval_secs = it }.build()
                         },
                     )
                 }
+                LegacySplitPreference(
+                    flags = formState.value.flags,
+                    broadcastGate = broadcastGate,
+                    onFlagsChange = { updatedFlags ->
+                        formState.value = formState.value.newBuilder().also { wb -> wb.flags = updatedFlags }.build()
+                    },
+                )
             }
         }
         if (broadcastGate.sectionsVisible) {
@@ -330,6 +314,7 @@ fun MeshBeaconConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit, 
                     enabled = broadcastGate.sectionsEnabled,
                     channelItems = channelItems,
                     currentPreset = radioLora.modem_preset,
+                    region = radioLora.region,
                     presetConstraint = presetConstraint,
                     presetsGated = presetsGated,
                     capabilities = capabilities,
@@ -340,6 +325,26 @@ fun MeshBeaconConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit, 
             }
         }
     }
+}
+
+/**
+ * Toggle for `MeshBeaconConfig.Flags.FLAG_LEGACY_SPLIT`: honors [broadcastGate] visibility/enabled state and updates
+ * only that bit so other flag bits survive. Internal (not private): unit-testable directly, mirroring
+ * [OfferChannelPreference] and [BroadcastTargetsCard].
+ */
+@Composable
+internal fun LegacySplitPreference(flags: Int, broadcastGate: BeaconBroadcastGate, onFlagsChange: (Int) -> Unit) {
+    if (!broadcastGate.sectionsVisible) return
+    HorizontalDivider()
+    val legacySplitFlag = MeshBeaconConfig.Flags.FLAG_LEGACY_SPLIT.value
+    SwitchPreference(
+        title = stringResource(Res.string.mesh_beacon_legacy_split),
+        summary = stringResource(Res.string.mesh_beacon_legacy_split_summary),
+        checked = flags.hasFlag(legacySplitFlag),
+        enabled = broadcastGate.sectionsEnabled,
+        onCheckedChange = { checked -> onFlagsChange(flags.withFlag(legacySplitFlag, checked)) },
+        containerColor = CardDefaults.cardColors().containerColor,
+    )
 }
 
 /**
@@ -397,10 +402,10 @@ internal fun OfferChannelPreference(
 
 /**
  * Editor for the repeated `broadcast_targets` list: the beacon's actual TX destinations (design#140 behavior 6). Each
- * row picks one of the radio's own channels ([channelItems]) or the "Default" sentinel, and a preset filtered by
- * [presetConstraint] (design#140 behaviors 2 and 7) or "Default"; region is no longer a row concept (behavior 1), the
- * radio's own region applies to every target. Internal (not private): unit-testable directly, mirroring
- * [OfferChannelPreference].
+ * row picks one of the radio's own channels ([channelItems]) or the "Default" sentinel, a preset filtered by
+ * [presetConstraint] (design#140 behaviors 2 and 7) or "Default", and, where [Capabilities] allows it, a frequency slot
+ * or "Default"; region is no longer a row concept (behavior 1), the radio's own [region] applies to every target.
+ * Internal (not private): unit-testable directly, mirroring [OfferChannelPreference].
  */
 @Composable
 internal fun BroadcastTargetsCard(
@@ -408,6 +413,7 @@ internal fun BroadcastTargetsCard(
     enabled: Boolean,
     channelItems: List<DropDownItem<Int>>,
     currentPreset: ModemPreset,
+    region: RegionCode,
     presetConstraint: RegionPresetConstraint,
     presetsGated: Boolean,
     capabilities: Capabilities,
@@ -422,6 +428,7 @@ internal fun BroadcastTargetsCard(
                 enabled = enabled,
                 channelItems = channelItems,
                 currentPreset = currentPreset,
+                region = region,
                 presetConstraint = presetConstraint,
                 presetsGated = presetsGated,
                 capabilities = capabilities,
@@ -440,7 +447,8 @@ internal fun BroadcastTargetsCard(
 }
 
 /**
- * One row of [BroadcastTargetsCard]: a channel picker (fallback-safe, design#140 Q2) and a constrained preset picker.
+ * One row of [BroadcastTargetsCard]: a channel picker (fallback-safe, design#140 Q2), a constrained preset picker and,
+ * when [Capabilities.supportsBeaconTargetFrequencySlot], a frequency slot picker.
  */
 @Composable
 private fun BroadcastTargetRow(
@@ -449,6 +457,7 @@ private fun BroadcastTargetRow(
     enabled: Boolean,
     channelItems: List<DropDownItem<Int>>,
     currentPreset: ModemPreset,
+    region: RegionCode,
     presetConstraint: RegionPresetConstraint,
     presetsGated: Boolean,
     capabilities: Capabilities,
@@ -510,7 +519,46 @@ private fun BroadcastTargetRow(
         items = nullablePresetItems,
         selectedItem = rowPreset,
         enabled = enabled,
-        onItemSelected = { sel -> onChange { it.newBuilder().also { wb -> wb.preset = sel }.build() } },
+        onItemSelected = { sel -> onChange { selectBeaconTargetPreset(it, sel, currentPreset, region) } },
     )
+    if (capabilities.supportsBeaconTargetFrequencySlot) {
+        val slotCount =
+            remember(region, rowPreset, currentPreset) { beaconTargetSlotCount(region, rowPreset ?: currentPreset) }
+        BroadcastTargetSlotPreference(
+            slot = target.frequency_slot,
+            slotCount = slotCount,
+            defaultLabel = defaultLabel,
+            enabled = enabled,
+            onSlotSelect = { sel -> onChange { it.newBuilder().also { wb -> wb.frequency_slot = sel }.build() } },
+        )
+    }
     TextButton(onClick = onRemove, enabled = enabled) { Text(stringResource(Res.string.mesh_beacon_target_remove)) }
+}
+
+/**
+ * A broadcast target's `frequency_slot`: "Default" leaves it unset so firmware derives the slot from the target's
+ * channel name, and 1..[slotCount] pin it. A stored slot outside that range stays selected as a disabled item.
+ */
+@Composable
+private fun BroadcastTargetSlotPreference(
+    slot: Int?,
+    slotCount: Int,
+    defaultLabel: String,
+    enabled: Boolean,
+    onSlotSelect: (Int?) -> Unit,
+) {
+    val fallback = beaconTargetSlotFallback(slot, slotCount)
+    val items =
+        remember(slotCount, fallback, defaultLabel) {
+            listOf(DropDownItem<Int?>(value = null, label = defaultLabel)) +
+                (1..slotCount).map { DropDownItem<Int?>(value = it, label = it.toString()) } +
+                listOfNotNull(fallback?.let { DropDownItem<Int?>(value = it, label = it.toString(), enabled = false) })
+        }
+    DropDownPreference(
+        title = stringResource(Res.string.mesh_beacon_target_frequency_slot),
+        items = items,
+        selectedItem = slot,
+        enabled = enabled,
+        onItemSelected = onSlotSelect,
+    )
 }

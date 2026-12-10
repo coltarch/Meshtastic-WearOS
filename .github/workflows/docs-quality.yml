@@ -21,6 +21,11 @@ on:
       - "scripts/check-doc-freshness.js"
       - "scripts/validate-doc-links.js"
       - "scripts/lib/frontmatter.js"
+      - "scripts/check-docs-screenshots.sh"
+      - "docs/assets/screenshots/**"
+      - "screenshot-tests/docs-screenshot-aliases.properties"
+      - "screenshot-tests/src/screenshotTestDebug/reference/**"
+      - "docs-screenshots/src/screenshotTestDebug/reference/**"
       - ".github/workflows/docs-quality.yml"
   workflow_dispatch:
 
@@ -35,7 +40,7 @@ jobs:
   validate:
     name: Docs quality gates
     # Lightweight, but it fetches a Node toolchain, so it takes the ARM tier rather than
-    # ubuntu-slim. No workflow currently runs Node; ubuntu-slim's suitability for setup-node
+    # ubuntu-slim. No workflow runs Node on ubuntu-slim; its suitability for setup-node
     # is untested and this is not the place to find out.
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
@@ -51,9 +56,9 @@ jobs:
           fetch-depth: 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: "24"
+          node-version: "26"
 
       - name: Validate internal links
         run: node scripts/validate-doc-links.js docs/en
@@ -104,6 +109,11 @@ jobs:
         # before render and stripped again by sync-android-docs.js — so an alias authored in
         # frontmatter and never registered is a search term no consumer ever sees.
         run: node scripts/check-doc-aliases.js .
+
+      - name: Check docs screenshots against their references
+        # A re-recorded reference does not update its copy under docs/assets/screenshots, so a
+        # PR that changes one has to run copyDocsScreenshots too, or the docs keep the old UI.
+        run: bash scripts/check-docs-screenshots.sh
 
       - name: Check locale front matter
         # layout and nav_order in every docs/<locale>/ page must match docs/en, and no locale

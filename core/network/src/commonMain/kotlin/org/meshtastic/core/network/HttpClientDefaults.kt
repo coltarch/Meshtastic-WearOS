@@ -16,27 +16,46 @@
  */
 package org.meshtastic.core.network
 
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.DefaultRequest
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpRequestRetryConfig
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
 
 /**
- * Shared HTTP client configuration used by both Android and Desktop Ktor `HttpClient` setups.
- *
- * These values are consumed by the platform-specific Koin modules (`NetworkModule` on Android, `DesktopKoinModule` on
- * Desktop) when installing [io.ktor.client.plugins.HttpTimeout] and [io.ktor.client.plugins.HttpRequestRetry].
+ * The values every host's Ktor `HttpClient` shares. [installApiDefaults] applies them; a host supplies only its engine.
  */
 object HttpClientDefaults {
     /** Timeout in milliseconds for connect and socket operations. */
     const val TIMEOUT_MS = 30_000L
 
     /**
-     * Timeout in milliseconds for a whole request. Deliberately generous: the API has been measured taking 20-60s to
-     * serve `github/firmware/list` and `resource/deviceHardware`, and callers use stale-while-revalidate caching so
-     * nothing user-facing waits on this deadline.
+     * Timeout in milliseconds for a whole request, applied to each attempt. Deliberately generous: the API has been
+     * measured taking 20-60s to serve `github/firmware/list` and `resource/deviceHardware`, and callers use
+     * stale-while-revalidate caching so nothing user-facing waits on this deadline.
      */
     const val REQUEST_TIMEOUT_MS = 90_000L
 
-    /** Maximum number of automatic retries on server errors (5xx) and transient connection/IO failures. */
+    /** Maximum number of automatic retries on server errors (5xx), rate limiting (429) and transient IO failures. */
     const val MAX_RETRIES = 3
+
+    /**
+     * A timeout is retried only while the request has failed fewer than this many times before, for any reason, so at
+     * most one more attempt than this waits out its own [REQUEST_TIMEOUT_MS].
+     */
+    const val MAX_TIMEOUT_RETRIES = 1
 
     /**
      * Base URL for the Meshtastic public API, installed via the `DefaultRequest` plugin.
@@ -66,17 +85,63 @@ object HttpClientDefaults {
      * those fall back to the release zip named by the API's `zip_url`, which is a GitHub release asset and unaffected.
      */
     const val RELEASE_BASE_URL = "https://release.meshtastic.org"
+
+    /**
+     * The device models meshtastic/3d-assets builds and publishes to the flasher, `<name>.glb` beside the
+     * `img/devices/<name>.svg` illustrations the apps show.
+     */
+    const val DEVICE_MODEL_BASE_URL = "https://flasher.meshtastic.org/models/devices"
 }
 
 /**
- * Shared [io.ktor.client.plugins.HttpRequestRetry] policy for both engines.
+ * What every host's API client installs, whatever its engine: JSON content negotiation, the API base URL, the shared
+ * timeouts and retry policy, and request logging through Kermit when [logRequests].
  *
- * Retries on 5xx server errors and on transient connection/IO failures (dropped sockets, DNS blips, read timeouts) —
- * the common failure mode on flaky cellular — with exponential backoff. [HttpClientDefaults.MAX_RETRIES] applies to
- * both rules.
+ * @param userAgent sent with every request; null where the platform sets its own, as a browser does.
+ */
+fun HttpClientConfig<*>.installApiDefaults(json: Json, userAgent: String?, logRequests: Boolean) {
+    install(ContentNegotiation) { json(json) }
+    install(DefaultRequest) {
+        url(HttpClientDefaults.API_BASE_URL)
+        if (userAgent != null) header(HttpHeaders.UserAgent, userAgent)
+    }
+    // Retry must be installed before HttpTimeout, or timeouts are never retried.
+    install(HttpRequestRetry) { configureDefaultRetry() }
+    install(HttpTimeout) {
+        requestTimeoutMillis = HttpClientDefaults.REQUEST_TIMEOUT_MS
+        connectTimeoutMillis = HttpClientDefaults.TIMEOUT_MS
+        socketTimeoutMillis = HttpClientDefaults.TIMEOUT_MS
+    }
+    if (logRequests) {
+        install(Logging) {
+            logger = KermitHttpLogger
+            level = LogLevel.INFO
+        }
+    }
+}
+
+/**
+ * Shared [io.ktor.client.plugins.HttpRequestRetry] policy for every engine.
+ *
+ * Retries 5xx server errors, 429 rate limiting and transient connection/IO failures (dropped sockets, DNS blips) up to
+ * [HttpClientDefaults.MAX_RETRIES] times with exponential backoff, honoring `Retry-After`. A timeout is retried only
+ * within the first [HttpClientDefaults.MAX_TIMEOUT_RETRIES] attempts, because Ktor counts every kind of retry together.
  */
 fun HttpRequestRetryConfig.configureDefaultRetry() {
-    retryOnServerErrors(maxRetries = HttpClientDefaults.MAX_RETRIES)
-    retryOnException(maxRetries = HttpClientDefaults.MAX_RETRIES, retryOnTimeout = true)
+    retryIf(maxRetries = HttpClientDefaults.MAX_RETRIES) { _, response ->
+        response.status.value in SERVER_ERRORS || response.status == HttpStatusCode.TooManyRequests
+    }
+    retryOnExceptionIf(maxRetries = HttpClientDefaults.MAX_RETRIES) { _, cause ->
+        when {
+            cause.isTimeout() -> retryCount <= HttpClientDefaults.MAX_TIMEOUT_RETRIES
+            cause is CancellationException -> false
+            else -> true
+        }
+    }
     exponentialDelay()
 }
+
+private val SERVER_ERRORS = 500..599
+
+private fun Throwable.isTimeout(): Boolean = generateSequence(this) { it.cause }
+    .any { it is HttpRequestTimeoutException || it is ConnectTimeoutException || it is SocketTimeoutException }

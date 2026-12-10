@@ -14,12 +14,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@file:Suppress("TooManyFunctions")
+
 package org.meshtastic.feature.settings.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -33,11 +34,14 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
-import org.koin.core.annotation.KoinViewModel
-import org.koin.core.parameter.parametersOf
+import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.navigation.NodesRoute
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
@@ -46,8 +50,10 @@ import org.meshtastic.feature.settings.AcknowledgementsScreen
 import org.meshtastic.feature.settings.AdministrationScreen
 import org.meshtastic.feature.settings.DeviceConfigurationScreen
 import org.meshtastic.feature.settings.DeviceLinkDirectoryScreen
+import org.meshtastic.feature.settings.DeviceLinkDirectoryViewModel
 import org.meshtastic.feature.settings.ModuleConfigurationScreen
 import org.meshtastic.feature.settings.NodeListScreen
+import org.meshtastic.feature.settings.RemoteContactsScreen
 import org.meshtastic.feature.settings.SettingsViewModel
 import org.meshtastic.feature.settings.WatchConfigurationScreen
 import org.meshtastic.feature.settings.WatchViewModel
@@ -55,11 +61,13 @@ import org.meshtastic.feature.settings.appfunctions.AppFunctionsSettingsScreen
 import org.meshtastic.feature.settings.appfunctions.AppFunctionsSettingsViewModel
 import org.meshtastic.feature.settings.debugging.DebugScreen
 import org.meshtastic.feature.settings.debugging.DebugViewModel
+import org.meshtastic.feature.settings.di.FeatureSettingsCommonAccessors
 import org.meshtastic.feature.settings.filter.FilterSettingsScreen
 import org.meshtastic.feature.settings.filter.FilterSettingsViewModel
 import org.meshtastic.feature.settings.radio.CleanNodeDatabaseScreen
 import org.meshtastic.feature.settings.radio.CleanNodeDatabaseViewModel
 import org.meshtastic.feature.settings.radio.RadioConfigViewModel
+import org.meshtastic.feature.settings.radio.RemoteContactsViewModel
 import org.meshtastic.feature.settings.radio.channel.ChannelConfigScreen
 import org.meshtastic.feature.settings.radio.component.AmbientLightingConfigScreen
 import org.meshtastic.feature.settings.radio.component.AudioConfigScreen
@@ -70,6 +78,7 @@ import org.meshtastic.feature.settings.radio.component.DeviceConfigScreenCommon
 import org.meshtastic.feature.settings.radio.component.DisplayConfigScreen
 import org.meshtastic.feature.settings.radio.component.ExternalNotificationConfigScreenCommon
 import org.meshtastic.feature.settings.radio.component.LoRaConfigScreen
+import org.meshtastic.feature.settings.radio.component.LocalAllowCustomDurations
 import org.meshtastic.feature.settings.radio.component.MQTTConfigScreen
 import org.meshtastic.feature.settings.radio.component.MeshBeaconConfigScreen
 import org.meshtastic.feature.settings.radio.component.NeighborInfoConfigScreen
@@ -82,12 +91,10 @@ import org.meshtastic.feature.settings.radio.component.RemoteHardwareConfigScree
 import org.meshtastic.feature.settings.radio.component.SecurityConfigScreenCommon
 import org.meshtastic.feature.settings.radio.component.SerialConfigScreen
 import org.meshtastic.feature.settings.radio.component.StoreForwardConfigScreen
-import org.meshtastic.feature.settings.radio.component.TAKConfigScreen
-import org.meshtastic.feature.settings.radio.component.TakServerScreen
 import org.meshtastic.feature.settings.radio.component.TelemetryConfigScreen
 import org.meshtastic.feature.settings.radio.component.UserConfigScreen
+import org.meshtastic.feature.settings.radio.setup.RadioSetupScreen
 import org.meshtastic.feature.settings.search.LocalSettingsFieldFocus
-import org.meshtastic.feature.settings.search.SettingsFieldFocus
 import kotlin.reflect.KClass
 
 /**
@@ -123,8 +130,9 @@ internal class SettingsRadioConfigViewModelStoreOwner : ViewModelStoreOwner {
  * active settings destination or while a navigation entry still holds a lease during an exit transition. Once neither
  * condition applies, the store is cleared and its [RadioConfigViewModel] collectors are cancelled.
  */
-@KoinViewModel
-internal class SettingsRadioConfigSessionHolder : ViewModel() {
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class SettingsRadioConfigSessionHolder : ViewModel() {
     private data class SessionStore(
         val owner: SettingsRadioConfigViewModelStoreOwner = SettingsRadioConfigViewModelStoreOwner(),
         var leases: Int = 0,
@@ -134,7 +142,7 @@ internal class SettingsRadioConfigSessionHolder : ViewModel() {
     private var activeSession: SettingsRadioConfigSession = SettingsRadioConfigSession.Inactive
     private var lastActiveSession: SettingsRadioConfigSession.Active? = null
 
-    fun activate(session: SettingsRadioConfigSession) {
+    internal fun activate(session: SettingsRadioConfigSession) {
         activeSession = session
         if (session is SettingsRadioConfigSession.Active) lastActiveSession = session
         clearUnusedStores()
@@ -144,16 +152,16 @@ internal class SettingsRadioConfigSessionHolder : ViewModel() {
      * Resolves the session captured by a settings entry. During an exit transition the active back stack may already be
      * outside settings, so the most recently active session is used instead of throwing from the outgoing composition.
      */
-    fun resolveEntrySession(session: SettingsRadioConfigSession): SettingsRadioConfigSession.Active =
+    internal fun resolveEntrySession(session: SettingsRadioConfigSession): SettingsRadioConfigSession.Active =
         (session as? SettingsRadioConfigSession.Active) ?: lastActiveSession ?: SettingsRadioConfigSession.Local
 
-    fun ownerFor(session: SettingsRadioConfigSession.Active): ViewModelStoreOwner = storeFor(session).owner
+    internal fun ownerFor(session: SettingsRadioConfigSession.Active): ViewModelStoreOwner = storeFor(session).owner
 
-    fun retain(session: SettingsRadioConfigSession.Active) {
+    internal fun retain(session: SettingsRadioConfigSession.Active) {
         storeFor(session).leases += 1
     }
 
-    fun release(session: SettingsRadioConfigSession.Active) {
+    internal fun release(session: SettingsRadioConfigSession.Active) {
         stores[session]?.let { store -> if (store.leases > 0) store.leases -= 1 }
         clearUnusedStores()
     }
@@ -194,18 +202,20 @@ internal fun rememberSettingsRadioConfigSession(backStack: NavBackStack<NavKey>)
 internal fun settingsRadioConfigViewModel(
     session: SettingsRadioConfigSession.Active,
     viewModelStoreOwner: ViewModelStoreOwner,
-): RadioConfigViewModel =
-    koinViewModel<RadioConfigViewModel>(key = session.viewModelKey, viewModelStoreOwner = viewModelStoreOwner) {
-        parametersOf(session.destination)
-    }
+): RadioConfigViewModel = assistedMetroViewModel<RadioConfigViewModel, RadioConfigViewModel.Factory>(
+    key = session.viewModelKey,
+    viewModelStoreOwner = viewModelStoreOwner,
+) {
+    create(session.destination)
+}
 
 /** Returns the retained provider used by all entries in the active settings session. */
 @Composable
 fun rememberSettingsRadioConfigViewModelProvider(
     backStack: NavBackStack<NavKey>,
+    holder: SettingsRadioConfigSessionHolder = metroViewModel(),
 ): @Composable (SettingsRoute.Settings?) -> RadioConfigViewModel {
     val session by rememberSettingsRadioConfigSession(backStack)
-    val holder: SettingsRadioConfigSessionHolder = koinViewModel()
     SideEffect { holder.activate(session) }
 
     return remember(backStack, holder) {
@@ -250,6 +260,8 @@ private fun NavKey.usesRadioConfigSettingsSession(): Boolean = this is SettingsR
     this == SettingsRoute.DeviceConfiguration ||
     this == SettingsRoute.ModuleConfiguration ||
     this == SettingsRoute.Administration ||
+    this is SettingsRoute.RemoteContacts ||
+    this is SettingsRoute.RadioSetup ||
     ConfigRoute.entries.any { it.route == this } ||
     ModuleRoute.entries.any { it.route == this }
 
@@ -272,7 +284,7 @@ fun EntryProviderScope<NavKey>.settingsGraph(
     entry<SettingsRoute.Settings> { args ->
         val isTabRoot = backStack.firstOrNull() == args
         SettingsMainScreen(
-            settingsViewModel = koinViewModel(),
+            settingsViewModel = metroViewModel<SettingsViewModel>(),
             radioConfigViewModel = radioConfigViewModelProvider(args),
             onClickNodeChip = { backStack.add(NodesRoute.NodeDetail(it)) },
             onNavigate = backStack::addSettingsRoute,
@@ -289,7 +301,7 @@ fun EntryProviderScope<NavKey>.settingsGraph(
     }
 
     entry<SettingsRoute.ModuleConfiguration> {
-        val settingsViewModel: SettingsViewModel = koinViewModel()
+        val settingsViewModel: SettingsViewModel = metroViewModel()
         val hiddenFeaturesUnlocked by settingsViewModel.hiddenFeaturesUnlocked.collectAsStateWithLifecycle()
         ModuleConfigurationScreen(
             viewModel = radioConfigViewModelProvider(null),
@@ -306,8 +318,27 @@ fun EntryProviderScope<NavKey>.settingsGraph(
         )
     }
 
+    entry<SettingsRoute.RemoteContacts> { args ->
+        RemoteContactsScreen(
+            viewModel =
+            assistedMetroViewModel<RemoteContactsViewModel, RemoteContactsViewModel.Factory> {
+                create(args.destNum)
+            },
+            onBack = dropUnlessResumed { backStack.removeLastOrNull() },
+        )
+    }
+
+    entry<SettingsRoute.RadioSetup> { args ->
+        RadioSetupScreen(
+            viewModel = radioConfigViewModelProvider(null),
+            boundAddress = args.address,
+            onDone = dropUnlessResumed { backStack.removeLastOrNull() },
+            onNavigate = backStack::addSettingsRoute,
+        )
+    }
+
     entry<SettingsRoute.CleanNodeDb> {
-        val viewModel: CleanNodeDatabaseViewModel = koinViewModel()
+        val viewModel: CleanNodeDatabaseViewModel = metroViewModel()
         CleanNodeDatabaseScreen(viewModel = viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
     }
 
@@ -415,7 +446,7 @@ fun EntryProviderScope<NavKey>.settingsGraph(
                     PaxcounterConfigScreen(viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
 
                 ModuleRoute.TAK ->
-                    TAKConfigScreen(viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
+                    TakModuleConfigContent(viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
 
                 ModuleRoute.MESH_BEACON ->
                     MeshBeaconConfigScreen(viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
@@ -423,15 +454,15 @@ fun EntryProviderScope<NavKey>.settingsGraph(
         }
     }
 
-    entry<SettingsRoute.TakServer> { TakServerScreen(onBack = dropUnlessResumed { backStack.removeLastOrNull() }) }
+    registerTakServerDestination(backStack)
 
     entry<SettingsRoute.DebugPanel> {
-        val viewModel: DebugViewModel = koinViewModel()
+        val viewModel: DebugViewModel = metroViewModel()
         DebugScreen(viewModel = viewModel, onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() })
     }
 
     entry<SettingsRoute.About> {
-        val settingsViewModel: SettingsViewModel = koinViewModel()
+        val settingsViewModel: SettingsViewModel = metroViewModel()
         AboutScreen(
             appVersionName = settingsViewModel.appVersionName,
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
@@ -447,12 +478,12 @@ fun EntryProviderScope<NavKey>.settingsGraph(
     }
 
     entry<SettingsRoute.FilterSettings> {
-        val viewModel: FilterSettingsViewModel = koinViewModel()
+        val viewModel: FilterSettingsViewModel = metroViewModel()
         FilterSettingsScreen(viewModel = viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
     }
 
     entry<SettingsRoute.NodeList> {
-        val settingsViewModel: SettingsViewModel = koinViewModel()
+        val settingsViewModel: SettingsViewModel = metroViewModel()
         NodeListScreen(
             settingsViewModel = settingsViewModel,
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
@@ -461,12 +492,12 @@ fun EntryProviderScope<NavKey>.settingsGraph(
 
     entry<SettingsRoute.DeviceLinks> {
         DeviceLinkDirectoryScreen(
-            viewModel = koinViewModel(),
+            viewModel = metroViewModel<DeviceLinkDirectoryViewModel>(),
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
         )
     }
     entry<SettingsRoute.AppFunctionsSettings> {
-        val viewModel: AppFunctionsSettingsViewModel = koinViewModel()
+        val viewModel: AppFunctionsSettingsViewModel = metroViewModel()
         AppFunctionsSettingsScreen(viewModel = viewModel, onBack = dropUnlessResumed { backStack.removeLastOrNull() })
     }
 }
@@ -481,6 +512,15 @@ expect fun SettingsMainScreen(
     onBack: (() -> Unit)? = null,
 )
 
+/** The [ModuleRoute.TAK] screen; empty on web, which hides the entry but can still be deep linked here. */
+@Composable expect fun TakModuleConfigContent(viewModel: RadioConfigViewModel, onBack: () -> Unit)
+
+/**
+ * Registers [SettingsRoute.TakServer]; nothing on web, where a page cannot accept the TLS connections the TAK server
+ * needs. Takes [backStack] because `dropUnlessResumed` must run inside the entry's composable content.
+ */
+expect fun EntryProviderScope<NavKey>.registerTakServerDestination(backStack: NavBackStack<NavKey>)
+
 /** Expect declarations for platform-specific config screens. */
 fun <R : Route> EntryProviderScope<NavKey>.configComposable(
     route: KClass<R>,
@@ -493,8 +533,16 @@ fun <R : Route> EntryProviderScope<NavKey>.configComposable(
         // Remote settings need a blocking progress overlay from the first frame. Local settings already have their
         // connect-time repository snapshot, so their route refresh stays non-blocking and does not flash a 0% overlay.
         remember(viewModel, routeInfo) { viewModel.ensureLoadingForRemote().let { true } }
-        LaunchedEffect(viewModel, routeInfo) { viewModel.loadConfigRoute(routeInfo) }
-        CompositionLocalProvider(LocalSettingsFieldFocus provides koinInject<SettingsFieldFocus>()) {
+        DisposableEffect(viewModel, routeInfo) {
+            val reads = viewModel.loadConfigRoute(routeInfo)
+            onDispose { viewModel.leaveConfigRoute(reads) }
+        }
+        val allowCustomDurations by viewModel.allowCustomDurations.collectAsStateWithLifecycle()
+        CompositionLocalProvider(
+            LocalSettingsFieldFocus provides
+                remember { graphAccessor<FeatureSettingsCommonAccessors>().settingsFieldFocus },
+            LocalAllowCustomDurations provides allowCustomDurations,
+        ) {
             content(viewModel)
         }
     }

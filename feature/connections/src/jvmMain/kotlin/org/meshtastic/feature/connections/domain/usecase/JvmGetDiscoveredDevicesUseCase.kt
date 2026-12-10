@@ -16,27 +16,38 @@
  */
 package org.meshtastic.feature.connections.domain.usecase
 
-import org.koin.core.annotation.Single
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import org.meshtastic.core.common.database.DatabaseManager
-import org.meshtastic.core.datastore.RecentAddressesDataSource
+import org.meshtastic.core.repository.NodeManager
 import org.meshtastic.core.repository.NodeRepository
+import org.meshtastic.feature.connections.data.RecentAddressesSource
 import org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase
 
 /**
  * JVM/Desktop binding for [org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase].
  *
  * The common use-case body lives in [CommonGetDiscoveredDevicesUseCase] (un-annotated, so it does not collide with the
- * Android impl). This thin subclass registers it with Koin only for JVM/Desktop targets, where [JvmUsbScanner] supplies
- * the USB data source.
+ * Android impl). This thin subclass contributes it only for JVM/Desktop targets, where [JvmUsbScanner] supplies the USB
+ * data source.
  *
- * The explicit `binds` is required because Koin annotations only infer interface bindings from directly-implemented
- * interfaces — the [GetDiscoveredDevicesUseCase] interface is implemented on the parent
- * [CommonGetDiscoveredDevicesUseCase], which the annotation processor does not walk.
+ * The explicit `binding` is required because the [GetDiscoveredDevicesUseCase] interface is implemented on the parent
+ * [CommonGetDiscoveredDevicesUseCase], not directly.
  */
-@Single(binds = [GetDiscoveredDevicesUseCase::class])
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<GetDiscoveredDevicesUseCase>())
 class JvmGetDiscoveredDevicesUseCase(
-    recentAddressesDataSource: RecentAddressesDataSource,
+    recentAddressesDataSource: RecentAddressesSource,
     nodeRepository: NodeRepository,
     databaseManager: DatabaseManager,
-    usbScanner: UsbScanner? = null,
-) : CommonGetDiscoveredDevicesUseCase(recentAddressesDataSource, nodeRepository, databaseManager, usbScanner)
+    nodeManager: NodeManager,
+    usbScanner: UsbScanner,
+) : CommonGetDiscoveredDevicesUseCase(
+    recentAddressesDataSource,
+    nodeRepository,
+    databaseManager,
+    nodeManager,
+    usbScanner,
+)

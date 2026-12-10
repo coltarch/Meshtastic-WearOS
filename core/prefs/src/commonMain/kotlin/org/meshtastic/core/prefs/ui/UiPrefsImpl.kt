@@ -16,12 +16,9 @@
  */
 package org.meshtastic.core.prefs.ui
 
-import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.atomicfu.atomic
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
@@ -31,15 +28,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.koin.core.annotation.Single
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.DeviceType
 import org.meshtastic.core.prefs.cachedFlow
 import org.meshtastic.core.prefs.di.UiDataStore
+import org.meshtastic.core.prefs.store.PrefsSnapshot
+import org.meshtastic.core.prefs.store.booleanPrefsKey
+import org.meshtastic.core.prefs.store.intPrefsKey
+import org.meshtastic.core.prefs.store.stringPrefsKey
+import org.meshtastic.core.prefs.store.stringSetPrefsKey
 import org.meshtastic.core.repository.NodeFilterPrefs
 import org.meshtastic.core.repository.UiPrefs
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 @Suppress("TooManyFunctions")
 class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDispatchers) : UiPrefs {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.default)
@@ -125,6 +127,17 @@ class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDisp
         scope.launch { dataStore.edit { it[KEY_SHOW_FULL_MESSAGE_TIMESTAMPS] = show } }
     }
 
+    override val radioSetupOfferedNodes: StateFlow<Set<Int>> =
+        dataStore.data
+            .map { prefs -> prefs[KEY_RADIO_SETUP_OFFERED].orEmpty().mapNotNull { it.toIntOrNull() }.toSet() }
+            .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    override fun markRadioSetupOffered(nodeNum: Int) {
+        scope.launch {
+            dataStore.edit { it[KEY_RADIO_SETUP_OFFERED] = it[KEY_RADIO_SETUP_OFFERED].orEmpty() + nodeNum.toString() }
+        }
+    }
+
     override val eventThemeEnabled: StateFlow<Boolean> =
         dataStore.data.map { it[KEY_EVENT_THEME_ENABLED] ?: true }.stateIn(scope, SharingStarted.Eagerly, true)
 
@@ -182,14 +195,37 @@ class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDisp
         }
     }
 
+    override val keptUnheardNodes: StateFlow<Set<Int>> =
+        dataStore.data
+            .map { preferences -> parseNodeNums(preferences[KEY_KEPT_UNHEARD_NODES]).toSet() }
+            .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    override fun keepUnheardNodes(nodeNums: Set<Int>) {
+        scope.launch {
+            dataStore.edit { preferences ->
+                val kept = parseNodeNums(preferences[KEY_KEPT_UNHEARD_NODES]) - nodeNums + nodeNums
+                preferences[KEY_KEPT_UNHEARD_NODES] = kept.takeLast(MAX_KEPT_UNHEARD_NODES).joinToString(",")
+            }
+        }
+    }
+
+    override fun forgetKeptUnheardNodes(nodeNums: Set<Int>) {
+        scope.launch {
+            dataStore.edit { preferences ->
+                val kept = parseNodeNums(preferences[KEY_KEPT_UNHEARD_NODES]) - nodeNums
+                preferences[KEY_KEPT_UNHEARD_NODES] = kept.joinToString(",")
+            }
+        }
+    }
+
     override fun shouldProvideNodeLocation(nodeNum: Int): StateFlow<Boolean> =
         cachedFlow(provideNodeLocationFlows, nodeNum) {
-            val key = booleanPreferencesKey(provideLocationKey(nodeNum))
+            val key = booleanPrefsKey(provideLocationKey(nodeNum))
             dataStore.data.map { it[key] ?: false }.stateIn(scope, SharingStarted.Eagerly, false)
         }
 
     override fun setShouldProvideNodeLocation(nodeNum: Int, provide: Boolean) {
-        scope.launch { dataStore.edit { it[booleanPreferencesKey(provideLocationKey(nodeNum))] = provide } }
+        scope.launch { dataStore.edit { it[booleanPrefsKey(provideLocationKey(nodeNum))] = provide } }
     }
 
     private fun provideLocationKey(nodeNum: Int) = "provide-location-$nodeNum"
@@ -297,7 +333,7 @@ class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDisp
         }
     }
 
-    private fun Preferences.toNodeFilterPrefs() = NodeFilterPrefs(
+    private fun PrefsSnapshot.toNodeFilterPrefs() = NodeFilterPrefs(
         includeUnknown = this[KEY_INCLUDE_UNKNOWN] ?: NodeFilterPrefs().includeUnknown,
         excludeInfrastructure = this[KEY_EXCLUDE_INFRASTRUCTURE] ?: false,
         onlyOnline = this[KEY_ONLY_ONLINE] ?: false,
@@ -309,7 +345,7 @@ class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDisp
         excludeUnheard = this[KEY_EXCLUDE_UNHEARD] ?: false,
     )
 
-    private fun MutablePreferences.writeNodeFilterPrefs(prefs: NodeFilterPrefs) {
+    private fun PrefsSnapshot.Editor.writeNodeFilterPrefs(prefs: NodeFilterPrefs) {
         this[KEY_INCLUDE_UNKNOWN] = prefs.includeUnknown
         this[KEY_EXCLUDE_INFRASTRUCTURE] = prefs.excludeInfrastructure
         this[KEY_ONLY_ONLINE] = prefs.onlyOnline
@@ -322,39 +358,47 @@ class UiPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDisp
     }
 
     companion object {
-        val KEY_HAS_SHOWN_NOT_PAIRED_WARNING_PREF = booleanPreferencesKey("has_shown_not_paired_warning")
-        val KEY_SHOW_QUICK_CHAT_PREF = booleanPreferencesKey("show-quick-chat")
-        val KEY_SHOW_FULL_MESSAGE_TIMESTAMPS = booleanPreferencesKey("show-full-message-timestamps")
-        val KEY_EVENT_THEME_ENABLED = booleanPreferencesKey("event-theme-enabled")
+        val KEY_HAS_SHOWN_NOT_PAIRED_WARNING_PREF = booleanPrefsKey("has_shown_not_paired_warning")
+        val KEY_SHOW_QUICK_CHAT_PREF = booleanPrefsKey("show-quick-chat")
+        val KEY_SHOW_FULL_MESSAGE_TIMESTAMPS = booleanPrefsKey("show-full-message-timestamps")
+        val KEY_EVENT_THEME_ENABLED = booleanPrefsKey("event-theme-enabled")
+        val KEY_RADIO_SETUP_OFFERED = stringSetPrefsKey("radio-setup-offered-nodes")
 
-        val KEY_APP_INTRO_COMPLETED = booleanPreferencesKey("app_intro_completed")
-        val KEY_THEME = intPreferencesKey("theme")
-        private val KEY_UNITS_OVERRIDE = intPreferencesKey("units_override")
-        val KEY_LOCALE = stringPreferencesKey("locale")
-        val KEY_NODE_SORT = intPreferencesKey("node-sort-option")
-        val KEY_CHIRPY_HOP_BEST_SCORE = intPreferencesKey("chirpy-hop-best-score")
-        val KEY_INCLUDE_UNKNOWN = booleanPreferencesKey("include-unknown")
-        val KEY_EXCLUDE_INFRASTRUCTURE = booleanPreferencesKey("exclude-infrastructure")
-        val KEY_ONLY_ONLINE = booleanPreferencesKey("only-online")
-        val KEY_ONLY_DIRECT = booleanPreferencesKey("only-direct")
-        val KEY_ONLY_SIGNED = booleanPreferencesKey("only-signed")
-        val KEY_ONLY_ENCRYPTED = booleanPreferencesKey("only-encrypted")
-        val KEY_SHOW_IGNORED = booleanPreferencesKey("show-ignored")
-        val KEY_EXCLUDE_MQTT = booleanPreferencesKey("exclude-mqtt")
-        val KEY_EXCLUDE_UNHEARD = booleanPreferencesKey("exclude-unheard")
-        val KEY_BLE_AUTO_SCAN = booleanPreferencesKey("ble-auto-scan")
-        val KEY_NETWORK_AUTO_SCAN = booleanPreferencesKey("network-auto-scan")
-        val KEY_SELECTED_CONNECTION_TRANSPORT = stringPreferencesKey("selected-connection-transport")
-        val KEY_FIRMWARE_UPDATE_NOTIFICATION_KEYS = stringPreferencesKey("firmware-update-notification-keys")
-        val KEY_SHOW_BLE_TRANSPORT = booleanPreferencesKey("show-ble-transport")
-        val KEY_SHOW_NETWORK_TRANSPORT = booleanPreferencesKey("show-network-transport")
-        val KEY_SHOW_USB_TRANSPORT = booleanPreferencesKey("show-usb-transport")
+        val KEY_APP_INTRO_COMPLETED = booleanPrefsKey("app_intro_completed")
+        val KEY_THEME = intPrefsKey("theme")
+        private val KEY_UNITS_OVERRIDE = intPrefsKey("units_override")
+        val KEY_LOCALE = stringPrefsKey("locale")
+        val KEY_NODE_SORT = intPrefsKey("node-sort-option")
+        val KEY_CHIRPY_HOP_BEST_SCORE = intPrefsKey("chirpy-hop-best-score")
+        val KEY_INCLUDE_UNKNOWN = booleanPrefsKey("include-unknown")
+        val KEY_EXCLUDE_INFRASTRUCTURE = booleanPrefsKey("exclude-infrastructure")
+        val KEY_ONLY_ONLINE = booleanPrefsKey("only-online")
+        val KEY_ONLY_DIRECT = booleanPrefsKey("only-direct")
+        val KEY_ONLY_SIGNED = booleanPrefsKey("only-signed")
+        val KEY_ONLY_ENCRYPTED = booleanPrefsKey("only-encrypted")
+        val KEY_SHOW_IGNORED = booleanPrefsKey("show-ignored")
+        val KEY_EXCLUDE_MQTT = booleanPrefsKey("exclude-mqtt")
+        val KEY_EXCLUDE_UNHEARD = booleanPrefsKey("exclude-unheard")
+        val KEY_BLE_AUTO_SCAN = booleanPrefsKey("ble-auto-scan")
+        val KEY_NETWORK_AUTO_SCAN = booleanPrefsKey("network-auto-scan")
+        val KEY_SELECTED_CONNECTION_TRANSPORT = stringPrefsKey("selected-connection-transport")
+        val KEY_FIRMWARE_UPDATE_NOTIFICATION_KEYS = stringPrefsKey("firmware-update-notification-keys")
+        val KEY_SHOW_BLE_TRANSPORT = booleanPrefsKey("show-ble-transport")
+        val KEY_SHOW_NETWORK_TRANSPORT = booleanPrefsKey("show-network-transport")
+        val KEY_SHOW_USB_TRANSPORT = booleanPrefsKey("show-usb-transport")
+        val KEY_KEPT_UNHEARD_NODES = stringPrefsKey("kept-unheard-nodes")
         private const val MAX_FIRMWARE_UPDATE_NOTIFICATION_KEYS = 100
+
+        // Kept nums leave only when heard again; this bounds the ones deleted from the DB while still kept.
+        private const val MAX_KEPT_UNHEARD_NODES = 1000
         private const val SHOW_QUICK_CHAT_BY_DEFAULT = false
 
         private fun parseDeviceType(name: String): DeviceType? = DeviceType.entries.firstOrNull { it.name == name }
 
-        private fun legacySelectedConnectionTransport(preferences: Preferences): DeviceType? {
+        private fun parseNodeNums(stored: String?): List<Int> =
+            stored?.split(',')?.mapNotNull(String::toIntOrNull)?.distinct().orEmpty()
+
+        private fun legacySelectedConnectionTransport(preferences: PrefsSnapshot): DeviceType? {
             val hasLegacyTransportPreference =
                 KEY_SHOW_BLE_TRANSPORT in preferences ||
                     KEY_SHOW_NETWORK_TRANSPORT in preferences ||

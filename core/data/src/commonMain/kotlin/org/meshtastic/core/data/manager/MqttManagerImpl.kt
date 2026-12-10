@@ -18,29 +18,35 @@ package org.meshtastic.core.data.manager
 
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import org.koin.core.annotation.Single
+import org.jetbrains.compose.resources.StringResource
 import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.util.safeCatchingAll
 import org.meshtastic.core.model.MqttConnectionState
 import org.meshtastic.core.model.MqttProbeStatus
 import org.meshtastic.core.network.repository.MQTTRepository
 import org.meshtastic.core.network.repository.MQTT_KEEPALIVE_SECONDS
+import org.meshtastic.core.network.repository.MqttEndpointUnsupportedException
+import org.meshtastic.core.network.repository.MqttRootWildcardException
 import org.meshtastic.core.network.repository.isCredentialRejection
+import org.meshtastic.core.network.repository.isOpenableHere
 import org.meshtastic.core.network.repository.mqttTlsConfig
+import org.meshtastic.core.network.repository.mqttTransportFactory
 import org.meshtastic.core.network.repository.resolveEndpoint
 import org.meshtastic.core.repository.MqttManager
 import org.meshtastic.core.repository.NodeRepository
-import org.meshtastic.core.repository.PacketHandler
+import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.ServiceStateWriter
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getStringSuspend
@@ -48,34 +54,32 @@ import org.meshtastic.core.resources.mqtt_error_connection_lost
 import org.meshtastic.core.resources.mqtt_error_credentials_rejected
 import org.meshtastic.core.resources.mqtt_error_proxy_failed
 import org.meshtastic.core.resources.mqtt_error_rejected
+import org.meshtastic.core.resources.mqtt_needs_websocket_url
+import org.meshtastic.core.resources.mqtt_root_has_wildcard
 import org.meshtastic.core.resources.unknown
 import org.meshtastic.mqtt.ConnectionState
 import org.meshtastic.mqtt.MqttClient
 import org.meshtastic.mqtt.MqttException
 import org.meshtastic.mqtt.ProbeResult
-import org.meshtastic.mqtt.plus
 import org.meshtastic.mqtt.probe
-import org.meshtastic.mqtt.transport.tcp.TcpTransportFactory
-import org.meshtastic.mqtt.transport.ws.WebSocketTransportFactory
 import org.meshtastic.proto.MqttClientProxyMessage
-import org.meshtastic.proto.ToRadio
 import kotlin.uuid.Uuid
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class MqttManagerImpl(
     private val mqttRepository: MQTTRepository,
-    private val packetHandler: PacketHandler,
+    private val radioInterfaceService: RadioInterfaceService,
     private val serviceStateWriter: ServiceStateWriter,
     private val nodeRepository: NodeRepository,
     private val scope: ServiceScope,
 ) : MqttManager {
     private var mqttMessageFlow: Job? = null
-    private val _proxyActive = MutableStateFlow(false)
-
-    override val proxyActive: StateFlow<Boolean> = _proxyActive.asStateFlow()
+    override val proxyActive: StateFlow<Boolean>
+        field: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override val mqttConnectionState: StateFlow<MqttConnectionState> =
-        combine(_proxyActive, mqttRepository.connectionState, mqttRepository.subscriptionRefusal) {
+        combine(proxyActive, mqttRepository.connectionState, mqttRepository.subscriptionRefusal) {
                 active,
                 libState,
                 refusal,
@@ -97,31 +101,25 @@ class MqttManagerImpl(
     override fun startProxy(enabled: Boolean, proxyToClientEnabled: Boolean) {
         if (mqttMessageFlow?.isActive == true) return
         if (enabled && proxyToClientEnabled) {
-            _proxyActive.value = true
+            proxyActive.value = true
             mqttMessageFlow =
                 mqttRepository.proxyMessageFlow
                     .onEach { message ->
-                        packetHandler.sendToRadio(
-                            ToRadio.Builder().also { wb -> wb.mqttClientProxyMessage = message }.build(),
-                        )
+                        if (!radioInterfaceService.deliverMqttProxy(message)) {
+                            Logger.d { "MQTT proxy message from the broker not delivered; no radio session took it" }
+                        }
                     }
                     .catch { throwable ->
-                        _proxyActive.value = false
+                        proxyActive.value = false
                         // safeCatchingAll swallows the Skiko ExceptionInInitializerError that
                         // compose-resources raises on headless JVM tests; production resolves the
                         // localized string and the error is still surfaced either way.
+                        val resource = proxyFailureMessage(throwable)
                         val message = safeCatchingAll {
-                            when {
-                                throwable is MqttException.ConnectionRejected && throwable.isCredentialRejection() ->
-                                    getStringSuspend(Res.string.mqtt_error_credentials_rejected)
-
-                                throwable is MqttException.ConnectionRejected ->
-                                    getStringSuspend(Res.string.mqtt_error_rejected, throwable.detail())
-
-                                throwable is MqttException.ConnectionLost ->
-                                    getStringSuspend(Res.string.mqtt_error_connection_lost)
-
-                                else -> getStringSuspend(Res.string.mqtt_error_proxy_failed, throwable.detail())
+                            if (resource in DETAILED_PROXY_FAILURES) {
+                                getStringSuspend(resource, throwable.detail())
+                            } else {
+                                getStringSuspend(resource)
                             }
                         }
                             .getOrDefault("")
@@ -137,7 +135,7 @@ class MqttManagerImpl(
             mqttMessageFlow?.cancel()
             mqttMessageFlow = null
         }
-        _proxyActive.value = false
+        proxyActive.value = false
     }
 
     override fun handleMqttProxyMessage(message: MqttClientProxyMessage) {
@@ -168,12 +166,13 @@ class MqttManagerImpl(
         password: String?,
     ): MqttProbeStatus {
         val endpoint = resolveEndpoint(address, tlsEnabled)
+        if (!endpoint.isOpenableHere()) return MqttProbeStatus.NeedsWebSocketUrl
         val result =
             MqttClient.probe(endpoint = endpoint) {
                 // probe() requires a transportFactory in 0.4.0 (errors otherwise); mirror the live client,
                 // including its scoped private-CA trust hook — otherwise a probe would fail where a connect succeeds.
                 val tls = mqttTlsConfig()
-                transportFactory = TcpTransportFactory(tls) + WebSocketTransportFactory(tls)
+                transportFactory = mqttTransportFactory(tls)
                 // Mirror the live client's keepalive too: the library default is 0 (no keepalive),
                 // which some brokers reject — misleadingly, as CLIENT_IDENTIFIER_NOT_VALID.
                 keepAliveSeconds = MQTT_KEEPALIVE_SECONDS
@@ -220,6 +219,24 @@ class MqttManagerImpl(
         is ProbeResult.Other -> MqttProbeStatus.Other(message = cause.message)
     }
 }
+
+/** The message shown when the MQTT proxy flow ends with [throwable]. */
+internal fun proxyFailureMessage(throwable: Throwable): StringResource = when {
+    throwable is MqttEndpointUnsupportedException -> Res.string.mqtt_needs_websocket_url
+
+    throwable is MqttRootWildcardException -> Res.string.mqtt_root_has_wildcard
+
+    throwable is MqttException.ConnectionRejected && throwable.isCredentialRejection() ->
+        Res.string.mqtt_error_credentials_rejected
+
+    throwable is MqttException.ConnectionRejected -> Res.string.mqtt_error_rejected
+
+    throwable is MqttException.ConnectionLost -> Res.string.mqtt_error_connection_lost
+
+    else -> Res.string.mqtt_error_proxy_failed
+}
+
+private val DETAILED_PROXY_FAILURES = setOf(Res.string.mqtt_error_rejected, Res.string.mqtt_error_proxy_failed)
 
 /** Failure detail for a user-facing message; a throwable without a message still needs a placeholder to substitute. */
 private suspend fun Throwable.detail(): String = message ?: getStringSuspend(Res.string.unknown)

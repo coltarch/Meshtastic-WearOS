@@ -44,6 +44,7 @@
     <string name="cancel">Avbryt</string>
     <string name="cant_change_no_radio">Kunne ikke endre kanalen, fordi radio ikke er tilkoblet enda. Vennligst prøv på nytt.</string>
     <string name="cant_shutdown">Avslutning støttes ikke på denne enheten</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Utnyttelse for denne kanalen, inkludert godt formet TX, RX og feilformet RX (aka støy).</string>
     <!-- CHANNEL -->
     <string name="channel_invalid">Denne kanall URL er ugyldig og kan ikke benyttes</string>
@@ -54,13 +55,17 @@
     <!-- CLEAR -->
     <string name="clear">Tøm</string>
     <string name="close">Lukk</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Godt</string>
     <!-- COMPASS -->
     <!-- CONFIG -->
     <string name="config_device_ledHeartbeatEnabled_summary">Kontrollerer blinking av LED på enheten. For de fleste enheter vil dette kontrollere en av de opp til 4 lysdiodene. Laderen og GPS-lysene er ikke kontrollerbare.</string>
     <string name="connected_sleeping">Tilkoblet radio, men den sover</string>
+    <!-- CONNECTION -->
     <string name="copy">Kopier</string>
     <!-- DEBUG -->
     <string name="debug_panel">Feilsøkningspanel</string>
+    <!-- DEEP -->
     <!-- DELETE -->
     <string name="delete">Slett</string>
     <string name="delete_for_everyone">Slett for alle brukere</string>
@@ -104,8 +109,10 @@
     <!-- GEOFENCE -->
     <string name="good">Godt</string>
     <string name="hops_away">Hopp Unna</string>
+    <!-- IAQ -->
     <string name="iaq">Luftkvalitet</string>
     <string name="iaq_definition">(Innendørs luftkvalitet) relativ skala IAQ-verdi målt ved Bosch BME680. Verdi 0–500.</string>
+    <string name="iaq_level_good">Godt</string>
     <string name="ignore">Ignorer</string>
     <string name="ignore_add">Legg til '%1$s' i ignorereringslisten?</string>
     <string name="ignore_remove">Fjern '%1$s fra ignoreringslisten?</string>
@@ -115,8 +122,11 @@
     <string name="intro_show">Vis introduksjon</string>
     <string name="ip_address">IP-adresse:</string>
     <!-- KEY -->
+    <!-- LABEL -->
     <!-- LAYER -->
     <!-- LICENSED -->
+    <!-- LIVE -->
+    <string name="live_update_direct">Direkte</string>
     <!-- LOAD -->
     <!-- LOCAL -->
     <!-- LOCATION -->
@@ -126,6 +136,7 @@
     <!-- LOG -->
     <string name="logs">Logger</string>
     <!-- LORA -->
+    <string name="lora_value_none">Ingen</string>
     <!-- MAP -->
     <string name="map_cache_manager">Mellomlagerbehandler</string>
     <string name="map_cache_size">Nåværende størrelse for mellomlager</string>
@@ -155,9 +166,12 @@
     <string name="message_delivery_status">Melding leveringsstatus</string>
     <string name="message_input_label">Melding</string>
     <string name="message_status_queued">I kø for å sende</string>
+    <!-- MIRROR -->
+    <string name="mirror_key_ok">Ok</string>
     <string name="module_settings">Modul konfigurasjon</string>
     <!-- MQTT -->
     <string name="mqtt_status_disconnected">Frakoblet</string>
+    <string name="mqtt_topic_finder_level_region">Region</string>
     <string name="must_set_region">Du må angi en region!</string>
     <string name="must_update">Du må oppdatere denne applikasjonen på Google Play store (eller Github). Den er for gammel til å snakke med denne radioen.</string>
     <!-- MUTE -->
@@ -167,7 +181,7 @@
     <string name="mute_notifications">Demp varsler</string>
     <string name="name">Navn</string>
     <string name="navigate_back">Gå tilbake</string>
-    <string name="new_channel_rcvd">Ny kanal URL mottatt</string>
+    <!-- NEIGHBOR -->
     <!-- NO -->
     <!-- NODE -->
     <string name="node_filter_include_unknown">Inkluder ukjent</string>
@@ -212,10 +226,14 @@
     <string name="quick_chat_edit">Endre enkelchat</string>
     <string name="quick_chat_instant">Send øyeblikkelig</string>
     <string name="quick_chat_new">Ny enkelchat</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Radiokonfigurasjon</string>
+    <string name="radio_setup_name_headline">Navn</string>
     <string name="reboot">Omstart</string>
     <!-- REMOTE -->
     <string name="remote_admin">Fjernadministrasjon</string>
+    <string name="remote_contacts_ignore">Ignorer</string>
+    <string name="remote_contacts_remove">Fjern</string>
     <string name="remote_shell_modifier_locked">Låst</string>
     <string name="remote_shell_send">Send</string>
     <string name="remote_shell_status_not_connected">Ikke tilkoblet</string>
@@ -228,11 +246,11 @@
     <string name="resend">Send på nytt</string>
     <string name="reset">Nullstill</string>
     <string name="reset_to_defaults">Tilbakestill til standard</string>
+    <!-- RINGTONE -->
     <!-- ROLE -->
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Mottok negativ bekreftelse</string>
     <string name="routing_error_no_route">Ingen rute</string>
-    <string name="routing_error_none">Bekreftet</string>
     <string name="routing_error_timeout">Tidsavbrudd</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">"Received Signal Strength Indicator", en måling som brukes til å bestemme strømnivået som mottas av antennen. Høyere RSSI verdi indikerer generelt en sterkere og mer stabil forbindelse.</string>
@@ -243,11 +261,13 @@
     <!-- SECURITY -->
     <string name="select_all">Velg alle</string>
     <string name="send">Send</string>
+    <!-- SERIAL -->
     <!-- SHARE -->
     <string name="share">Del</string>
     <string name="share_to">Del med…</string>
     <!-- SHOW -->
     <string name="shutdown">Avslutt</string>
+    <!-- SIGNAL -->
     <string name="signal">Signal</string>
     <string name="signal_quality">Signalstyrke</string>
     <!-- SITE -->
@@ -272,6 +292,7 @@
     <string name="traceroute_log">Traceroute</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="twenty_four_hours">24t</string>
     <string name="two_days">48 Timer</string>
@@ -288,9 +309,15 @@
     <string name="waypoint_edit">Rediger veipunkt</string>
     <string name="waypoint_new">Nytt veipunkt</string>
     <string name="waypoint_received">Mottatt veipunkt: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Dårlig</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">IP-adresse</string>
     <!-- WIND -->
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Tøm</string>
     <string name="you">Deg</string>
 </resources>

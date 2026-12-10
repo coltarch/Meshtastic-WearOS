@@ -17,7 +17,8 @@
 package org.meshtastic.feature.firmware.ota.dfu
 
 import kotlinx.coroutines.test.runTest
-import org.meshtastic.core.ble.BleConnectionState
+import org.meshtastic.feature.firmware.ota.link.LinkState
+import org.meshtastic.sdk.LogSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -48,6 +49,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 // Confirmed-Legacy style budget: full budget before and after engagement.
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
@@ -60,7 +62,7 @@ class LegacyDfuRetryPolicyTest {
                                 LegacyDfuException.MidStreamDisconnect(
                                     20,
                                     200,
-                                    BleConnectionState.Disconnected(),
+                                    LinkState.Disconnected(),
                                     lastConfirmedBytes = -1,
                                 ),
                                 false,
@@ -96,6 +98,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -110,7 +113,7 @@ class LegacyDfuRetryPolicyTest {
                                 LegacyDfuException.MidStreamDisconnect(
                                     20,
                                     200,
-                                    BleConnectionState.Disconnected(),
+                                    LinkState.Disconnected(),
                                     lastConfirmedBytes = -1,
                                 ),
                                 false,
@@ -146,6 +149,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -176,6 +180,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -204,6 +209,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -232,6 +238,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -263,6 +270,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -293,6 +301,7 @@ class LegacyDfuRetryPolicyTest {
 
         // Initial stale session, then mid-stream drop, then success — only the post-drop attempt(s) should be RECOVERY.
         runDfuRetryLoop(
+            log = LogSink.Silent,
             protocol = DfuProtocolKind.LEGACY,
             budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
             maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -306,7 +315,7 @@ class LegacyDfuRetryPolicyTest {
                             LegacyDfuException.MidStreamDisconnect(
                                 20,
                                 200,
-                                BleConnectionState.Disconnected(),
+                                LinkState.Disconnected(),
                                 lastConfirmedBytes = -1,
                             ),
                             false,
@@ -336,6 +345,7 @@ class LegacyDfuRetryPolicyTest {
         val sessions = mutableListOf<LegacyDfuStreamProfile>()
 
         runDfuRetryLoop(
+            log = LogSink.Silent,
             protocol = DfuProtocolKind.LEGACY,
             budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
             maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -361,6 +371,7 @@ class LegacyDfuRetryPolicyTest {
     fun `original MidStreamDisconnect stays visible when terminal failure differs`() = runTest {
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -371,7 +382,7 @@ class LegacyDfuRetryPolicyTest {
                                 LegacyDfuException.MidStreamDisconnect(
                                     50,
                                     200,
-                                    BleConnectionState.Disconnected(),
+                                    LinkState.Disconnected(),
                                     lastConfirmedBytes = -1,
                                 ),
                                 false,
@@ -406,6 +417,7 @@ class LegacyDfuRetryPolicyTest {
 
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.SECURE,
                 // Secure budget is always 1/1 — pre==engaged, so engagement promotion is a no-op.
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LIMITED_SESSION_ATTEMPTS),
@@ -432,6 +444,7 @@ class LegacyDfuRetryPolicyTest {
     fun `Secure protocol returns Success on first successful session`() = runTest {
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.SECURE,
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LIMITED_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -456,6 +469,7 @@ class LegacyDfuRetryPolicyTest {
         var sessions = 0
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -480,6 +494,7 @@ class LegacyDfuRetryPolicyTest {
         val sessions = mutableListOf<LegacyDfuStreamProfile>()
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -491,7 +506,7 @@ class LegacyDfuRetryPolicyTest {
                             LegacyDfuException.MidStreamDisconnect(
                                 50,
                                 200,
-                                BleConnectionState.Disconnected(),
+                                LinkState.Disconnected(),
                                 lastConfirmedBytes = -1,
                             ),
                             true,
@@ -522,6 +537,7 @@ class LegacyDfuRetryPolicyTest {
         var staleResets = 0
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -533,7 +549,7 @@ class LegacyDfuRetryPolicyTest {
                                 LegacyDfuException.MidStreamDisconnect(
                                     50,
                                     200,
-                                    BleConnectionState.Disconnected(),
+                                    LinkState.Disconnected(),
                                     lastConfirmedBytes = -1,
                                 ),
                                 true,
@@ -562,6 +578,7 @@ class LegacyDfuRetryPolicyTest {
         val sessions = mutableListOf<LegacyDfuStreamProfile>()
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.LEGACY,
                 // Legacy alternate: pre=1 (probe), engaged=3 (full Legacy budget).
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
@@ -588,6 +605,7 @@ class LegacyDfuRetryPolicyTest {
         var sessions = 0
         val outcome =
             runDfuRetryLoop(
+                log = LogSink.Silent,
                 protocol = DfuProtocolKind.SECURE,
                 budget = DfuAttemptBudget(LIMITED_SESSION_ATTEMPTS, LIMITED_SESSION_ATTEMPTS),
                 maxStaleResets = MAX_LEGACY_STALE_RESETS,
@@ -623,9 +641,10 @@ class LegacyDfuRetryPolicyTest {
         override suspend fun transferFirmware(firmware: ByteArray, onProgress: suspend (Float) -> Unit): Result<Unit> =
             Result.success(Unit)
 
-        override suspend fun abort() {
+        override suspend fun abort(): Boolean {
             abortCalled = true
             abortAction()
+            return true
         }
 
         override suspend fun close() {
@@ -669,6 +688,68 @@ class LegacyDfuRetryPolicyTest {
         assertTrue(transport.closeCalled, "close must always run")
     }
 
+    private fun dropOn(version: KotlinVersion?) = DfuUploadResult.Failure(
+        LegacyDfuException.MidStreamDisconnect(
+            20,
+            200,
+            LinkState.Disconnected(),
+            lastConfirmedBytes = -1,
+            bootloaderVersion = version,
+        ),
+        true,
+    )
+
+    private suspend fun runDropThenSuccess(version: KotlinVersion?): Pair<Int, Int> {
+        var sessions = 0
+        var staleResets = 0
+        var delays = 0
+        val outcome =
+            runDfuRetryLoop(
+                log = LogSink.Silent,
+                protocol = DfuProtocolKind.LEGACY,
+                budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
+                maxStaleResets = MAX_LEGACY_STALE_RESETS,
+                runUploadSession = { if (++sessions == 1) dropOn(version) else DfuUploadResult.Success },
+                resetStaleBootloader = { staleResets++ },
+                interAttemptDelay = { delays++ },
+            )
+        assertEquals(DfuUploadResult.Success, outcome)
+        assertEquals(2, sessions)
+        return staleResets to delays
+    }
+
+    @Test
+    fun `drop on a bootloader before 2_6_0 reset-primes before the retry`() = runTest {
+        assertEquals(1 to 0, runDropThenSuccess(KotlinVersion(0, 9, 2)))
+    }
+
+    @Test
+    fun `drop on bootloader 2_6_0 retries without a reset-prime`() = runTest {
+        assertEquals(0 to 1, runDropThenSuccess(KotlinVersion(2, 6, 0)))
+    }
+
+    @Test
+    fun `drop on an unknown bootloader retries without a reset-prime`() = runTest {
+        assertEquals(0 to 1, runDropThenSuccess(null))
+    }
+
+    @Test
+    fun `proactive reset-primes stop at the stale budget`() = runTest {
+        var staleResets = 0
+        val outcome =
+            runDfuRetryLoop(
+                log = LogSink.Silent,
+                protocol = DfuProtocolKind.LEGACY,
+                budget = DfuAttemptBudget(LEGACY_SESSION_ATTEMPTS, LEGACY_SESSION_ATTEMPTS),
+                maxStaleResets = 1,
+                runUploadSession = { dropOn(KotlinVersion(0, 9, 2)) },
+                resetStaleBootloader = { staleResets++ },
+                interAttemptDelay = {},
+            )
+        assertIs<DfuUploadResult.Failure>(outcome)
+        assertEquals(1, staleResets)
+    }
+
     @Test
     fun `cleanup skips abort after MidStreamDisconnect but always closes`() = runTest {
         val transport = FakeCleanupTransport()
@@ -679,7 +760,7 @@ class LegacyDfuRetryPolicyTest {
             LegacyDfuException.MidStreamDisconnect(
                 20,
                 200,
-                BleConnectionState.Disconnected(),
+                LinkState.Disconnected(),
                 lastConfirmedBytes = -1,
             ),
         )

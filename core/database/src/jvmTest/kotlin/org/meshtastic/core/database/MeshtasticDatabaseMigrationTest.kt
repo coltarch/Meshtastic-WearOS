@@ -137,23 +137,25 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            MAINTENANCE_UF2_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            assertEquals(
-                listOf("[{\"target\":\"rak4631\",\"variant\":\"7.3.0\"}]"),
-                queryColumn(connection, "SELECT soft_device_variants_json FROM bootloader_ota_quirks_cache"),
+        helper
+            .runMigrationsAndValidate(
+                MAINTENANCE_UF2_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            assertEquals(
-                listOf("[{\"hwModel\":\"HELTEC_V3\"}]"),
-                queryColumn(connection, "SELECT devices_json FROM bootloader_ota_quirks_cache"),
-            )
-            // The new table exists, is empty, and accepts the single row the repository writes.
-            assertTrue(queryColumn(connection, "SELECT manifest_json FROM maintenance_uf2_cache").isEmpty())
-            connection.execSQL("INSERT INTO maintenance_uf2_cache (id, manifest_json) VALUES (0, '{}')")
-            assertEquals(listOf("{}"), queryColumn(connection, "SELECT manifest_json FROM maintenance_uf2_cache"))
-        }
+            .use { connection ->
+                assertEquals(
+                    listOf("[{\"target\":\"rak4631\",\"variant\":\"7.3.0\"}]"),
+                    queryColumn(connection, "SELECT soft_device_variants_json FROM bootloader_ota_quirks_cache"),
+                )
+                assertEquals(
+                    listOf("[{\"hwModel\":\"HELTEC_V3\"}]"),
+                    queryColumn(connection, "SELECT devices_json FROM bootloader_ota_quirks_cache"),
+                )
+                // The new table exists, is empty, and accepts the single row the repository writes.
+                assertTrue(queryColumn(connection, "SELECT manifest_json FROM maintenance_uf2_cache").isEmpty())
+                connection.execSQL("INSERT INTO maintenance_uf2_cache (id, manifest_json) VALUES (0, '{}')")
+                assertEquals(listOf("{}"), queryColumn(connection, "SELECT manifest_json FROM maintenance_uf2_cache"))
+            }
     }
 
     /**
@@ -173,50 +175,52 @@ class MeshtasticDatabaseMigrationTest {
             connection.execSQL("INSERT INTO contact_settings (contact_key, muteUntil) VALUES ('0!abcdef01', 0)")
         }
 
-        helper.runMigrationsAndValidate(
-            DRAFT_COLUMN_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            assertEquals(
-                listOf("0!abcdef01", "0^all"),
-                queryColumn(connection, "SELECT contact_key FROM contact_settings ORDER BY contact_key"),
+        helper
+            .runMigrationsAndValidate(
+                DRAFT_COLUMN_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            assertEquals(
-                listOf("9999"),
-                queryColumn(connection, "SELECT muteUntil FROM contact_settings " + "WHERE contact_key = '0^all'"),
-            )
-            assertEquals(
-                listOf("7"),
-                queryColumn(
-                    connection,
-                    "SELECT last_read_message_uuid FROM contact_settings " + "WHERE contact_key = '0^all'",
-                ),
-            )
-            assertEquals(
-                listOf("5000"),
-                queryColumn(
-                    connection,
-                    "SELECT last_read_message_timestamp FROM contact_settings " + "WHERE contact_key = '0^all'",
-                ),
-            )
-            assertEquals(
-                listOf("1"),
-                queryColumn(
-                    connection,
-                    "SELECT filtering_disabled FROM contact_settings " + "WHERE contact_key = '0^all'",
-                ),
-            )
-            // Empty, never NULL — blank is what the UI reads as "no draft".
-            assertEquals(
-                listOf("", ""),
-                queryColumn(connection, "SELECT draft FROM contact_settings ORDER BY contact_key"),
-            )
-            connection.execSQL("UPDATE contact_settings SET draft = 'half typed' WHERE contact_key = '0^all'")
-            assertEquals(
-                listOf("half typed"),
-                queryColumn(connection, "SELECT draft FROM contact_settings WHERE contact_key = '0^all'"),
-            )
-        }
+            .use { connection ->
+                assertEquals(
+                    listOf("0!abcdef01", "0^all"),
+                    queryColumn(connection, "SELECT contact_key FROM contact_settings ORDER BY contact_key"),
+                )
+                assertEquals(
+                    listOf("9999"),
+                    queryColumn(connection, "SELECT muteUntil FROM contact_settings " + "WHERE contact_key = '0^all'"),
+                )
+                assertEquals(
+                    listOf("7"),
+                    queryColumn(
+                        connection,
+                        "SELECT last_read_message_uuid FROM contact_settings " + "WHERE contact_key = '0^all'",
+                    ),
+                )
+                assertEquals(
+                    listOf("5000"),
+                    queryColumn(
+                        connection,
+                        "SELECT last_read_message_timestamp FROM contact_settings " + "WHERE contact_key = '0^all'",
+                    ),
+                )
+                assertEquals(
+                    listOf("1"),
+                    queryColumn(
+                        connection,
+                        "SELECT filtering_disabled FROM contact_settings " + "WHERE contact_key = '0^all'",
+                    ),
+                )
+                // Empty, never NULL — blank is what the UI reads as "no draft".
+                assertEquals(
+                    listOf("", ""),
+                    queryColumn(connection, "SELECT draft FROM contact_settings ORDER BY contact_key"),
+                )
+                connection.execSQL("UPDATE contact_settings SET draft = 'half typed' WHERE contact_key = '0^all'")
+                assertEquals(
+                    listOf("half typed"),
+                    queryColumn(connection, "SELECT draft FROM contact_settings WHERE contact_key = '0^all'"),
+                )
+            }
     }
 
     /**
@@ -236,40 +240,42 @@ class MeshtasticDatabaseMigrationTest {
             connection.execSQL("INSERT INTO contact_settings (contact_key, muteUntil) VALUES ('0!abcdef01', 0)")
         }
 
-        helper.runMigrationsAndValidate(
-            PINNED_COLUMN_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            assertEquals(
-                listOf("0!abcdef01", "0^all"),
-                queryColumn(connection, "SELECT contact_key FROM contact_settings ORDER BY contact_key"),
+        helper
+            .runMigrationsAndValidate(
+                PINNED_COLUMN_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            assertEquals(
-                listOf("9999"),
-                queryColumn(connection, "SELECT muteUntil FROM contact_settings WHERE contact_key = '0^all'"),
-            )
-            assertEquals(
-                listOf("5000"),
-                queryColumn(
-                    connection,
-                    "SELECT last_read_message_timestamp FROM contact_settings WHERE contact_key = '0^all'",
-                ),
-            )
-            assertEquals(
-                listOf("half typed"),
-                queryColumn(connection, "SELECT draft FROM contact_settings WHERE contact_key = '0^all'"),
-            )
-            // Nothing is pinned by upgrading; the list order users had is the order they keep.
-            assertEquals(
-                listOf("0", "0"),
-                queryColumn(connection, "SELECT pinned FROM contact_settings ORDER BY contact_key"),
-            )
-            connection.execSQL("UPDATE contact_settings SET pinned = 1 WHERE contact_key = '0^all'")
-            assertEquals(
-                listOf("1"),
-                queryColumn(connection, "SELECT pinned FROM contact_settings WHERE contact_key = '0^all'"),
-            )
-        }
+            .use { connection ->
+                assertEquals(
+                    listOf("0!abcdef01", "0^all"),
+                    queryColumn(connection, "SELECT contact_key FROM contact_settings ORDER BY contact_key"),
+                )
+                assertEquals(
+                    listOf("9999"),
+                    queryColumn(connection, "SELECT muteUntil FROM contact_settings WHERE contact_key = '0^all'"),
+                )
+                assertEquals(
+                    listOf("5000"),
+                    queryColumn(
+                        connection,
+                        "SELECT last_read_message_timestamp FROM contact_settings WHERE contact_key = '0^all'",
+                    ),
+                )
+                assertEquals(
+                    listOf("half typed"),
+                    queryColumn(connection, "SELECT draft FROM contact_settings WHERE contact_key = '0^all'"),
+                )
+                // Nothing is pinned by upgrading; the list order users had is the order they keep.
+                assertEquals(
+                    listOf("0", "0"),
+                    queryColumn(connection, "SELECT pinned FROM contact_settings ORDER BY contact_key"),
+                )
+                connection.execSQL("UPDATE contact_settings SET pinned = 1 WHERE contact_key = '0^all'")
+                assertEquals(
+                    listOf("1"),
+                    queryColumn(connection, "SELECT pinned FROM contact_settings WHERE contact_key = '0^all'"),
+                )
+            }
     }
 
     /**
@@ -336,8 +342,6 @@ class MeshtasticDatabaseMigrationTest {
         }
     }
 
-    /** Reads one column of every row as a string, with SQL NULL surfaced as Kotlin null. */
-
     /**
      * 57→58 adds `nodes.heard_on_current_lora`, which gates whether a node is shown as unreachable and offered for
      * removal. It defaults to 1 precisely so rows written before the column existed are never flagged: a default of 0
@@ -362,22 +366,27 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            HEARD_ON_LORA_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            // Both rows survive, and neither reads as unheard.
-            assertEquals(listOf("42", "43"), queryColumn(connection, "SELECT num FROM nodes ORDER BY num"))
-            assertEquals(
-                listOf("1", "1"),
-                queryColumn(connection, "SELECT heard_on_current_lora FROM nodes ORDER BY num"),
+        helper
+            .runMigrationsAndValidate(
+                HEARD_ON_LORA_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            // Pre-existing values are untouched by the column addition.
-            assertEquals(listOf("Minnie Mouse"), queryColumn(connection, "SELECT long_name FROM nodes WHERE num = 42"))
-            assertEquals(listOf("keep me"), queryColumn(connection, "SELECT notes FROM nodes WHERE num = 42"))
-            assertEquals(listOf("1"), queryColumn(connection, "SELECT is_favorite FROM nodes WHERE num = 42"))
-            assertEquals(listOf("1000"), queryColumn(connection, "SELECT last_heard FROM nodes WHERE num = 42"))
-        }
+            .use { connection ->
+                // Both rows survive, and neither reads as unheard.
+                assertEquals(listOf("42", "43"), queryColumn(connection, "SELECT num FROM nodes ORDER BY num"))
+                assertEquals(
+                    listOf("1", "1"),
+                    queryColumn(connection, "SELECT heard_on_current_lora FROM nodes ORDER BY num"),
+                )
+                // Pre-existing values are untouched by the column addition.
+                assertEquals(
+                    listOf("Minnie Mouse"),
+                    queryColumn(connection, "SELECT long_name FROM nodes WHERE num = 42"),
+                )
+                assertEquals(listOf("keep me"), queryColumn(connection, "SELECT notes FROM nodes WHERE num = 42"))
+                assertEquals(listOf("1"), queryColumn(connection, "SELECT is_favorite FROM nodes WHERE num = 42"))
+                assertEquals(listOf("1000"), queryColumn(connection, "SELECT last_heard FROM nodes WHERE num = 42"))
+            }
     }
 
     /**
@@ -406,25 +415,30 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            KEY_MATCH_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            // Both rows survive; neither reads as a mismatch, and neither has a refused key to report.
-            assertEquals(listOf("42", "43"), queryColumn(connection, "SELECT num FROM nodes ORDER BY num"))
-            assertEquals(listOf("1", "1"), queryColumn(connection, "SELECT key_match FROM nodes ORDER BY num"))
-            assertEquals(
-                listOf<String?>(null, null),
-                queryColumn(connection, "SELECT new_public_key FROM nodes ORDER BY num"),
+        helper
+            .runMigrationsAndValidate(
+                KEY_MATCH_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            // The stored key is exactly what was written; the column addition touched nothing.
-            assertEquals(
-                listOf(storedKeyHex.uppercase()),
-                queryColumn(connection, "SELECT hex(public_key) FROM nodes WHERE num = 42"),
-            )
-            assertEquals(listOf("Minnie Mouse"), queryColumn(connection, "SELECT long_name FROM nodes WHERE num = 42"))
-            assertEquals(listOf("1000"), queryColumn(connection, "SELECT last_heard FROM nodes WHERE num = 42"))
-        }
+            .use { connection ->
+                // Both rows survive; neither reads as a mismatch, and neither has a refused key to report.
+                assertEquals(listOf("42", "43"), queryColumn(connection, "SELECT num FROM nodes ORDER BY num"))
+                assertEquals(listOf("1", "1"), queryColumn(connection, "SELECT key_match FROM nodes ORDER BY num"))
+                assertEquals(
+                    listOf<String?>(null, null),
+                    queryColumn(connection, "SELECT new_public_key FROM nodes ORDER BY num"),
+                )
+                // The stored key is exactly what was written; the column addition touched nothing.
+                assertEquals(
+                    listOf(storedKeyHex.uppercase()),
+                    queryColumn(connection, "SELECT hex(public_key) FROM nodes WHERE num = 42"),
+                )
+                assertEquals(
+                    listOf("Minnie Mouse"),
+                    queryColumn(connection, "SELECT long_name FROM nodes WHERE num = 42"),
+                )
+                assertEquals(listOf("1000"), queryColumn(connection, "SELECT last_heard FROM nodes WHERE num = 42"))
+            }
     }
 
     /**
@@ -528,41 +542,46 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            IS_MAKER_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
-            assertEquals(
-                listOf("heltec-v3", "rak4631"),
-                queryColumn(connection, "SELECT platformio_target FROM device_hardware ORDER BY platformio_target"),
+        helper
+            .runMigrationsAndValidate(
+                IS_MAKER_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
             )
-            assertEquals(
-                listOf("1", "0"),
-                queryColumn(connection, "SELECT actively_supported FROM device_hardware ORDER BY platformio_target"),
-            )
-            assertEquals(
-                listOf("1", null),
-                queryColumn(connection, "SELECT support_level FROM device_hardware ORDER BY platformio_target"),
-            )
-            assertEquals(
-                listOf("[\"Heltec\"]", null),
-                queryColumn(connection, "SELECT tags FROM device_hardware ORDER BY platformio_target"),
-            )
-            assertEquals(
-                listOf(null, "1"),
-                queryColumn(connection, "SELECT requires_dfu FROM device_hardware ORDER BY platformio_target"),
-            )
-            // 0, never NULL - the resolver reads an absent flag as not maker.
-            assertEquals(
-                listOf("0", "0"),
-                queryColumn(connection, "SELECT is_maker FROM device_hardware ORDER BY platformio_target"),
-            )
-            connection.execSQL("UPDATE device_hardware SET is_maker = 1 WHERE platformio_target = 'rak4631'")
-            assertEquals(
-                listOf("1"),
-                queryColumn(connection, "SELECT is_maker FROM device_hardware WHERE platformio_target = 'rak4631'"),
-            )
-        }
+            .use { connection ->
+                assertEquals(
+                    listOf("heltec-v3", "rak4631"),
+                    queryColumn(connection, "SELECT platformio_target FROM device_hardware ORDER BY platformio_target"),
+                )
+                assertEquals(
+                    listOf("1", "0"),
+                    queryColumn(
+                        connection,
+                        "SELECT actively_supported FROM device_hardware ORDER BY platformio_target",
+                    ),
+                )
+                assertEquals(
+                    listOf("1", null),
+                    queryColumn(connection, "SELECT support_level FROM device_hardware ORDER BY platformio_target"),
+                )
+                assertEquals(
+                    listOf("[\"Heltec\"]", null),
+                    queryColumn(connection, "SELECT tags FROM device_hardware ORDER BY platformio_target"),
+                )
+                assertEquals(
+                    listOf(null, "1"),
+                    queryColumn(connection, "SELECT requires_dfu FROM device_hardware ORDER BY platformio_target"),
+                )
+                // 0, never NULL - the resolver reads an absent flag as not maker.
+                assertEquals(
+                    listOf("0", "0"),
+                    queryColumn(connection, "SELECT is_maker FROM device_hardware ORDER BY platformio_target"),
+                )
+                connection.execSQL("UPDATE device_hardware SET is_maker = 1 WHERE platformio_target = 'rak4631'")
+                assertEquals(
+                    listOf("1"),
+                    queryColumn(connection, "SELECT is_maker FROM device_hardware WHERE platformio_target = 'rak4631'"),
+                )
+            }
     }
 
     /**
@@ -578,17 +597,41 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            REACTION_AUTH_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_52_53),
-        ).use { connection ->
+        helper
+            .runMigrationsAndValidate(
+                REACTION_AUTH_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_52_53),
+            )
+            .use { connection ->
+                val row = "FROM reactions WHERE reply_id = 1001"
+                assertEquals(listOf("2002"), queryColumn(connection, "SELECT packet_id $row"))
+                assertEquals(listOf("3"), queryColumn(connection, "SELECT status $row"))
+                assertEquals(listOf("1"), queryColumn(connection, "SELECT relays $row"))
+                assertEquals(listOf("!0000beef"), queryColumn(connection, "SELECT `to` $row"))
+                assertEquals(listOf("0"), queryColumn(connection, "SELECT xeddsa_signed $row"))
+                assertEquals(listOf("0"), queryColumn(connection, "SELECT ack_proof_status $row"))
+            }
+    }
+
+    /**
+     * 66→67 adds `reactions.via_mqtt` and `reactions.transport_mechanism`. A stored reaction reads as not via MQTT with
+     * a NULL transport, so it gets no transport badge rather than TRANSPORT_INTERNAL's.
+     */
+    @Test
+    fun reactionTransportColumnsAddedWithoutDisturbingReactions() = runTest {
+        helper.createDatabase(REACTION_TRANSPORT_FROM_VERSION).use { connection ->
+            connection.execSQL(
+                "INSERT INTO reactions (myNodeNum, reply_id, user_id, emoji, timestamp, packet_id, hopsAway) " +
+                    "VALUES (7, 1001, '!0000abcd', '👍', 5000, 2002, 2)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(REACTION_TRANSPORT_TO_VERSION, MANUAL_MIGRATIONS).use { connection ->
             val row = "FROM reactions WHERE reply_id = 1001"
             assertEquals(listOf("2002"), queryColumn(connection, "SELECT packet_id $row"))
-            assertEquals(listOf("3"), queryColumn(connection, "SELECT status $row"))
-            assertEquals(listOf("1"), queryColumn(connection, "SELECT relays $row"))
-            assertEquals(listOf("!0000beef"), queryColumn(connection, "SELECT `to` $row"))
-            assertEquals(listOf("0"), queryColumn(connection, "SELECT xeddsa_signed $row"))
-            assertEquals(listOf("0"), queryColumn(connection, "SELECT ack_proof_status $row"))
+            assertEquals(listOf("2"), queryColumn(connection, "SELECT hopsAway $row"))
+            assertEquals(listOf("0"), queryColumn(connection, "SELECT via_mqtt $row"))
+            assertEquals(listOf(null), queryColumn(connection, "SELECT transport_mechanism $row"))
         }
     }
 
@@ -632,46 +675,183 @@ class MeshtasticDatabaseMigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(
-            SCHEMA_64_TO_VERSION,
-            listOf(MeshtasticDatabase.MIGRATION_63_64),
-        ).use { connection ->
-            val logs = "FROM log ORDER BY received_date"
-            assertEquals(listOf("40", "7"), queryColumn(connection, "SELECT rowid $logs"))
-            assertEquals(listOf("log-a", "log-b"), queryColumn(connection, "SELECT uuid $logs"))
-            assertEquals(listOf("Packet", "LogRecord"), queryColumn(connection, "SELECT type $logs"))
-            assertEquals(listOf("1000", "2000"), queryColumn(connection, "SELECT received_date $logs"))
-            assertEquals(listOf("first", "second"), queryColumn(connection, "SELECT message $logs"))
-            assertEquals(listOf("42", "0"), queryColumn(connection, "SELECT from_num $logs"))
-            assertEquals(listOf("3", "0"), queryColumn(connection, "SELECT port_num $logs"))
-            val positions = "FROM traceroute_node_position WHERE log_uuid = 'log-a'"
-            assertEquals(listOf("77"), queryColumn(connection, "SELECT node_num $positions"))
-            assertEquals(listOf("0801"), queryColumn(connection, "SELECT hex(position) $positions"))
-            assertTrue(
-                "index_log_received_date" in queryColumn(connection, "SELECT name FROM pragma_index_list('log')"),
+        helper
+            .runMigrationsAndValidate(
+                SCHEMA_64_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_63_64),
             )
-            assertEquals(
-                listOf("received_date"),
-                queryColumn(connection, "SELECT name FROM pragma_index_info('index_log_received_date')"),
-            )
-            val deletePlan =
-                queryPlan(
-                    connection,
-                    "DELETE FROM log WHERE rowid IN (SELECT rowid FROM log WHERE received_date < 1500 LIMIT 100)",
+            .use { connection ->
+                val logs = "FROM log ORDER BY received_date"
+                assertEquals(listOf("40", "7"), queryColumn(connection, "SELECT rowid $logs"))
+                assertEquals(listOf("log-a", "log-b"), queryColumn(connection, "SELECT uuid $logs"))
+                assertEquals(listOf("Packet", "LogRecord"), queryColumn(connection, "SELECT type $logs"))
+                assertEquals(listOf("1000", "2000"), queryColumn(connection, "SELECT received_date $logs"))
+                assertEquals(listOf("first", "second"), queryColumn(connection, "SELECT message $logs"))
+                assertEquals(listOf("42", "0"), queryColumn(connection, "SELECT from_num $logs"))
+                assertEquals(listOf("3", "0"), queryColumn(connection, "SELECT port_num $logs"))
+                val positions = "FROM traceroute_node_position WHERE log_uuid = 'log-a'"
+                assertEquals(listOf("77"), queryColumn(connection, "SELECT node_num $positions"))
+                assertEquals(listOf("0801"), queryColumn(connection, "SELECT hex(position) $positions"))
+                assertTrue(
+                    "index_log_received_date" in queryColumn(connection, "SELECT name FROM pragma_index_list('log')"),
                 )
-            assertTrue(deletePlan.any { "index_log_received_date" in it }, deletePlan.toString())
+                assertEquals(
+                    listOf("received_date"),
+                    queryColumn(connection, "SELECT name FROM pragma_index_info('index_log_received_date')"),
+                )
+                val deletePlan =
+                    queryPlan(
+                        connection,
+                        "DELETE FROM log WHERE rowid IN (SELECT rowid FROM log WHERE received_date < 1500 LIMIT 100)",
+                    )
+                assertTrue(deletePlan.any { "index_log_received_date" in it }, deletePlan.toString())
 
-            val byId = "FROM discovered_node ORDER BY id"
-            assertEquals(listOf("1", "2"), queryColumn(connection, "SELECT id $byId"))
-            assertEquals(listOf("99", "100"), queryColumn(connection, "SELECT node_num $byId"))
-            assertEquals(listOf("1", "1"), queryColumn(connection, "SELECT preset_result_id $byId"))
-            assertEquals(listOf("0.0", "-7.5"), queryColumn(connection, "SELECT snr $byId"))
-            assertEquals(listOf(null, "-80"), queryColumn(connection, "SELECT rssi $byId"))
-            assertEquals(listOf("mesh", "direct"), queryColumn(connection, "SELECT neighbor_type $byId"))
-            assertEquals(listOf(null, "Relay"), queryColumn(connection, "SELECT long_name $byId"))
-            assertEquals(listOf("0", "3"), queryColumn(connection, "SELECT message_count $byId"))
-            connection.execSQL("UPDATE discovered_node SET snr = NULL WHERE id = 1")
-            assertEquals(listOf(null), queryColumn(connection, "SELECT snr FROM discovered_node WHERE id = 1"))
+                val byId = "FROM discovered_node ORDER BY id"
+                assertEquals(listOf("1", "2"), queryColumn(connection, "SELECT id $byId"))
+                assertEquals(listOf("99", "100"), queryColumn(connection, "SELECT node_num $byId"))
+                assertEquals(listOf("1", "1"), queryColumn(connection, "SELECT preset_result_id $byId"))
+                assertEquals(listOf("0.0", "-7.5"), queryColumn(connection, "SELECT snr $byId"))
+                assertEquals(listOf(null, "-80"), queryColumn(connection, "SELECT rssi $byId"))
+                assertEquals(listOf("mesh", "direct"), queryColumn(connection, "SELECT neighbor_type $byId"))
+                assertEquals(listOf(null, "Relay"), queryColumn(connection, "SELECT long_name $byId"))
+                assertEquals(listOf("0", "3"), queryColumn(connection, "SELECT message_count $byId"))
+                connection.execSQL("UPDATE discovered_node SET snr = NULL WHERE id = 1")
+                assertEquals(listOf(null), queryColumn(connection, "SELECT snr FROM discovered_node WHERE id = 1"))
+            }
+    }
+
+    /**
+     * [MeshtasticDatabase.MIGRATION_67_68] indexes `log` in place. The rows keep their rowids, one node's logs on one
+     * port come newest first from the three-column index with no sort, and the newest log of a type comes from the type
+     * index with no sort.
+     */
+    @Test
+    fun logGainsItsQueryIndexesWithoutRebuildingLog() = runTest {
+        helper.createDatabase(LOG_INDEXES_FROM_VERSION).use { connection ->
+            connection.execSQL(
+                "INSERT INTO log (rowid, uuid, type, received_date, message, from_num, port_num) " +
+                    "VALUES (40, 'log-a', 'Packet', 1000, 'first', 42, 3)",
+            )
+            connection.execSQL(
+                "INSERT INTO log (rowid, uuid, type, received_date, message) " +
+                    "VALUES (7, 'log-b', 'MyInfo', 2000, 'second')",
+            )
+        }
+
+        helper
+            .runMigrationsAndValidate(
+                LOG_INDEXES_TO_VERSION,
+                listOf(MeshtasticDatabase.MIGRATION_67_68),
+            )
+            .use { connection ->
+                val logs = "FROM log ORDER BY received_date"
+                assertEquals(listOf("40", "7"), queryColumn(connection, "SELECT rowid $logs"))
+                assertEquals(listOf("log-a", "log-b"), queryColumn(connection, "SELECT uuid $logs"))
+
+                val fromPortPlan =
+                    queryPlan(
+                        connection,
+                        "SELECT * FROM log WHERE from_num = 42 AND port_num = 3 ORDER BY received_date DESC LIMIT 5000",
+                    )
+                assertTrue(
+                    fromPortPlan.any { "index_log_from_num_port_num_received_date" in it },
+                    fromPortPlan.toString(),
+                )
+                assertTrue(fromPortPlan.none { "TEMP B-TREE" in it }, fromPortPlan.toString())
+
+                val latestOfTypePlan =
+                    queryPlan(connection, "SELECT * FROM log WHERE type = 'MyInfo' ORDER BY received_date DESC LIMIT 1")
+                assertTrue(latestOfTypePlan.any { "index_log_type_received_date" in it }, latestOfTypePlan.toString())
+                assertTrue(latestOfTypePlan.none { "TEMP B-TREE" in it }, latestOfTypePlan.toString())
+            }
+    }
+
+    /**
+     * 68 → 69 adds the empty signal survey tables and leaves existing rows alone. A reading belongs to a session, takes
+     * a null snr and accuracy, and goes when its session is deleted.
+     */
+    @Test
+    fun signalSurveyTablesAddedEmptyWithoutDisturbingQuickChat() = runTest {
+        helper.createDatabase(SIGNAL_SAMPLE_FROM_VERSION).use { connection ->
+            connection.execSQL(
+                "INSERT INTO quick_chat (uuid, name, message, mode, position) VALUES (1, 'Hi', 'yo', 'Append', 0)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(SIGNAL_SAMPLE_TO_VERSION, MANUAL_MIGRATIONS).use { connection ->
+            assertEquals(listOf("Hi"), queryColumn(connection, "SELECT name FROM quick_chat"))
+            assertEquals(listOf("0"), queryColumn(connection, "SELECT COUNT(*) FROM signal_survey_session"))
+            assertEquals(listOf("0"), queryColumn(connection, "SELECT COUNT(*) FROM signal_sample"))
+
+            connection.execSQL("PRAGMA foreign_keys = ON")
+            connection.execSQL("INSERT INTO signal_survey_session (id, started_at) VALUES (4, 5000)")
+            connection.execSQL(
+                "INSERT INTO signal_sample (session_id, time, latitude, longitude, from_num, rssi, direct) " +
+                    "VALUES (4, 5000, 1.5, 2.5, 7, -90, 1)",
+            )
+            assertEquals(listOf(null), queryColumn(connection, "SELECT snr FROM signal_sample"))
+            assertEquals(listOf(null), queryColumn(connection, "SELECT accuracy_m FROM signal_sample"))
+            assertEquals(listOf(null), queryColumn(connection, "SELECT ended_at FROM signal_survey_session"))
+            assertEquals(listOf(null), queryColumn(connection, "SELECT modem_preset FROM signal_survey_session"))
+
+            connection.execSQL("DELETE FROM signal_survey_session WHERE id = 4")
+            assertEquals(listOf("0"), queryColumn(connection, "SELECT COUNT(*) FROM signal_sample"))
+        }
+    }
+
+    /**
+     * 69 → 70 drops five unused `my_node` columns. [migrateAll] validates the schema from an empty database only; this
+     * proves an existing install's row survives the table copy, so the next connect still finds its `myNodeNum` and
+     * `PacketDao`'s `(SELECT myNodeNum FROM my_node)` filters keep the conversation list.
+     */
+    @Test
+    fun myNodeDropsUnusedColumnsAndKeepsItsRow() = runTest {
+        helper.createDatabase(MY_NODE_COLUMNS_FROM_VERSION).use { connection ->
+            connection.execSQL(
+                "INSERT INTO my_node (myNodeNum, model, firmwareVersion, couldUpdate, shouldUpdate, currentPacketId, " +
+                    "messageTimeoutMsec, minAppVersion, maxChannels, hasWifi, deviceId, pioEnv) " +
+                    "VALUES (42, 'tbeam', '2.7.0', 0, 1, 99, 300000, 30000, 8, 1, 'abcd', 'tbeam')",
+            )
+        }
+
+        helper.runMigrationsAndValidate(MY_NODE_COLUMNS_TO_VERSION, emptyList()).use { connection ->
+            assertEquals(listOf("42"), queryColumn(connection, "SELECT myNodeNum FROM my_node"))
+            assertEquals(listOf("tbeam"), queryColumn(connection, "SELECT model FROM my_node"))
+            assertEquals(listOf("2.7.0"), queryColumn(connection, "SELECT firmwareVersion FROM my_node"))
+            assertEquals(listOf("30000"), queryColumn(connection, "SELECT minAppVersion FROM my_node"))
+            assertEquals(listOf("1"), queryColumn(connection, "SELECT hasWifi FROM my_node"))
+            assertEquals(listOf("abcd"), queryColumn(connection, "SELECT deviceId FROM my_node"))
+            assertEquals(listOf("tbeam"), queryColumn(connection, "SELECT pioEnv FROM my_node"))
+        }
+    }
+
+    /**
+     * 70→71 moves each board's SoftDevice onto its `device_hardware` row. A row cached before then has no
+     * `soft_device`, so it is kept for lookups (desktop and web have no bundled catalog to reseed from) but marked
+     * stale so the next lookup refreshes it. The quirks cache loses only its SoftDevice column; its advisory rows stay.
+     */
+    @Test
+    fun softDeviceMoveKeepsCachedHardwareAsStaleAndKeepsTheQuirks() = runTest {
+        helper.createDatabase(SOFT_DEVICE_FROM_VERSION).use { connection ->
+            connection.execSQL(
+                "INSERT INTO device_hardware (actively_supported, architecture, display_name, hwModel, " +
+                    "hw_model_slug, last_updated, platformio_target) " +
+                    "VALUES (1, 'nrf52840', 'RAK4631', 9, 'RAK4631', 1, 'rak4631')",
+            )
+            connection.execSQL(
+                "INSERT INTO bootloader_ota_quirks_cache (id, devices_json, soft_device_variants_json) " +
+                    "VALUES (0, '[{\"hwModel\":9}]', '[{\"hwModel\":9,\"softDevice\":\"6.1.1\"}]')",
+            )
+        }
+
+        helper.runMigrationsAndValidate(SOFT_DEVICE_TO_VERSION, emptyList()).use { connection ->
+            assertEquals(listOf("rak4631"), queryColumn(connection, "SELECT platformio_target FROM device_hardware"))
+            assertEquals(listOf("0"), queryColumn(connection, "SELECT last_updated FROM device_hardware"))
+            assertEquals(listOf(null), queryColumn(connection, "SELECT soft_device FROM device_hardware"))
+            assertEquals(
+                listOf("[{\"hwModel\":9}]"),
+                queryColumn(connection, "SELECT devices_json FROM bootloader_ota_quirks_cache"),
+            )
         }
     }
 
@@ -685,6 +865,7 @@ class MeshtasticDatabaseMigrationTest {
             }
         }
 
+    /** Reads one column of every row as a string, with SQL NULL surfaced as Kotlin null. */
     private fun queryColumn(connection: SQLiteConnection, sql: String): List<String?> =
         connection.prepare(sql).use { statement ->
             buildList {
@@ -725,10 +906,25 @@ class MeshtasticDatabaseMigrationTest {
         const val REACTION_AUTH_TO_VERSION = 63
         const val SCHEMA_64_FROM_VERSION = 63
         const val SCHEMA_64_TO_VERSION = 64
+        const val REACTION_TRANSPORT_FROM_VERSION = 66
+        const val REACTION_TRANSPORT_TO_VERSION = 67
+        const val LOG_INDEXES_FROM_VERSION = 67
+        const val LOG_INDEXES_TO_VERSION = 68
+        const val SIGNAL_SAMPLE_FROM_VERSION = 68
+        const val SIGNAL_SAMPLE_TO_VERSION = 69
+        const val MY_NODE_COLUMNS_FROM_VERSION = 69
+        const val MY_NODE_COLUMNS_TO_VERSION = 70
+        const val SOFT_DEVICE_FROM_VERSION = 70
+        const val SOFT_DEVICE_TO_VERSION = 71
         const val QUERY_PLAN_DETAIL_COLUMN = 3
 
-        /** Every hand-written migration, which a walk across 52→53 or 63→64 must be given. */
-        val MANUAL_MIGRATIONS = listOf(MeshtasticDatabase.MIGRATION_52_53, MeshtasticDatabase.MIGRATION_63_64)
+        /** Every hand-written migration, which a walk across 52→53, 63→64 or 67→68 must be given. */
+        val MANUAL_MIGRATIONS =
+            listOf(
+                MeshtasticDatabase.MIGRATION_52_53,
+                MeshtasticDatabase.MIGRATION_63_64,
+                MeshtasticDatabase.MIGRATION_67_68,
+            )
         const val PUBLIC_KEY_BYTES = 32
         const val STORED_CHANNEL_SET_HEX = "0A0612044D657368"
 

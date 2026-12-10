@@ -17,6 +17,8 @@
 
 plugins {
     alias(libs.plugins.meshtastic.kmp.library)
+    alias(libs.plugins.meshtastic.kmp.web)
+    alias(libs.plugins.meshtastic.metro)
     alias(libs.plugins.meshtastic.koin)
 }
 
@@ -28,6 +30,7 @@ kotlin {
             api(projects.core.repository)
             implementation(projects.core.common)
             implementation(projects.core.database)
+            implementation(projects.core.datastore)
             implementation(projects.core.di)
             implementation(projects.core.model)
             implementation(projects.core.navigation)
@@ -35,7 +38,6 @@ kotlin {
             implementation(projects.core.ble)
             implementation(projects.core.resources)
             implementation(libs.meshtastic.protobufs)
-            implementation(projects.core.takserver)
 
             implementation(libs.jetbrains.lifecycle.runtime)
             implementation(libs.kotlinx.atomicfu)
@@ -61,6 +63,19 @@ kotlin {
             }
         }
 
-        commonTest.dependencies { implementation(projects.core.testing) }
+        jvmTest.dependencies { implementation(libs.androidx.datastore.preferences) }
+
+        commonTest.dependencies {
+            implementation(projects.core.testing)
+            implementation(libs.meshtastic.sdk.testing)
+            // A mock of PacketRepository needs PagingData, which core:repository takes as implementation, on the wasmJs
+            // test classpath; the Kotlin/Wasm IR serializer crashes on the unresolved type rather than reporting it.
+            implementation(libs.androidx.paging.common)
+        }
     }
 }
+
+// The expected message is a string resource, which the browser loads asynchronously; the assertion runs first.
+meshtasticWeb.browserTestExclusions.add(
+    "*MeshServiceOrchestratorTest.tcpReconnectWarnsAndStillConnectsWhenLocalNetworkAccessIsMissing",
+)

@@ -6,7 +6,7 @@
 # each GitHub release. The fdroid flavor adds proguard-rules-fdroid.pro, which
 # keeps it unobfuscated.
 #
-# Cross-platform library rules (Koin, kotlinx-serialization, Wire, Room,
+# Cross-platform library rules (Metro, kotlinx-serialization, Wire, Room,
 # Ktor, Coil, Kable, Kermit, Okio, DataStore, Paging, Lifecycle, Navigation 3,
 # AboutLibraries, Markdown, QRCode, CMP resources, core model) live in
 # config/proguard/shared-rules.pro and are wired in by the
@@ -40,14 +40,6 @@
 # ---- Names read at runtime --------------------------------------------------
 # Each name below is looked up by string, so obfuscation must leave it alone.
 
-# KableGattCacheRefresh reads these private Kable fields by reflection.
--keepclassmembernames class com.juul.kable.BluetoothDeviceAndroidPeripheral {
-    kotlinx.coroutines.flow.MutableStateFlow connection;
-}
--keepclassmembernames class com.juul.kable.Connection {
-    android.bluetooth.BluetoothGatt gatt;
-}
-
 # rumViewName() reports a route's class name as its Datadog view name.
 -keepnames class * implements androidx.navigation3.runtime.NavKey
 
@@ -60,11 +52,31 @@
 -keepnames class org.meshtastic.app.analytics.GooglePlatformAnalytics*
 -keepnames class co.touchlab.kermit.**
 
+# A stable name keeps withDb timeouts in one Crashlytics/Datadog issue across builds.
+-keepnames class org.meshtastic.core.database.DatabaseOperationTimeoutException
+
+# DatabaseManager.withDb names its caller in slow and timeout logs by the callback's lambda class (`Owner$method$N`).
+-keepnames class org.meshtastic.core.data.**$*
+-keepnames class org.meshtastic.core.database.**$*
+
 # ---- Networking (transitive references from Ktor on Android) ----------------
 
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
+
+# ---- BouncyCastle (per-install TAK server certificates) -----------------------
+# :core:takserver instantiates `BouncyCastleProvider` directly and asks it for the
+# PKCS12 KeyStore and SHA256withRSA signer by name; the provider resolves those
+# algorithm classes reflectively, so R8 must keep them.
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
 -dontwarn org.openjsse.**
+
+# ---- Android XR system extensions --------------------------------------------
+# The Jetpack XR renderer links against the platform's XR extensions library, which only an
+# Android XR device provides at runtime.
+-dontwarn com.android.extensions.xr.**
+-dontwarn android.extensions.xr.**
 
 # ---- AppSearch / AppFunctions generated document factories ------------------
 # AppSearch's DocumentClassFactoryRegistry loads the generated

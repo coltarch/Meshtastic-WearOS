@@ -51,7 +51,6 @@
     <!-- ADD -->
     <string name="add">追加</string>
     <string name="add_a_note">プライベートメモを追加…</string>
-    <string name="add_channels_description">QRコードから次のチャンネルが見つかりました。デバイスに追加したいチャンネルを選択してください。既存のチャンネルは保持されます。</string>
     <string name="add_custom_tile_source">ネットワークタイルのソースを追加</string>
     <string name="add_favorite">お気に入りに追加</string>
     <string name="add_layer">レイヤーを追加</string>
@@ -125,7 +124,6 @@
     <string name="bad">不良</string>
     <string name="baro_pressure">気圧</string>
     <string name="battery">バッテリー</string>
-    <string name="battery_ina_2xx_i2c_address">バッテリー INA_2XX I2C アドレス</string>
     <string name="ble_devices">Bluetooth デバイス</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Bluetooth</string>
@@ -159,6 +157,7 @@
     <string name="canned_message_enabled">定型メッセージを有効化</string>
     <string name="cant_change_no_radio">デバイスが未接続のため、チャンネルが変更できませんでした。もう一度やり直してください。</string>
     <string name="cant_shutdown">このデバイスでシャットダウンはサポートされていません</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">現在のチャンネルの使用率。正常な送信（TX）、正常な受信（RX）、および不正な受信 (ノイズ)を含みます。</string>
     <!-- CHANNEL -->
     <string name="channel">Ch</string>
@@ -209,8 +208,14 @@
     <string name="client_notification">クライアント通知</string>
     <string name="close">閉じる</string>
     <string name="close_selection">選択を閉じる</string>
+    <!-- CO2 -->
     <string name="co2">CO₂</string>
     <string name="co2_humidity">CO₂ 湿度</string>
+    <string name="co2_level_evacuate">退避</string>
+    <string name="co2_level_good">良</string>
+    <string name="co2_level_poor">不良</string>
+    <string name="co2_level_stuffy">空気がこもる</string>
+    <string name="co2_level_unsafe">危険</string>
     <string name="co2_temperature">CO₂ 温度</string>
     <string name="collapse_chart">チャートを折りたたむ</string>
     <string name="collapsed">折りたたみ済み</string>
@@ -251,6 +256,8 @@
     <string name="connected_device">接続中のデバイス</string>
     <string name="connected_sleeping">接続しましたが、Meshtasticデバイスはスリープ状態です。</string>
     <string name="connecting">接続中</string>
+    <!-- CONNECTION -->
+    <string name="connection_failed">接続に失敗しました</string>
     <string name="connection_status">現在の接続：</string>
     <string name="connections">接続</string>
     <string name="contrast">コントラスト</string>
@@ -279,7 +286,6 @@
     <string name="debug_filter_add">フィルタ追加</string>
     <string name="debug_filter_add_custom">カスタムフィルタを追加</string>
     <string name="debug_filter_clear">すべてのフィルタをクリア</string>
-    <string name="debug_filter_included">フィルタを含む</string>
     <string name="debug_filter_preset_title">プリセットフィルタ</string>
     <string name="debug_filters">フィルタ</string>
     <string name="debug_logcat_empty">表示するアプリログがありません</string>
@@ -295,6 +301,7 @@
     <string name="debug_store_logs_title">メッシュログを保存</string>
     <string name="debug_tab_app_logs">アプリログ</string>
     <string name="debug_tab_packets">パケット</string>
+    <!-- DEEP -->
     <string name="deep_link_connect_message">リンクが、%1$s のデバイスへの接続をこのアプリに要求しています。リンクの出所が信頼できる場合のみ続行してください。</string>
     <string name="deep_link_connect_title">このデバイスに接続しますか？</string>
     <string name="deep_link_disconnect_message">リンクが、デバイスからの切断をこのアプリに要求しています。リンクの出所が信頼できる場合のみ続行してください。</string>
@@ -391,7 +398,6 @@
     <string name="discovery_session_detail">セッションの詳細</string>
     <string name="discovery_shifting_to">%1$s に切り替えています</string>
     <string name="discovery_start_scan">スキャン開始</string>
-    <string name="discovery_start_scan_disabled">スキャン開始ボタンは無効です。%1$s</string>
     <string name="discovery_start_scan_reason_24ghz_unsupported">無線ハードウェアが 2.4 GHz に対応していません</string>
     <string name="discovery_start_scan_reason_no_presets">プリセットが選択されていません</string>
     <string name="discovery_start_scan_reason_not_connected">デバイスが接続されていません</string>
@@ -414,7 +420,6 @@
     <string name="discovery_stat_preset_results">プリセット結果</string>
     <string name="discovery_stat_presets_scanned">スキャンしたプリセット数</string>
     <string name="discovery_stat_rf_health">RF 状態</string>
-    <string name="discovery_stat_selected">選択済み</string>
     <string name="discovery_stat_sensor_pkts">センサーパケット</string>
     <string name="discovery_stat_session_overview">セッションの概要</string>
     <string name="discovery_stat_status">ステータス</string>
@@ -423,7 +428,6 @@
     <string name="discovery_stat_total_messages">合計メッセージ数</string>
     <string name="discovery_stat_total_unique_nodes">合計ユニークノード数</string>
     <string name="discovery_stat_unique_nodes">ユニークノード数</string>
-    <string name="discovery_stat_unselected">未選択</string>
     <string name="discovery_stop_scan">スキャン停止</string>
     <string name="discovery_summary_not_available">AI 分析は利用できません</string>
     <string name="discovery_time_remaining">残り %1$s</string>
@@ -462,7 +466,6 @@
     <string name="doc_keywords_telemetry">テレメトリ,センサー,温度,湿度,気圧,電源,telemetry,sensor,temperature,humidity,pressure,power</string>
     <string name="doc_keywords_translate">翻訳,Crowdin,ローカライズ,言語,i18n,貢献,translate,crowdin,localization,language,i18n,contribute</string>
     <string name="doc_keywords_units">単位,ロケール,メートル法,ヤードポンド法,温度,距離,units,locale,metric,imperial,temperature,distance</string>
-    <string name="doc_keywords_widget">ウィジェット,ホーム画面,ローカル統計,バッテリー,使用率,widget,home screen,local stats,glance,battery,utilization</string>
     <string name="doc_search_placeholder">ドキュメントを検索…</string>
     <string name="doc_section_developer">開発者ガイド</string>
     <string name="doc_section_user">ユーザーガイド</string>
@@ -555,12 +558,10 @@
     <string name="firmware_gate_update">ファームウェアを更新</string>
     <string name="firmware_old">デバイスのファームウェアが古く、アプリと通信ができません。詳細は<a href="https://meshtastic.org/docs/getting-started/flashing-firmware">Firmware Installation guide</a> に記載されています。</string>
     <string name="firmware_recovery_banner">%1$s の更新を完了</string>
-    <string name="firmware_recovery_ble_failed">Bluetooth 経由で更新を完了できませんでした。このデバイスの標準ブートローダーは、中断された更新を OTA で確実に完了できません。デバイスを復旧するには、USB でコンピューターに接続し、ベンダーのシリアル DFU ツール（例：adafruit-nrfutil）を使って再書き込みしてください。</string>
     <string name="firmware_recovery_button">ファームウェア更新を再開</string>
     <string name="firmware_recovery_dismiss">ファームウェアの復旧を閉じる</string>
     <string name="firmware_recovery_explanation">このデバイスは、完了しなかったファームウェア更新によりブートローダーモードになっています。近くに置いておくと、更新を完了するために再書き込みされます。</string>
     <string name="firmware_too_old">ファームウェアの更新が必要です。</string>
-    <string name="firmware_update_almost_there">もうすぐ完了します…</string>
     <string name="firmware_update_alpha">アルファ版</string>
     <string name="firmware_update_archive_missing_target">「%1$s」内に %2$s（%3$s）向けのファームウェアが見つかりませんでした。</string>
     <string name="firmware_update_available">ファームウェアの更新があります</string>
@@ -571,77 +572,53 @@
     <string name="firmware_update_confirm_file_title">ファームウェアファイルの確認</string>
     <string name="firmware_update_connecting_attempt">デバイスに接続しています（試行 %1$d/%2$d）…</string>
     <string name="firmware_update_context_changed">確認中にデバイスの接続が変わりました。ファームウェアファイルを選び直してください。</string>
-    <string name="firmware_update_copying">ハイタッチ！…の前に、ファームウェアをコピーしています…</string>
-    <string name="firmware_update_currently_installed">現在インストール済み：%1$s</string>
+    <string name="firmware_update_details">詳細</string>
     <string name="firmware_update_device">デバイス：%1$s</string>
-    <string name="firmware_update_disclaimer_chirpy_says">チャーピーいわく「はしごを手元に置いておいてね！」</string>
-    <string name="firmware_update_disclaimer_text">デバイスに新しいファームウェアを書き込もうとしています。この処理にはリスクがあります。\n\n• デバイスが充電されていることを確認してください。\n• デバイスをスマートフォンの近くに置いてください。\n• 更新中はアプリを閉じないでください。\n\nお使いのハードウェアに適したファームウェアを選択していることを確認してください。</string>
-    <string name="firmware_update_disclaimer_title">更新の警告</string>
-    <string name="firmware_update_disconnect_warning">注意：更新中はデバイスが一時的に切断されます。</string>
-    <string name="firmware_update_do_not_close">アプリを閉じないでください。</string>
     <string name="firmware_update_done">完了</string>
     <string name="firmware_update_downloading_percent">ファームウェアをダウンロードしています... %1$d%</string>
     <string name="firmware_update_enabling_dfu">DFU モードを有効にしています…</string>
     <string name="firmware_update_erasing">消去しています…</string>
-    <string name="firmware_update_error">エラー：%1$s</string>
     <string name="firmware_update_extracting">ファームウェアを展開しています…</string>
     <string name="firmware_update_failed">更新失敗</string>
     <string name="firmware_update_filename_unavailable">選択したファイル名を読み取れませんでした。ファイル名が表示されるローカルのファームウェアファイルを選んでください。</string>
-    <string name="firmware_update_flashing">デバイスに書き込んでいます。お待ちください…</string>
-    <string name="firmware_update_hang_tight">もうしばらくお待ちください。作業中です…</string>
     <string name="firmware_update_hash_rejected">ファームウェアのハッシュが拒否されました。デバイスにハッシュのプロビジョニングまたはブートローダーの更新が必要な可能性があります。</string>
     <string name="firmware_update_invalid_local_file_detail">選択したファイル「%1$s」は %2$s（%3$s）と一致しません。このターゲット用のファームウェアファイルを選んでください。</string>
-    <string name="firmware_update_keep_device_close">デバイスをスマートフォンの近くに置いてください。</string>
-    <string name="firmware_update_latest">更新先：%1$s</string>
     <string name="firmware_update_local_file">ローカルファイル</string>
     <string name="firmware_update_method_ble">BLE OTA</string>
-    <string name="firmware_update_method_detail">%1$s で更新</string>
     <string name="firmware_update_method_usb">USB ファイル転送</string>
     <string name="firmware_update_missing_target">このデバイスのファームウェアターゲット情報を利用できません。</string>
     <string name="firmware_update_nightly">ナイトリー版</string>
     <string name="firmware_update_no_device">デバイスが接続されていません</string>
     <string name="firmware_update_node_info_missing">ノードのユーザー情報がありません。</string>
     <string name="firmware_update_not_found_in_release">リリース内で %1$s のファームウェアが見つかりませんでした。</string>
-    <string name="firmware_update_notification_android">%1$s がインストールされています。安定版 %2$s が利用可能です。準備ができたら「ファームウェア更新」を開いてください。</string>
     <string name="firmware_update_notification_flasher">%1$s がインストールされています。安定版 %2$s が利用可能です。このハードウェアを更新するには Meshtastic Flasher を開いてください。</string>
-    <string name="firmware_update_open">ファームウェア更新を開く</string>
     <string name="firmware_update_open_flasher">Meshtastic Flasher を開く</string>
     <string name="firmware_update_ota_failed">OTA 更新に失敗しました：%1$s</string>
     <string name="firmware_update_ota_unsupported_reason">このデバイスの OTA ローダーが、要求された更新方法を拒否しました：%1$s</string>
-    <string name="firmware_update_rebooting">DFU モードへ再起動しています…</string>
     <string name="firmware_update_release_notes">リリースノート</string>
     <string name="firmware_update_requires_bin">%1$s には、ターゲットに一致する .bin ファイルが必要です。</string>
     <string name="firmware_update_requires_ota_zip">%1$s には、ターゲットに一致する OTA .zip ファイルが必要です。</string>
     <string name="firmware_update_requires_uf2">%1$s には、ターゲットに一致する .uf2 ファイルが必要です。</string>
     <string name="firmware_update_retrieval_failed">ファームウェアファイルを取得できませんでした。</string>
-    <string name="firmware_update_retry">再試行</string>
-    <string name="firmware_update_save_dfu_file">.uf2 ファイルをデバイスの DFU ドライブに保存してください。</string>
     <string name="firmware_update_searching_device">ネットワーク上で OTA デバイスを検索しています…</string>
     <string name="firmware_update_select_file">ローカルファイルを選択</string>
-    <string name="firmware_update_slow_bootloader_hint">このデバイスのブートローダーでは更新が遅くなります。OTAFIX ブートローダーを書き込むと、BLE 更新が大幅に高速化します。</string>
     <string name="firmware_update_source_local">ソース：ローカルファイル</string>
     <string name="firmware_update_stable">安定版</string>
     <string name="firmware_update_starting_dfu">DFU を開始しています…</string>
     <string name="firmware_update_starting_ota">OTA 更新を開始しています…</string>
-    <string name="firmware_update_success">更新に成功しました！</string>
-    <string name="firmware_update_taking_a_while">少し時間がかかる場合があります…</string>
     <string name="firmware_update_target">ターゲット：%1$s</string>
     <string name="firmware_update_title">ファームウェアの更新</string>
     <string name="firmware_update_unknown_error">不明なエラー</string>
     <string name="firmware_update_unknown_hardware">不明なハードウェアモデル：%1$d</string>
-    <string name="firmware_update_unknown_release">不明なリモートリリース</string>
     <string name="firmware_update_unsupported_transport">このデバイスでは、この接続方法でのファームウェア更新はサポートされていません。更新するには別の方法（例：Bluetooth）で接続してください。</string>
     <string name="firmware_update_unsupported_update_method">この更新方法では、ローカルのファームウェアファイルはサポートされていません。</string>
+    <string name="firmware_update_update">アップデート</string>
     <string name="firmware_update_uploading">ファームウェアをアップロードしています…</string>
-    <string name="firmware_update_usb_bootloader_warning">%1$s は通常、OTA 更新に対応していないブートローダーを搭載して出荷されます。OTA で書き込む前に、USB 経由で OTA 対応のブートローダーを書き込む必要がある場合があります。</string>
     <string name="firmware_update_usb_failed">USB 更新に失敗しました</string>
-    <string name="firmware_update_usb_instruction_text">デバイスが DFU モードで再起動し、USB ドライブとして表示されているはずです（例：RAK4631）。\n\nファイル選択画面が開いたら、そのドライブのルートを選択してファームウェアファイルを保存してください。</string>
-    <string name="firmware_update_usb_instruction_title">DFU USB ドライブを選択</string>
     <string name="firmware_update_validating">ファームウェアを検証しています…</string>
     <string name="firmware_update_verification_failed">検証がタイムアウトしました。デバイスが時間内に再接続しませんでした。</string>
-    <string name="firmware_update_verifying">更新を検証しています…</string>
     <string name="firmware_update_waiting_reboot">デバイスが OTA モードで再起動するのを待っています…</string>
-    <string name="firmware_update_waiting_reconnect">デバイスの再接続を待っています…</string>
+    <string name="firmware_usb_step_done">完了</string>
     <string name="firmware_version">ファームウェアバージョン：%1$s</string>
     <string name="fixed_position">固定位置</string>
     <string name="for_more_information_see_our_privacy_policy">詳細については、プライバシーポリシーをご覧ください。</string>
@@ -651,7 +628,6 @@
     <string name="format_italic">斜体</string>
     <string name="format_link">リンク</string>
     <string name="format_strikethrough">取り消し線</string>
-    <string name="free_memory">空きメモリ</string>
     <string name="free_memory_description">利用可能なシステムメモリ（バイト単位）</string>
     <string name="freq">周波数</string>
     <string name="gas_resistance">ガス抵抗</string>
@@ -696,8 +672,10 @@
     <string name="i_agree">同意します。</string>
     <string name="i_agree_to_share_my_location">上記を読んで理解しています。MQTTを通じて自分のノードデータの暗号化されていない送信に自発的に同意します</string>
     <string name="i_know_what_i_m_doing">はい、了承します。</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(屋内空気品質) 相対スケールIAQ値は、ボッシュBME680によって測定されます。 値の範囲は 0-500。</string>
+    <string name="iaq_level_good">良</string>
     <string name="icon_meanings">アイコンの意味</string>
     <string name="ignore">無視</string>
     <string name="ignore_add">'%1$s'を無視リストに追加しますか？</string>
@@ -727,7 +705,6 @@
     <string name="ip">IP</string>
     <string name="ip_address">IPアドレス：</string>
     <string name="ip_port">ポート：</string>
-    <string name="json_output_enabled">JSON出力の有効化</string>
     <string name="jump_to_latest_from">%1$s</string>
     <!-- KEY -->
     <string name="key_backup_deleted">鍵のバックアップを削除しました</string>
@@ -738,6 +715,7 @@
     <string name="key_verification_final_title">鍵の検証が完了しました</string>
     <string name="key_verification_request_title">鍵の検証リクエスト</string>
     <string name="key_verification_title">鍵の検証</string>
+    <!-- LABEL -->
     <string name="last_heard_filter_label">最後に受信した時間でフィルター: %1$s</string>
     <string name="last_position_update">最終位置更新</string>
     <string name="latest_alpha_firmware">最新のアルファ版</string>
@@ -750,6 +728,9 @@
     <!-- LICENSED -->
     <string name="licensed_amateur_radio">アマチュア無線従事者 (ハム/HAM)</string>
     <string name="licensed_amateur_radio_text">このオプションを有効にすると、暗号化が無効になりデフォルトのMeshtasticネットワークと互換性が無くなります。</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">直接</string>
+    <string name="live_update_distance">%1$s 先</string>
     <!-- LOAD -->
     <string name="load">負荷</string>
     <string name="load_15_min">負荷 15分</string>
@@ -824,6 +805,9 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_field_frequency_offset">周波数オフセット</string>
+    <string name="lora_field_modem_preset">モデムプリセット</string>
+    <string name="lora_value_none">なし</string>
     <string name="low_battery">バッテリー残量低下</string>
     <string name="low_battery_message">ノード %1$s のバッテリー残量が少なくなっています (%2$d%)</string>
     <string name="low_battery_title">バッテリー低残量: %1$s</string>
@@ -896,6 +880,7 @@
     <string name="mesh_beacon_target_add">ターゲットを追加</string>
     <string name="mesh_beacon_target_channel_index">チャンネル</string>
     <string name="mesh_beacon_target_default">デフォルト</string>
+    <string name="mesh_beacon_target_frequency_slot">周波数スロット</string>
     <string name="mesh_beacon_target_remove">ターゲットを削除</string>
     <string name="mesh_beacon_targets">発信ターゲット</string>
     <string name="mesh_map_location">メッシュマップの位置情報</string>
@@ -934,7 +919,9 @@
     <string name="messages">メッセージ</string>
     <string name="micrograms_per_cubic_meter">µg/m³</string>
     <string name="min">最小</string>
-    <string name="minimum_wake_time_seconds">最小起動時間</string>
+    <!-- MIRROR -->
+    <string name="mirror_back">戻る</string>
+    <string name="mirror_key_ok">OK</string>
     <string name="modem_preset">プリセット</string>
     <string name="module_settings">追加機能の設定</string>
     <string name="modules_already_unlocked">モジュールはすでにロック解除されています</string>
@@ -964,6 +951,8 @@
     <string name="mqtt_status_reconnecting">再接続しています…</string>
     <string name="mqtt_status_reconnecting_with_attempt">再接続しています（試行 %1$d）：%2$s</string>
     <string name="mqtt_test_connection">接続をテスト</string>
+    <string name="mqtt_topic_finder_connecting">接続しています…</string>
+    <string name="mqtt_topic_finder_level_region">リージョン</string>
     <string name="must_set_region">リージョンを指定する必要があります。</string>
     <string name="must_update">アプリが古く、デバイスと通信ができません。アプリストアまたはGithubでアプリを更新してください。詳細は<a href="https://meshtastic.org/docs/software/android/installation">こちら</a> に記載されています。</string>
     <!-- MUTE -->
@@ -982,10 +971,10 @@
     <string name="name_cannot_be_empty">名前を空にすることはできません。</string>
     <string name="navigate_back">前に戻る</string>
     <string name="navigate_into_label">ナビゲートする</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">隣接ノード情報</string>
     <string name="neighbor_info_config">近隣ノード情報  (Neighbor Info) の設定</string>
     <string name="network">ネットワーク</string>
-    <string name="new_channel_rcvd">新しいチャンネルURLを受信しました</string>
     <string name="new_messages_below">下に新着メッセージ</string>
     <string name="new_node_seen">新しいノードを検出：%1$s</string>
     <string name="new_nodes">新しいノード</string>
@@ -1063,7 +1052,6 @@
     <string name="nodes_empty_searching_title">ノードを検索中</string>
     <string name="nodes_queued_for_deletion">%1$d 件のノードが削除待ちです：</string>
     <string name="nodes_unheard_remove">削除</string>
-    <string name="noise_floor">ノイズフロア</string>
     <string name="noise_floor_definition">無線受信機が測定した背景の RF ノイズです。値が低いほど、通常は受信環境が静かであることを示します。-85 dBm は混雑の目安であり、明確な失敗のしきい値ではありません。</string>
     <string name="noise_floor_no_reading">ノイズフロア：測定値なし</string>
     <string name="none">なし（無効）</string>
@@ -1101,7 +1089,6 @@
     <string name="options">オプション</string>
     <string name="orient_north">北を上に向ける</string>
     <string name="overflow_menu">オーバーフローメニュー</string>
-    <string name="override_console_serial_port">コンソールのシリアルポートを上書き</string>
     <!-- PACKET -->
     <string name="packet_authenticity">パケットの真正性</string>
     <string name="packet_authenticity_balanced">バランス：認証済みを優先</string>
@@ -1162,6 +1149,7 @@
     <string name="preserve_favorites">お気に入りを保持しますか？</string>
     <string name="press_and_drag">長押ししてドラッグで並び替え</string>
     <string name="pressure">気圧</string>
+    <string name="pressure_high">高</string>
     <!-- PREVIEW -->
     <string name="preview_custom_composable_line_one">これはカスタムコンポーザブルです</string>
     <string name="preview_custom_composable_line_two">複数行とスタイルを使用</string>
@@ -1190,7 +1178,9 @@
     <string name="quick_chat_new">新規クイックチャット</string>
     <string name="quick_chat_show">クイックチャットメニューを表示</string>
     <string name="radiation">放射線</string>
+    <!-- RADIO -->
     <string name="radio_configuration">デバイスの設定</string>
+    <string name="radio_setup_name_headline">名前</string>
     <string name="rainfall_1h">降水量（1時間）</string>
     <string name="rainfall_24h">降水量（24時間）</string>
     <string name="range_test">レンジテスト</string>
@@ -1206,10 +1196,13 @@
     <plurals name="relays">
         <item quantity="other">%1$d 件のリレーを受信</item>
     </plurals>
+    <string name="reload">再読込</string>
     <!-- REMOTE -->
     <string name="remote">リモート</string>
     <string name="remote_admin">リモート管理</string>
     <string name="remote_admin_unreachable">ノードに到達できませんでした。もう一度試すか、近づいてください。</string>
+    <string name="remote_contacts_ignore">無視</string>
+    <string name="remote_contacts_remove">削除</string>
     <string name="remote_hardware">遠隔ハードウェア</string>
     <string name="remote_hardware_config">リモートハードウェア設定</string>
     <string name="remote_hardware_enabled">リモートハードウェアを有効化</string>
@@ -1228,7 +1221,6 @@
     <string name="remove_layer">レイヤーを削除</string>
     <string name="remove_node_text">このノードから再びデータを受信するまで、このノードはリストに表示されなくなります。</string>
     <string name="replace">置き換え</string>
-    <string name="replace_channels_and_settings_description">この QR コードには完全な設定が含まれています。既存のチャンネルと無線設定を置き換えます。既存のチャンネルはすべて削除されます。</string>
     <string name="reply">返信</string>
     <string name="replying_to">%1$s に返信中</string>
     <string name="report">報告</string>
@@ -1250,6 +1242,7 @@
     <string name="restore_keys">鍵を復元</string>
     <string name="restore_keys_confirmation">バックアップした公開鍵と秘密鍵をこのノードに復元します。</string>
     <string name="retry">再試行</string>
+    <!-- RINGTONE -->
     <string name="ringtone">着信音</string>
     <string name="ringtone_file_empty">ファイルが空です</string>
     <string name="ringtone_import_error">インポートエラー：%1$s</string>
@@ -1274,7 +1267,7 @@
     <string name="routing_error_got_nak">相手が正常に受信できませんでした</string>
     <string name="routing_error_max_retransmit">メッシュへの配信に失敗しました</string>
     <string name="routing_error_no_route">ルートがありません</string>
-    <string name="routing_error_none">相手の受信を確認しました</string>
+    <string name="routing_error_none">受信者に配信済み</string>
     <string name="routing_error_pki_failed">暗号化メッセージを送信できませんでした</string>
     <string name="routing_error_pki_send_fail_public_key">受信者の鍵を利用できません</string>
     <string name="routing_error_pki_unknown_pubkey">受信者にあなたの鍵が必要です</string>
@@ -1329,8 +1322,8 @@
     <string name="select">選択</string>
     <string name="select_all">すべてを選択</string>
     <string name="selected">選択済み</string>
-    <string name="selected_map_type">選択中のマップタイプ</string>
     <string name="send">送信</string>
+    <!-- SERIAL -->
     <string name="serial">シリアル</string>
     <string name="serial_config">シリアル設定</string>
     <string name="session_active">セッション有効</string>
@@ -1360,6 +1353,7 @@
     <string name="shutdown">シャットダウン</string>
     <string name="shutdown_node_name">ノード：%1$s</string>
     <string name="shutdown_warning">⚠️ ノードをシャットダウンします。再びオンにするには物理的な操作が必要になります。</string>
+    <!-- SIGNAL -->
     <string name="signal">信号</string>
     <string name="signal_quality">信号品質</string>
     <!-- SITE -->
@@ -1401,7 +1395,6 @@
     <string name="store_forward">ストアアンドフォワード</string>
     <string name="store_forward_config">ストアアンドフォワード設定</string>
     <string name="success">成功</string>
-    <string name="super_deep_sleep_duration_seconds">スーパーディープスリープの時間</string>
     <string name="supported">対応済み</string>
     <string name="supported_by_community">Meshtastic コミュニティによるサポート</string>
     <string name="swipe_action_delete">削除</string>
@@ -1481,6 +1474,7 @@
     <string name="translation_failed">メッセージを翻訳できません</string>
     <string name="translation_model_download_failed">翻訳モデルのダウンロードに失敗しました</string>
     <string name="translation_not_required">メッセージはすでにあなたの言語です</string>
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport">接続方式</string>
     <string name="transport_api">API</string>
@@ -1543,21 +1537,24 @@
     <string name="waypoint_edit">ウェイポイントを編集</string>
     <string name="waypoint_new">新規ウェイポイント</string>
     <string name="waypoint_received">受信したウェイポイント: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">重さ</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">不良</string>
+    <string name="widget_telemetry_title">テレメトリ</string>
     <!-- WIFI -->
     <string name="wifi_devices">mPWRD-OS の Wi-Fi プロビジョニング</string>
-    <string name="wifi_provision_available_networks">利用可能なネットワーク</string>
     <string name="wifi_provision_connect_failed">接続できませんでした：%1$s</string>
     <string name="wifi_provision_description">mPWRD-OS デバイスに Bluetooth 経由で Wi-Fi 認証情報をプロビジョニングします。</string>
     <string name="wifi_provision_device_found">デバイスが見つかりました</string>
     <string name="wifi_provision_hidden_network">非表示のネットワーク</string>
     <string name="wifi_provision_mpwrd_disclaimer">mPWRD-OS プロジェクトの詳細はこちら\nhttps://github.com/mPWRD-OS</string>
+    <string name="wifi_provision_no_devices">デバイスが見つかりません</string>
     <string name="wifi_provision_no_networks">ネットワークが見つかりません</string>
-    <string name="wifi_provision_scan_networks">ネットワークをスキャン</string>
     <string name="wifi_provision_scanning_ble">デバイスを検索しています…</string>
     <string name="wifi_provision_scanning_wifi">スキャンしています…</string>
     <string name="wifi_provision_signal_strength">%1$d%</string>
-    <string name="wifi_provision_ssid_label">ネットワーク名（SSID）</string>
     <string name="wifi_provision_ssid_placeholder">ネットワークを入力または選択</string>
     <string name="wifi_provision_success_description">mPWRD-OS デバイスが Wi-Fi ネットワークに接続しました。</string>
     <string name="wifi_provision_success_device_connected">デバイスが接続されました</string>
@@ -1585,5 +1582,7 @@
     <string name="write_nfc_failed">タグに書き込めませんでした。書き込み可能な空の NFC タグを使い、動かさずに近づけてください。</string>
     <string name="write_nfc_success">タグに書き込みました</string>
     <string name="write_nfc_text">書き込み可能な NFC タグをスマートフォンの背面に近づけてください。</string>
+    <!-- XR -->
+    <string name="xr_link_clear">削除</string>
     <string name="you">あなた</string>
 </resources>

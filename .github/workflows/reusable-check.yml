@@ -75,7 +75,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    timeout-minutes: 30
+    # A pull request that edits build-logic misses the remote cache on every task, so its first run is cold: about
+    # 20 minutes of Gradle, measured over 239 CI scans.
+    timeout-minutes: 45
     if: inputs.run_lint == true
     env:
       VERSION_CODE: 30000000 # pinned for cache stability -- see comment above
@@ -98,9 +100,38 @@ jobs:
           cache_read_only: ${{ env.GRADLE_CACHE_READ_ONLY }}
 
       - name: Spotless, Detekt & Android Lint
-        # The root spotlessCheck and detekt do not reach the included build-logic build.
-        # detektTypeResolved runs the rules that need a classpath, which plain detekt skips.
-        run: ./gradlew spotlessCheck detekt detektTypeResolved :build-logic:convention:spotlessCheck :build-logic:convention:detekt :build-logic:convention:validatePlugins androidApp:lintFdroidDebug androidApp:lintGoogleDebug core:barcode:lintFdroidDebug core:barcode:lintGoogleDebug -Pci=true -Pkotlin.daemon.useFallbackStrategy=false --continue
+        # meshtastic.root routes spotlessCheck and detekt into the included build-logic build; validatePlugins and its TestKit tests it does not.
+        run: ./gradlew spotlessCheck detekt :build-logic:convention:validatePlugins :build-logic:convention:test androidApp:lintFdroidDebug androidApp:lintGoogleDebug core:barcode:lintFdroidDebug core:barcode:lintGoogleDebug -Pci=true -Pkotlin.daemon.useFallbackStrategy=false --continue
+
+  # The detekt rules that need a classpath, which plain detekt skips. Its own job: cold, the two type-resolved
+  # variants compile every module and take about a third of what lint-check used to.
+  detekt-type-resolved:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pull-requests: write
+    timeout-minutes: 45
+    if: inputs.run_lint == true
+    env:
+      VERSION_CODE: 30000000 # pinned for cache stability -- see comment above
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Gradle Setup
+        uses: ./.github/actions/gradle-setup
+        with:
+          gradle_encryption_key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          develocity_access_key: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
+          job_summary_pr_comment: ${{ env.GRADLE_PR_COMMENT }}
+          cache_read_only: ${{ env.GRADLE_CACHE_READ_ONLY }}
+
+      - name: Detekt with type resolution
+        run: ./gradlew detektTypeResolved -Pci=true -Pkotlin.daemon.useFallbackStrategy=false --continue
 
   # ── Screenshot Test Validation ──────────────────────────────────────
   screenshot-check:
@@ -275,6 +306,7 @@ jobs:
               :core:database:allTests
               :core:network:allTests
               :feature:widget:testDebugUnitTest
+              :feature:xr:testDebugUnitTest
               :feature:node:allTests
               :feature:wifi-provision:allTests
               :schema-strings:test
@@ -287,6 +319,7 @@ jobs:
               :core:database:koverXmlReport
               :core:network:koverXmlReport
               :feature:widget:koverXmlReportDebug
+              :feature:xr:koverXmlReportDebug
               :feature:node:koverXmlReport
               :feature:wifi-provision:koverXmlReport
 
@@ -624,6 +657,8 @@ jobs:
         # proguardReleaseJars is included because it is otherwise only exercised by the
         # release workflow: jlink tolerates a jmods-less JDK (JEP 493) but ProGuard does
         # not, so a broken packaging JDK would surface at release time instead of here.
+        # Pull requests run it on ubuntu-24.04 only (it took 381 s on macOS); main runs it on
+        # every OS, so a per-OS packaging JDK break surfaces there before a release.
         # packageDistributionForCurrentOS (debug build type, no ProGuard) produces real
         # installers (dmg/msi+exe/deb+rpm+AppImage-dir) so the snapshot release below can
         # ship something testers can actually install, not just an unpacked app dir.
@@ -644,7 +679,8 @@ jobs:
         # needs Gradle 9.7+, so a pin-back below 9.7 has to revert this line with it.
         # The daemon flag is quoted because PowerShell splits an unquoted -P argument at its first dot.
         run: >
-          ./gradlew :desktopApp:packageDistributionForCurrentOS :desktopApp:proguardReleaseJars -Pci=true "-Pkotlin.daemon.useFallbackStrategy=false"
+          ./gradlew :desktopApp:packageDistributionForCurrentOS -Pci=true "-Pkotlin.daemon.useFallbackStrategy=false"
+          ${{ (github.event_name != 'pull_request' || matrix.os == 'ubuntu-24.04') && ':desktopApp:proguardReleaseJars' || '' }}
           ${{ runner.os == 'Windows' && '--no-isolated-projects' || '' }}
 
       # CMP's TargetFormat.AppImage is jpackage's "app-image" — an unpacked directory, not

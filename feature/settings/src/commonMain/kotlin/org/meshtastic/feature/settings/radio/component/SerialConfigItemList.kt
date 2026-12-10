@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.override_console_serial_port
 import org.meshtastic.core.resources.schema_serial_baud
 import org.meshtastic.core.resources.schema_serial_baud_description
 import org.meshtastic.core.resources.schema_serial_echo
@@ -35,6 +34,8 @@ import org.meshtastic.core.resources.schema_serial_enabled
 import org.meshtastic.core.resources.schema_serial_enabled_description
 import org.meshtastic.core.resources.schema_serial_mode
 import org.meshtastic.core.resources.schema_serial_mode_description
+import org.meshtastic.core.resources.schema_serial_override_console_serial_port
+import org.meshtastic.core.resources.schema_serial_override_console_serial_port_description
 import org.meshtastic.core.resources.schema_serial_rxd
 import org.meshtastic.core.resources.schema_serial_rxd_description
 import org.meshtastic.core.resources.schema_serial_timeout
@@ -152,6 +153,7 @@ fun SerialConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
                     modifier = Modifier.settingsField(Res.string.schema_serial_mode),
                     summary = stringResource(Res.string.schema_serial_mode_description),
                     enabled = state.connected,
+                    items = schemaLabelledItems(serialModeOptions(formState.value.mode)),
                     selectedItem = formState.value.mode,
                     onItemSelected = {
                         formState.value = formState.value.newBuilder().also { wb -> wb.mode = it }.build()
@@ -159,7 +161,9 @@ fun SerialConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
                 )
                 HorizontalDivider()
                 SwitchPreference(
-                    title = stringResource(Res.string.override_console_serial_port),
+                    title = stringResource(Res.string.schema_serial_override_console_serial_port),
+                    modifier = Modifier.settingsField(Res.string.schema_serial_override_console_serial_port),
+                    summary = stringResource(Res.string.schema_serial_override_console_serial_port_description),
                     checked = formState.value.override_console_serial_port,
                     enabled = state.connected,
                     onCheckedChange = {
@@ -172,3 +176,9 @@ fun SerialConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
         }
     }
 }
+
+/** MODBUS is in the schema but no firmware release implements it, so it is offered only while the node holds it. */
+internal fun serialModeOptions(selected: ModuleConfig.SerialConfig.Serial_Mode) =
+    ModuleConfig.SerialConfig.Serial_Mode.entries.filter {
+        it != ModuleConfig.SerialConfig.Serial_Mode.MODBUS || it == selected
+    }

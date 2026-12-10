@@ -21,10 +21,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -41,18 +41,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.schemaLabelRes
 import org.meshtastic.core.ui.theme.AppTheme
+import org.meshtastic.core.ui.util.LocalTvMode
+import org.meshtastic.core.ui.util.verticalDpadMovesFocus
+import kotlin.enums.enumEntries
 import kotlin.jvm.JvmName
 
+// Reified so the entries come from enumEntries, which every target has; reading them off an instance takes JVM
+// reflection, which Kotlin/Wasm and Kotlin/Native lack.
+@Suppress("ParameterNaming") // onItemSelected is the name every call site and the other overloads use
 @Composable
-fun <T : Enum<T>> DropDownPreference(
+inline fun <reified T : Enum<T>> DropDownPreference(
     title: String,
     enabled: Boolean,
+    selectedItem: T,
+    noinline onItemSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    noinline itemIcon: @Composable ((T) -> ImageVector)? = null,
+    noinline itemColor: @Composable ((T) -> Color)? = null,
+    noinline itemLabel: @Composable ((T) -> String)? = null,
+) {
+    EnumDropDownPreference(
+        title = title,
+        enabled = enabled,
+        entries = enumEntries<T>(),
+        selectedItem = selectedItem,
+        onItemSelected = onItemSelected,
+        modifier = modifier,
+        summary = summary,
+        itemIcon = itemIcon,
+        itemColor = itemColor,
+        itemLabel = itemLabel,
+    )
+}
+
+@PublishedApi
+@Composable
+@Suppress("LongParameterList")
+internal fun <T : Enum<T>> EnumDropDownPreference(
+    title: String,
+    enabled: Boolean,
+    entries: List<T>,
     selectedItem: T,
     onItemSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
@@ -64,19 +100,18 @@ fun <T : Enum<T>> DropDownPreference(
     // A deprecated value the radio currently holds stays on the list: dropping it leaves the field showing nothing and
     // writes a different value on the next save.
     val enumConstants =
-        remember(selectedItem) {
-            enumEntriesOf(selectedItem).filter {
+        remember(entries, selectedItem) {
+            entries.filter {
                 it.name != "UNRECOGNIZED" && (it == selectedItem || !it.isDeprecatedEnumEntry())
             }
         }
 
-    val items =
-        enumConstants.map {
-            val label = itemLabel?.invoke(it) ?: it.schemaLabel()
-            val icon = itemIcon?.invoke(it)
-            val color = itemColor?.invoke(it)
-            DropDownItem(it, label, icon, color)
-        }
+    val items = enumConstants.map {
+        val label = itemLabel?.invoke(it) ?: it.schemaLabel()
+        val icon = itemIcon?.invoke(it)
+        val color = itemColor?.invoke(it)
+        DropDownItem(it, label, icon, color)
+    }
 
     DropDownPreference(
         title = title,
@@ -149,26 +184,19 @@ fun <T> DropDownPreference(
             OutlinedTextField(
                 label = { Text(text = title) },
                 modifier =
-                Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+                Modifier.fillMaxWidth()
+                    .verticalDpadMovesFocus(LocalTvMode.current, LocalFocusManager.current)
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
                 readOnly = true,
                 value = currentItem?.label ?: "",
                 onValueChange = {},
                 leadingIcon =
-                currentItem?.icon?.let {
-                    {
-                        Icon(
-                            imageVector = it,
-                            contentDescription = currentItem.label,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
+                currentItem?.icon?.let { { Icon(imageVector = it, contentDescription = null) } }
                     ?: currentItem?.color?.let {
                         {
                             Icon(
                                 painter = ColorPainter(it),
-                                contentDescription = currentItem.label,
-                                modifier = Modifier.size(24.dp),
+                                contentDescription = null,
                                 tint = Color.Unspecified,
                             )
                         }
@@ -190,17 +218,12 @@ fun <T> DropDownPreference(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (selectionOption.icon != null) {
-                                    Icon(
-                                        imageVector = selectionOption.icon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                                    Icon(imageVector = selectionOption.icon, contentDescription = null)
                                     Spacer(modifier = Modifier.width(12.dp))
                                 } else if (selectionOption.color != null) {
                                     Icon(
                                         painter = ColorPainter(selectionOption.color),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
                                         tint = Color.Unspecified,
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -219,8 +242,6 @@ fun <T> DropDownPreference(
         }
     }
 }
-
-internal expect fun <T : Enum<T>> enumEntriesOf(selectedItem: T): List<T>
 
 internal expect fun Enum<*>.isDeprecatedEnumEntry(): Boolean
 

@@ -48,7 +48,6 @@
     <!-- ADD -->
     <string name="add">Aggiungere</string>
     <string name="add_a_note">Aggiungi una nota privata…</string>
-    <string name="add_channels_description">I seguenti canali sono stati trovati nel codice QR. Selezionare quelli che si desidera aggiungere al dispositivo. I canali esistenti saranno mantenuti.</string>
     <string name="add_custom_tile_source">Aggiungi Sorgente Tile</string>
     <string name="add_favorite">Aggiungi ai preferiti</string>
     <string name="add_layer">Aggiungi livello</string>
@@ -122,7 +121,6 @@
     <string name="bad">Scarso</string>
     <string name="baro_pressure">Pressione atmosferica</string>
     <string name="battery">Batteria</string>
-    <string name="battery_ina_2xx_i2c_address">Indirizzo INA_2XX I2C della batteria</string>
     <string name="ble_devices">Dispositivi Bluetooth</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Bluetooth</string>
@@ -156,6 +154,10 @@
     <string name="canned_message_enabled">Messaggi preconfezionati abilitati</string>
     <string name="cant_change_no_radio">Impossibile cambiare il canale, perché la radio non è ancora connessa. Riprova.</string>
     <string name="cant_shutdown">Spegnimento non supportato su questo dispositivo</string>
+    <!-- CARDINAL -->
+    <string name="cardinal_e">E</string>
+    <string name="cardinal_n">N</string>
+    <string name="cardinal_s">S</string>
     <string name="ch_util_definition">Impegno del canale attuale, inclusi TX e RX ben formati e RX malformati (cioè rumore).</string>
     <!-- CHANNEL -->
     <string name="channel">Ch</string>
@@ -206,8 +208,10 @@
     <string name="client_notification">Notifiche Client</string>
     <string name="close">Chiudi</string>
     <string name="close_selection">Chiudi selezione</string>
+    <!-- CO2 -->
     <string name="co2">CO₂</string>
     <string name="co2_humidity">CO₂ Umidità</string>
+    <string name="co2_level_good">Buono</string>
     <string name="co2_temperature">CO₂ Temperatura</string>
     <string name="collapse_chart">Minimizza grafico</string>
     <string name="collapsed">Minimizzato</string>
@@ -248,6 +252,8 @@
     <string name="connected_device">Dispositivo connesso</string>
     <string name="connected_sleeping">Connesso alla radio, ma sta dormendo</string>
     <string name="connecting">Connessione in corso</string>
+    <!-- CONNECTION -->
+    <string name="connection_failed">Connessione non riuscita</string>
     <string name="connection_status">Connessioni attive:</string>
     <string name="connections">Connessione</string>
     <string name="contrast">Contrasto</string>
@@ -281,7 +287,6 @@
     <string name="debug_filter_add">Aggiungi filtro</string>
     <string name="debug_filter_add_custom">Aggiungi filtro personalizzato</string>
     <string name="debug_filter_clear">Rimuovi tutti i filtri</string>
-    <string name="debug_filter_included">Filtra inclusi</string>
     <string name="debug_filter_preset_title">Filtri Preset</string>
     <string name="debug_filters">Filtri</string>
     <string name="debug_logcat_empty">Nessun registro dell'app da visualizzare</string>
@@ -297,6 +302,7 @@
     <string name="debug_store_logs_title">Memorizza i log della mesh</string>
     <string name="debug_tab_app_logs">Registri app</string>
     <string name="debug_tab_packets">Pacchetti</string>
+    <!-- DEEP -->
     <string name="deep_link_connect_message">Un link sta chiedendo a questa app di connettersi al dispositivo in %1$s. Continua solo se ti fidi della provenienza del link.</string>
     <string name="deep_link_connect_title">Connettersi a questo dispositivo?</string>
     <string name="deep_link_disconnect_message">Un link sta chiedendo a questa app di disconnettersi dal tuo dispositivo. Continua solo se ti fidi della provenienza del link.</string>
@@ -393,7 +399,6 @@
     <string name="discovery_session_detail">Dettagli Sessione</string>
     <string name="discovery_shifting_to">Spostamento a %1$s</string>
     <string name="discovery_start_scan">Inizia Scansione</string>
-    <string name="discovery_start_scan_disabled">Pulsante Inizia scansione disabilitato. %1$s</string>
     <string name="discovery_start_scan_reason_24ghz_unsupported">l'hardware radio non supporta 2.4 GHz</string>
     <string name="discovery_start_scan_reason_no_presets">nessun preset selezionato</string>
     <string name="discovery_start_scan_reason_not_connected">dispositivo non connesso</string>
@@ -416,7 +421,6 @@
     <string name="discovery_stat_preset_results">Risultati Preset</string>
     <string name="discovery_stat_presets_scanned">Preset analizzati</string>
     <string name="discovery_stat_rf_health">Salute RF</string>
-    <string name="discovery_stat_selected">Selezionato</string>
     <string name="discovery_stat_sensor_pkts">Pacchetti sensore</string>
     <string name="discovery_stat_session_overview">Panoramica Sessione</string>
     <string name="discovery_stat_status">Stato</string>
@@ -425,7 +429,6 @@
     <string name="discovery_stat_total_messages">Messaggi totali</string>
     <string name="discovery_stat_total_unique_nodes">Nodi unici totali</string>
     <string name="discovery_stat_unique_nodes">Nodi unici</string>
-    <string name="discovery_stat_unselected">Non selezionato</string>
     <string name="discovery_stop_scan">Interrompi Scansione</string>
     <string name="discovery_summary_not_available">Analisi AI non disponibile</string>
     <string name="discovery_time_remaining">%1$s rimanenti</string>
@@ -461,7 +464,6 @@
     <string name="doc_keywords_telemetry">telemetria,sensore,temperatura,umidità,pressione,alimentazione</string>
     <string name="doc_keywords_translate">traduzione,crowdin,localizzazione,lingua,i18n,contribuire</string>
     <string name="doc_keywords_units">unità,lingua,metrico,imperiale,temperatura,distanza</string>
-    <string name="doc_keywords_widget">widget,schermata home,statistiche locali,glance,batteria,utilizzo</string>
     <string name="doc_search_placeholder">Cerca nella documentazione…</string>
     <string name="doc_section_developer">Guida per sviluppatori</string>
     <string name="doc_section_user">Guida utente</string>
@@ -493,6 +495,8 @@
     <string name="download">Scarica</string>
     <string name="duplicated_public_key_title">Rilevata chiave pubblica duplicata</string>
     <!-- DURATION -->
+    <string name="duration_value_label_milliseconds">Millisecondi</string>
+    <string name="duration_value_label_seconds">Secondi</string>
     <string name="dynamic">Dinamico</string>
     <string name="easily_set_up_private_mesh_networks">Crea reti mesh private in modo semplice per connessioni sicure e affidabili in zone remote.</string>
     <string name="edit">Modifica</string>
@@ -553,12 +557,10 @@
     <string name="firmware_gate_update">Aggiorna il firmware</string>
     <string name="firmware_old">Il firmware radio è troppo vecchio per parlare con questa applicazione. Per ulteriori informazioni su questo vedi <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">la nostra guida all'installazione del firmware</a>.</string>
     <string name="firmware_recovery_banner">Completa l'aggiornamento di %1$s</string>
-    <string name="firmware_recovery_ble_failed">Impossibile completare l'aggiornamento via Bluetooth. Il bootloader di serie di questo dispositivo non è in grado di completare in modo affidabile un aggiornamento interrotto via etere. Collegalo a un computer con un cavo USB e riprogrammalo con lo strumento DFU seriale del produttore (per esempio adafruit-nrfutil) per recuperarlo.</string>
     <string name="firmware_recovery_button">Riprendi l'aggiornamento del firmware</string>
     <string name="firmware_recovery_dismiss">Ignora il ripristino del firmware</string>
     <string name="firmware_recovery_explanation">Questo dispositivo è in modalità bootloader a causa di un aggiornamento firmware non completato. Tienilo nelle vicinanze e verrà riprogrammato per completare l'aggiornamento.</string>
     <string name="firmware_too_old">È necessario aggiornare il firmware.</string>
-    <string name="firmware_update_almost_there">Ci siamo quasi...</string>
     <string name="firmware_update_alpha">Alfa</string>
     <string name="firmware_update_archive_missing_target">Nessun firmware per %2$s (%3$s) trovato in "%1$s".</string>
     <string name="firmware_update_available">Aggiornamento firmware disponibile</string>
@@ -569,78 +571,54 @@
     <string name="firmware_update_confirm_file_title">Conferma il file del firmware</string>
     <string name="firmware_update_connecting_attempt">Connessione al dispositivo (tentativo %1$d/%2$d)...</string>
     <string name="firmware_update_context_changed">La connessione al dispositivo è cambiata durante la conferma. Riseleziona il file del firmware.</string>
-    <string name="firmware_update_copying">Dammi il cinque! Aspetta, sto copiando il firmware...</string>
-    <string name="firmware_update_currently_installed">Versione Installata: %1$s</string>
+    <string name="firmware_update_details">Dettagli</string>
     <string name="firmware_update_device">Dispositivo: %1$s</string>
-    <string name="firmware_update_disclaimer_chirpy_says">Chirpy dice: "Tieni la tua scala a portata di mano!"</string>
-    <string name="firmware_update_disclaimer_text">Sta per essere caricato un nuovo firmware sul dispositivo. Questo processo comporta dei rischi.\n\n• Assicurarsi che il dispositivo sia carico.\n• Tenere il dispositivo vicino al telefono.\n• Non chiudere l'app durante l'aggiornamento.\n\nVerificare di aver selezionato il firmware corretto per il dispositivo.</string>
-    <string name="firmware_update_disclaimer_title">Avvertenza Aggiornamento</string>
-    <string name="firmware_update_disconnect_warning">Nota: Questa procedura scollegherà temporaneamente il dispositivo durante l'aggiornamento.</string>
-    <string name="firmware_update_do_not_close">Non chiudere l'app.</string>
     <string name="firmware_update_done">Fatto</string>
     <string name="firmware_update_downloading_percent">Scaricamento in corso del firmware... %1$d%</string>
     <string name="firmware_update_enabling_dfu">Attivazione modalità DFU...</string>
     <string name="firmware_update_erasing">Cancellazione...</string>
-    <string name="firmware_update_error">Errore: %1$s</string>
     <string name="firmware_update_extracting">Estrazione firmware in corso...</string>
     <string name="firmware_update_failed">Aggiornamento non riuscito</string>
     <string name="firmware_update_filename_unavailable">Impossibile leggere il nome del file selezionato. Scegli un file firmware locale con un nome visibile.</string>
-    <string name="firmware_update_flashing">Flash del dispositivo in corso, attendere...</string>
-    <string name="firmware_update_hang_tight">Un po' di pazienza, operazioni in corso...</string>
     <string name="firmware_update_hash_rejected">Hash del firmware rifiutato. Il dispositivo potrebbe richiedere il provisioning dell'hash o l'aggiornamento del bootloader.</string>
     <string name="firmware_update_invalid_local_file_detail">Il file selezionato "%1$s" non corrisponde a %2$s (%3$s). Scegli il file firmware per questo target.</string>
-    <string name="firmware_update_keep_device_close">Mantieni il dispositivo vicino al telefono.</string>
-    <string name="firmware_update_latest">Aggiorna a: %1$s</string>
     <string name="firmware_update_local_file">File locale</string>
     <string name="firmware_update_method_ble">OTA tramite BLE</string>
-    <string name="firmware_update_method_detail">Aggiorna tramite %1$s</string>
     <string name="firmware_update_method_usb">Trasferimento File via USB</string>
     <string name="firmware_update_missing_target">Le informazioni sul target del firmware non sono disponibili per questo dispositivo.</string>
     <string name="firmware_update_nightly">Nightly</string>
     <string name="firmware_update_no_device">Nessun dispositivo connesso</string>
     <string name="firmware_update_node_info_missing">Mancano le informazioni utente del nodo.</string>
     <string name="firmware_update_not_found_in_release">Impossibile trovare il firmware per %1$s nelle release.</string>
-    <string name="firmware_update_notification_android">%1$s è installato. È disponibile la versione stabile %2$s. Apri Aggiornamenti firmware quando vuoi.</string>
     <string name="firmware_update_notification_flasher">%1$s è installato. È disponibile la versione stabile %2$s. Apri Meshtastic Flasher per aggiornare questo hardware.</string>
-    <string name="firmware_update_open">Apri Aggiornamenti firmware</string>
     <string name="firmware_update_open_flasher">Apri Meshtastic Flasher</string>
     <string name="firmware_update_ota_failed">Aggiornamento OTA non riuscito: %1$s</string>
     <string name="firmware_update_ota_unsupported_reason">Il loader OTA di questo dispositivo ha rifiutato il metodo di aggiornamento richiesto: %1$s</string>
-    <string name="firmware_update_rebooting">Riavvio in DFU...</string>
     <string name="firmware_update_release_notes">Note di rilascio</string>
     <string name="firmware_update_requires_bin">%1$s richiede un file .bin corrispondente al target.</string>
     <string name="firmware_update_requires_ota_zip">%1$s richiede un file OTA .zip corrispondente al target.</string>
     <string name="firmware_update_requires_uf2">%1$s richiede un file .uf2 corrispondente al target.</string>
     <string name="firmware_update_retrieval_failed">Impossibile recuperare il file del firmware.</string>
-    <string name="firmware_update_retry">Riprova</string>
-    <string name="firmware_update_save_dfu_file">Salva il file .uf2 sull'unità DFU del dispositivo.</string>
     <string name="firmware_update_searching_device">Ricerca del dispositivo OTA sulla rete...</string>
     <string name="firmware_update_select_file">Seleziona File Locale</string>
-    <string name="firmware_update_slow_bootloader_hint">Gli aggiornamenti sono lenti con il bootloader di questo dispositivo. Installare il bootloader OTAFIX consente aggiornamenti BLE molto più veloci.</string>
     <string name="firmware_update_source_local">Origine: file locale</string>
     <string name="firmware_update_stable">Stabile</string>
     <string name="firmware_update_starting_dfu">Avvio modalità DFU...</string>
     <string name="firmware_update_starting_ota">Avvio dell'aggiornamento OTA...</string>
-    <string name="firmware_update_success">Aggiornamento Riuscito!</string>
-    <string name="firmware_update_taking_a_while">Potrebbe volerci un minuto...</string>
     <string name="firmware_update_target">Target: %1$s</string>
     <string name="firmware_update_title">Aggiornamento Firmware</string>
     <string name="firmware_update_transfer_percent">%1$d%</string>
     <string name="firmware_update_unknown_error">Errore sconosciuto</string>
     <string name="firmware_update_unknown_hardware">Modello hardware sconosciuto: %1$d</string>
-    <string name="firmware_update_unknown_release">Versione remota sconosciuta</string>
     <string name="firmware_update_unsupported_transport">Gli aggiornamenti firmware non sono supportati su questa connessione per questo dispositivo. Connettiti in un altro modo (ad esempio Bluetooth) per aggiornare.</string>
     <string name="firmware_update_unsupported_update_method">I file firmware locali non sono supportati per questo metodo di aggiornamento.</string>
+    <string name="firmware_update_update">Aggiorna</string>
     <string name="firmware_update_uploading">Caricamento del firmware...</string>
-    <string name="firmware_update_usb_bootloader_warning">%1$s di solito viene fornito con un bootloader che non supporta gli aggiornamenti OTA. Potrebbe essere necessario flashare tramite USB un bootloader con funzione OTA prima di flashare tramite OTA.</string>
     <string name="firmware_update_usb_failed">Aggiornamento USB non riuscito</string>
-    <string name="firmware_update_usb_instruction_text">Il dispositivo è stato riavviato in modalità DFU e dovrebbe apparire come un disco USB (ad es. RAK4631).\n\nQuando il selettore di file si apre, selezionare la cartella principale (root) dell'unità per salvare il file con il firmware.</string>
-    <string name="firmware_update_usb_instruction_title">Selezionare il Disco DFU USB</string>
     <string name="firmware_update_validating">Validazione del firmware...</string>
     <string name="firmware_update_verification_failed">Verifica scaduta. Il dispositivo non si è riconnesso in tempo.</string>
-    <string name="firmware_update_verifying">Verifica dell'aggiornamento...</string>
     <string name="firmware_update_waiting_reboot">In attesa che il dispositivo si riavvii in modalità OTA...</string>
-    <string name="firmware_update_waiting_reconnect">In attesa che il dispositivo si riconnetta...</string>
+    <string name="firmware_usb_step_done">Fatto</string>
     <string name="firmware_version">Versione firmware: %1$s</string>
     <string name="fixed_position">Posizione Fissa</string>
     <string name="for_more_information_see_our_privacy_policy">Per ulteriori informazioni, consulta la nostra informativa sulla privacy.</string>
@@ -650,7 +628,6 @@
     <string name="format_italic">Corsivo</string>
     <string name="format_link">Link</string>
     <string name="format_strikethrough">Barrato</string>
-    <string name="free_memory">Memoria libera</string>
     <string name="free_memory_description">Memoria di sistema disponibile in byte</string>
     <string name="freq">Freq</string>
     <string name="gas_resistance">Resistenza Ai Gas</string>
@@ -695,8 +672,10 @@
     <string name="i_agree">Sono d’accordo.</string>
     <string name="i_agree_to_share_my_location">Ho letto e accetto quanto sopra. Acconsento volontariamente alla trasmissione non crittografata dei dati del mio nodo tramite MQTT</string>
     <string name="i_know_what_i_m_doing">So cosa sto facendo.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Qualità dell'aria interna) scala relativa del valore della qualità dell'aria indoor, misurato da Bosch BME680. Valore Intervallo 0–500.</string>
+    <string name="iaq_level_good">Buono</string>
     <string name="icon_meanings">Significato delle icone</string>
     <string name="ignore">Ignora</string>
     <string name="ignore_add">Aggiungere '%1$s' alla lista degli ignorati?</string>
@@ -726,7 +705,6 @@
     <string name="ip">IP</string>
     <string name="ip_address">Indirizzo IP:</string>
     <string name="ip_port">Porta:</string>
-    <string name="json_output_enabled">Output JSON abilitato</string>
     <string name="jump_to_latest_from">%1$s</string>
     <!-- KEY -->
     <string name="key_backup_deleted">Backup delle chiavi eliminato</string>
@@ -737,6 +715,8 @@
     <string name="key_verification_final_title">Verifica della chiave completata</string>
     <string name="key_verification_request_title">Richiesta di verifica della chiave</string>
     <string name="key_verification_title">Verifica della chiave</string>
+    <!-- LABEL -->
+    <string name="label_print_print">Stampa</string>
     <string name="last_heard_filter_label">Filtra per orario di ricezione più recente: %1$s</string>
     <string name="last_position_update">Aggiornamento ultima posizione</string>
     <string name="latest_alpha_firmware">Ultima alfa</string>
@@ -749,6 +729,9 @@
     <!-- LICENSED -->
     <string name="licensed_amateur_radio">Radioamatore con licenza (Ham)</string>
     <string name="licensed_amateur_radio_text">Abilitare questa opzione disabilita la crittografia e non è compatibile con la rete Meshtastic predefinita.</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">Diretto</string>
+    <string name="live_update_distance">distante %1$s</string>
     <!-- LOAD -->
     <string name="load">Carico</string>
     <string name="load_15_min">Carico 15m</string>
@@ -825,6 +808,10 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_fem_lna_auto">Automatico</string>
+    <string name="lora_field_frequency_offset">Offset Di Frequenza</string>
+    <string name="lora_field_modem_preset">Configurazione Modem</string>
+    <string name="lora_value_none">Nessuno</string>
     <string name="low_battery">Livello batteria basso</string>
     <string name="low_battery_message">Il nodo %1$s ha la batteria quasi scarica (%2$d%)</string>
     <string name="low_battery_title">Poca energia rimanente nella batteria: %1$s</string>
@@ -897,8 +884,12 @@
     <string name="mesh_beacon_target_add">Aggiungi destinazione</string>
     <string name="mesh_beacon_target_channel_index">Canale</string>
     <string name="mesh_beacon_target_default">Predefinito</string>
+    <string name="mesh_beacon_target_frequency_slot">Slot di frequenza</string>
     <string name="mesh_beacon_target_remove">Rimuovi destinazione</string>
     <string name="mesh_beacon_targets">Destinazioni della trasmissione</string>
+    <string name="mesh_hud_cardinal_east">E</string>
+    <string name="mesh_hud_cardinal_north">N</string>
+    <string name="mesh_hud_cardinal_south">S</string>
     <string name="mesh_map_location">Posizione sulla mappa della Mesh</string>
     <string name="mesh_map_location_description">Abilita l'indicatore blu per il tuo telefono sulla mappa della mesh.</string>
     <!-- MESHTASTIC -->
@@ -935,7 +926,9 @@
     <string name="messages">Messaggi</string>
     <string name="micrograms_per_cubic_meter">µg/m³</string>
     <string name="min">Min</string>
-    <string name="minimum_wake_time_seconds">Tempo minimo di risveglio</string>
+    <!-- MIRROR -->
+    <string name="mirror_back">Indietro</string>
+    <string name="mirror_key_ok">Ok</string>
     <string name="modem_preset">Preset</string>
     <string name="module_settings">Impostazioni moduli</string>
     <string name="modules_already_unlocked">Moduli già sbloccati</string>
@@ -961,6 +954,9 @@
     <string name="mqtt_status_reconnecting">Riconnessione…</string>
     <string name="mqtt_status_reconnecting_with_attempt">Riconnessione (tentativo %1$d) — %2$s</string>
     <string name="mqtt_test_connection">Prova la connessione</string>
+    <string name="mqtt_topic_finder_connecting">Connessione…</string>
+    <string name="mqtt_topic_finder_level_country">Paese</string>
+    <string name="mqtt_topic_finder_level_region">Regione</string>
     <string name="must_set_region">Devi impostare una regione!</string>
     <string name="must_update">È necessario aggiornare questa applicazione nell'app store (o Github). È troppo vecchio per parlare con questo firmware radio. Per favore leggi i nostri <a href="https://meshtastic.org/docs/software/android/installation">documenti</a> su questo argomento.</string>
     <!-- MUTE -->
@@ -979,10 +975,10 @@
     <string name="name_cannot_be_empty">Il nome non può essere vuoto.</string>
     <string name="navigate_back">Torna Indietro</string>
     <string name="navigate_into_label">Guidami Verso</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Informazioni Vicinato</string>
     <string name="neighbor_info_config">Configurazione Info Nodi Vicini</string>
     <string name="network">Rete</string>
-    <string name="new_channel_rcvd">Ricevuta URL del Nuovo Canale</string>
     <string name="new_messages_below">Nuovi messaggi sotto</string>
     <string name="new_node_seen">Nuovo Nodo Rilevato: %1$s</string>
     <string name="new_nodes">Nuovi nodi</string>
@@ -1060,7 +1056,6 @@
     <string name="nodes_empty_searching_title">Ricerca dei nodi</string>
     <string name="nodes_queued_for_deletion">%1$d nodi in coda per l'eliminazione:</string>
     <string name="nodes_unheard_remove">Elimina</string>
-    <string name="noise_floor">Rumore di fondo</string>
     <string name="noise_floor_definition">Il rumore RF di fondo misurato dal ricevitore radio. Valori più bassi indicano di solito un ambiente di ricezione più silenzioso; −85 dBm è un riferimento di ambiente trafficato, non una soglia di guasto.</string>
     <string name="noise_floor_no_reading">Rumore di fondo: nessuna lettura</string>
     <string name="none">Nessuno (disattiva)</string>
@@ -1098,7 +1093,6 @@
     <string name="options">Opzioni</string>
     <string name="orient_north">Orientamento nord</string>
     <string name="overflow_menu">Menu di overflow</string>
-    <string name="override_console_serial_port">Sovrascrivi porta seriale della console</string>
     <!-- PACKET -->
     <string name="packet_authenticity">Autenticità dei pacchetti</string>
     <string name="packet_authenticity_balanced">Bilanciato — Preferisci autenticati</string>
@@ -1162,6 +1156,7 @@
     <string name="preserve_favorites">Conservare I Preferiti?</string>
     <string name="press_and_drag">Premi e trascina per riordinare</string>
     <string name="pressure">Pressione</string>
+    <string name="pressure_high">Alto</string>
     <!-- PREVIEW -->
     <string name="preview_custom_composable_line_one">Questo è un composable personalizzato</string>
     <string name="preview_custom_composable_line_two">Con più righe e stili</string>
@@ -1190,7 +1185,9 @@
     <string name="quick_chat_new">Nuova chat rapida</string>
     <string name="quick_chat_show">Mostra menu della chat rapida</string>
     <string name="radiation">Radiazione</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Impostazioni dispositivo</string>
+    <string name="radio_setup_name_headline">Nome semplificato</string>
     <string name="rainfall_1h">Pioggia (1h)</string>
     <string name="rainfall_24h">Pioggia (24h)</string>
     <string name="range_test">Test Distanza</string>
@@ -1207,10 +1204,13 @@
         <item quantity="one">Sentito %1$d relay</item>
         <item quantity="other">Sentiti %1$d relay</item>
     </plurals>
+    <string name="reload">Ricarica</string>
     <!-- REMOTE -->
     <string name="remote">Controllo remoto</string>
     <string name="remote_admin">Amministrazione Remota</string>
     <string name="remote_admin_unreachable">Impossibile raggiungere il nodo — riprova o avvicinati.</string>
+    <string name="remote_contacts_ignore">Ignora</string>
+    <string name="remote_contacts_remove">Elimina</string>
     <string name="remote_hardware">Hardware Remoto</string>
     <string name="remote_hardware_config">Configurazione Hardware Remoto</string>
     <string name="remote_hardware_enabled">Hardware Remoto abilitato</string>
@@ -1227,7 +1227,6 @@
     <string name="remove_layer">Rimuovi livello</string>
     <string name="remove_node_text">Questo nodo verrà rimosso dalla tua lista fino a quando il tuo nodo non riceverà di nuovo dei dati.</string>
     <string name="replace">Sostituisci</string>
-    <string name="replace_channels_and_settings_description">Questo codice QR contiene una configurazione completa. Questo SOSTITUIRÀ i canali e le impostazioni radio esistenti. Tutti i canali esistenti verranno rimossi.</string>
     <string name="reply">Rispondi</string>
     <string name="replying_to">Rispondendo a %1$s</string>
     <string name="report">Invia Segnalazione</string>
@@ -1240,6 +1239,7 @@
     <string name="request_local_stats">Statistiche Locali</string>
     <string name="request_metadata">Metadati</string>
     <string name="request_pax_metrics">Metriche Pax</string>
+    <string name="request_position">Richiedi posizione</string>
     <string name="request_power_metrics">Metriche Alimentazione</string>
     <string name="request_telemetry">Richiedi Telemetria</string>
     <string name="requesting_from">Richiesta di %1$s da %2$s in corso</string>
@@ -1249,6 +1249,7 @@
     <string name="restore_keys">Ripristina Chiavi</string>
     <string name="restore_keys_confirmation">Ripristina su questo nodo le chiavi pubblica e privata salvate nel backup.</string>
     <string name="retry">Riprova</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Suoneria</string>
     <string name="ringtone_file_empty">Il file è vuoto</string>
     <string name="ringtone_import_error">Errore durante l'importazione: %1$s</string>
@@ -1273,7 +1274,7 @@
     <string name="routing_error_got_nak">Ricevuta una conferma negativa</string>
     <string name="routing_error_max_retransmit">Consegna alla mesh non riuscita</string>
     <string name="routing_error_no_route">Nessun percorso</string>
-    <string name="routing_error_none">Confermato</string>
+    <string name="routing_error_none">Consegnato al destinatario</string>
     <string name="routing_error_pki_failed">Impossibile inviare il messaggio cifrato</string>
     <string name="routing_error_pki_send_fail_public_key">Chiave del destinatario non disponibile</string>
     <string name="routing_error_pki_unknown_pubkey">Il destinatario ha bisogno della tua chiave</string>
@@ -1328,8 +1329,8 @@
     <string name="select">Seleziona</string>
     <string name="select_all">Seleziona tutti</string>
     <string name="selected">Selezionato</string>
-    <string name="selected_map_type">Tipo di mappa selezionata</string>
     <string name="send">Invia</string>
+    <!-- SERIAL -->
     <string name="serial">Seriale</string>
     <string name="serial_config">Configurazione Seriale</string>
     <string name="session_active">Sessione attiva</string>
@@ -1358,6 +1359,7 @@
     <string name="shutdown">Spegni</string>
     <string name="shutdown_node_name">Nodo: %1$s</string>
     <string name="shutdown_warning">⚠️ Il nodo verrà SPENTO. Sarà necessario un intervento manuale per riaccenderlo.</string>
+    <!-- SIGNAL -->
     <string name="signal">Segnale</string>
     <string name="signal_quality">Qualità Segnale</string>
     <!-- SITE -->
@@ -1399,7 +1401,6 @@
     <string name="store_forward">Store &amp; Forward</string>
     <string name="store_forward_config">Configurazione Store &amp; Forward</string>
     <string name="success">Operazione riuscita</string>
-    <string name="super_deep_sleep_duration_seconds">Durata super deep sleep</string>
     <string name="supported">Supportato</string>
     <string name="supported_by_community">Supportato dalla comunità Meshtastic</string>
     <string name="swipe_action_delete">Elimina</string>
@@ -1412,6 +1413,7 @@
     <string name="tak_server">Server TAK</string>
     <string name="tak_server_enabled">Abilita server TAK locale</string>
     <string name="tak_server_loading">…</string>
+    <string name="tak_server_regenerate_certs_confirm">Rigenera</string>
     <string name="tak_server_section">Server</string>
     <string name="tak_server_status">Stato</string>
     <string name="tak_server_status_off">Disattivato</string>
@@ -1480,6 +1482,7 @@
     <string name="translation_failed">Impossibile tradurre il messaggio</string>
     <string name="translation_model_download_failed">Download del modello di traduzione non riuscito</string>
     <string name="translation_not_required">Il messaggio è già nella tua lingua</string>
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport">Trasporto</string>
     <string name="transport_api">API</string>
@@ -1545,21 +1548,24 @@
     <string name="waypoint_edit">Modifica waypoint</string>
     <string name="waypoint_new">Nuovo waypoint</string>
     <string name="waypoint_received">Waypoint ricevuto: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Peso</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Scarso</string>
+    <string name="widget_telemetry_title">Telemetria</string>
     <!-- WIFI -->
     <string name="wifi_devices">Provisioning Wi-Fi per mPWRD-OS</string>
-    <string name="wifi_provision_available_networks">Reti disponibili</string>
     <string name="wifi_provision_connect_failed">Impossibile connettersi: %1$s</string>
     <string name="wifi_provision_description">Configura le credenziali Wi-Fi sul tuo dispositivo mPWRD-OS via Bluetooth.</string>
     <string name="wifi_provision_device_found">Dispositivo trovato</string>
     <string name="wifi_provision_hidden_network">Rete nascosta</string>
     <string name="wifi_provision_mpwrd_disclaimer">Scopri di più sul progetto mPWRD-OS\nhttps://github.com/mPWRD-OS</string>
+    <string name="wifi_provision_no_devices">Nessun dispositivo trovato</string>
     <string name="wifi_provision_no_networks">Nessuna rete trovata</string>
-    <string name="wifi_provision_scan_networks">Cerca reti</string>
     <string name="wifi_provision_scanning_ble">Ricerca del dispositivo…</string>
     <string name="wifi_provision_scanning_wifi">Scansione…</string>
     <string name="wifi_provision_signal_strength">%1$d%</string>
-    <string name="wifi_provision_ssid_label">Nome rete (SSID)</string>
     <string name="wifi_provision_ssid_placeholder">Inserisci o seleziona una rete</string>
     <string name="wifi_provision_success_description">Il tuo dispositivo mPWRD-OS si è collegato alla rete Wi-Fi.</string>
     <string name="wifi_provision_success_device_connected">Dispositivo connesso</string>
@@ -1587,6 +1593,9 @@
     <string name="write_nfc_failed">Impossibile scrivere sul tag. Usa un tag NFC scrivibile e vuoto e tienilo fermo.</string>
     <string name="write_nfc_success">Scritto sul tag</string>
     <string name="write_nfc_text">Tieni un tag NFC scrivibile contro il retro del telefono.</string>
+    <!-- XR -->
+    <string name="xr_link_clear">Svuota</string>
+    <string name="xr_terrain_layer_elevation">Altezza</string>
     <string name="you">Tu</string>
     <string name="zoom_in">Aumenta zoom</string>
     <string name="zoom_out">Riduci zoom</string>

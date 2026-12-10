@@ -16,42 +16,29 @@
  */
 package org.meshtastic.core.takserver
 
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okio.ByteString.Companion.toByteString
 import org.meshtastic.core.di.CoroutineDispatchers
-import org.meshtastic.core.model.MyNodeInfo
-import org.meshtastic.core.model.Node
-import org.meshtastic.core.model.NodeSortOption
-import org.meshtastic.core.repository.MeshConfigHandler
-import org.meshtastic.core.repository.NodeRepository
-import org.meshtastic.core.repository.RadioSessionContext
-import org.meshtastic.core.testing.FakeCommandSender
+import org.meshtastic.core.testing.FakeNodeRepository
+import org.meshtastic.core.testing.FakePacketHandler
 import org.meshtastic.core.testing.FakeServiceRepository
 import org.meshtastic.core.testing.FakeTakPrefs
-import org.meshtastic.proto.Channel
-import org.meshtastic.proto.Config
+import org.meshtastic.core.testing.TestDataFactory
 import org.meshtastic.proto.Data
-import org.meshtastic.proto.DeviceMetadata
-import org.meshtastic.proto.DeviceUIConfig
-import org.meshtastic.proto.LoRaRegionPresetMap
-import org.meshtastic.proto.LocalConfig
-import org.meshtastic.proto.LocalModuleConfig
-import org.meshtastic.proto.LocalStats
 import org.meshtastic.proto.MeshPacket
-import org.meshtastic.proto.ModuleConfig
 import org.meshtastic.proto.PortNum
 import org.meshtastic.proto.TAKPacket
-import org.meshtastic.proto.User
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+
+private fun fakeNodeRepository(firmwareVersion: String? = "2.8.0.0") = FakeNodeRepository().apply {
+    setMyNodeInfo(TestDataFactory.createMyNodeInfo(firmwareVersion = firmwareVersion))
+}
 
 /**
  * Tests for [TAKMeshIntegration] lifecycle, routing, and protocol gating.
@@ -65,107 +52,13 @@ class TAKMeshIntegrationTest {
     // ── Fakes ────────────────────────────────────────────────────────────────
     // FakeTAKServerManager lives in its own file in this source set, shared with MeshToCotBroadcasterTest.
 
-    private class FakeMeshConfigHandler : MeshConfigHandler {
-        override val localConfig: StateFlow<LocalConfig> = MutableStateFlow(LocalConfig.Builder().build())
-        override val moduleConfig: StateFlow<LocalModuleConfig> = MutableStateFlow(LocalModuleConfig.Builder().build())
-
-        override fun handleDeviceConfig(config: Config, session: RadioSessionContext): Boolean = true
-
-        override fun handleModuleConfig(config: ModuleConfig, session: RadioSessionContext): Boolean = true
-
-        override fun handleChannel(channel: Channel, session: RadioSessionContext): Boolean = true
-
-        override fun handleDeviceUIConfig(config: DeviceUIConfig, session: RadioSessionContext): Boolean = true
-
-        override fun handleRegionPresets(map: LoRaRegionPresetMap, session: RadioSessionContext): Boolean = true
-    }
-
-    private class FakeNodeRepository(firmwareVersion: String? = "2.8.0.0") : NodeRepository {
-        private val _myNodeInfo = MutableStateFlow(myNodeInfo(firmwareVersion))
-        override val myNodeInfo: StateFlow<MyNodeInfo?> = _myNodeInfo
-
-        fun setFirmwareVersion(version: String?) {
-            _myNodeInfo.value = myNodeInfo(version)
-        }
-
-        private fun myNodeInfo(firmwareVersion: String?) = MyNodeInfo(
-            myNodeNum = 1,
-            hasGPS = false,
-            model = null,
-            firmwareVersion = firmwareVersion,
-            couldUpdate = false,
-            shouldUpdate = false,
-            currentPacketId = 0L,
-            messageTimeoutMsec = 0,
-            minAppVersion = 0,
-            maxChannels = 8,
-            hasWifi = false,
-            channelUtilization = 0f,
-            airUtilTx = 0f,
-            deviceId = null,
-        )
-
-        override val ourNodeInfo: StateFlow<Node?> = MutableStateFlow(null)
-        override val myId: StateFlow<String?> = MutableStateFlow(null)
-        override val localStats: StateFlow<LocalStats> = MutableStateFlow(LocalStats.Builder().build())
-        override val nodeDBbyNum: StateFlow<Map<Int, Node>> = MutableStateFlow(emptyMap())
-
-        override suspend fun getNodeDbSnapshot(): Map<Int, Node> = nodeDBbyNum.value
-
-        override val onlineNodeCount: Flow<Int> = MutableStateFlow(0)
-        override val totalNodeCount: Flow<Int> = MutableStateFlow(0)
-
-        override fun updateLocalStats(stats: LocalStats) {}
-
-        override fun effectiveLogNodeId(nodeNum: Int): Flow<Int> = MutableStateFlow(0)
-
-        override fun getNode(userId: String): Node = Node(num = 0)
-
-        override fun getUser(nodeNum: Int): User = User.Builder().build()
-
-        override fun getUser(userId: String): User = User.Builder().build()
-
-        override fun getNodes(
-            sort: NodeSortOption,
-            filter: String,
-            includeUnknown: Boolean,
-            onlyOnline: Boolean,
-            onlyDirect: Boolean,
-        ): Flow<List<Node>> = MutableStateFlow(emptyList())
-
-        override suspend fun getNodesOlderThan(lastHeard: Int): List<Node> = emptyList()
-
-        override suspend fun getUnknownNodes(): List<Node> = emptyList()
-
-        override suspend fun clearNodeDB(preserveFavorites: Boolean) {}
-
-        override suspend fun clearMyNodeInfo() {}
-
-        override suspend fun deleteNode(num: Int) {}
-
-        override suspend fun deleteNodes(nodeNums: List<Int>) {}
-
-        override suspend fun setNodeNotes(num: Int, notes: String) {}
-
-        override suspend fun markAllHeardOnCurrentLora() {}
-
-        override suspend fun upsert(node: Node) {}
-
-        override suspend fun installConfig(mi: MyNodeInfo, nodes: List<Node>): List<Int> = emptyList()
-
-        override suspend fun insertMetadata(nodeNum: Int, metadata: DeviceMetadata) {}
-
-        override suspend fun updatePowerChannelLabel(num: Int, channelIndex: Int, label: String) {}
-    }
-
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private data class TestHarness(
         val serverManager: FakeTAKServerManager = FakeTAKServerManager(),
-        val commandSender: FakeCommandSender = FakeCommandSender(),
+        val packetHandler: FakePacketHandler = FakePacketHandler(),
         val serviceRepository: FakeServiceRepository = FakeServiceRepository(),
-        val meshConfigHandler: FakeMeshConfigHandler = FakeMeshConfigHandler(),
-        val nodeRepository: FakeNodeRepository = FakeNodeRepository(),
+        val nodeRepository: FakeNodeRepository = fakeNodeRepository(),
         val takPrefs: FakeTakPrefs = FakeTakPrefs(),
         val dispatchers: CoroutineDispatchers =
             UnconfinedTestDispatcher().let { CoroutineDispatchers(io = it, main = it, default = it) },
@@ -176,9 +69,8 @@ class TAKMeshIntegrationTest {
         val integration =
             TAKMeshIntegration(
                 takServerManager = serverManager,
-                commandSender = commandSender,
+                packetHandler = packetHandler,
                 serviceRepository = serviceRepository,
-                meshConfigHandler = meshConfigHandler,
                 nodeRepository = nodeRepository,
                 meshToCotBroadcaster = broadcaster,
                 takPrefs = takPrefs,
@@ -224,7 +116,7 @@ class TAKMeshIntegrationTest {
 
         h.serverManager.emitInbound(createPli("after-stop"))
 
-        assertTrue(h.commandSender.sentPackets.isEmpty())
+        assertTrue(h.packetHandler.sentPackets.isEmpty())
     }
 
     // ── TAK-Talk strip preservation (regression) ────────────────────────────
@@ -277,7 +169,7 @@ class TAKMeshIntegrationTest {
     fun `compressed V1 packet is dropped on a legacy radio`() = runTest(UnconfinedTestDispatcher()) {
         // A 2.7.x radio delivers the compressed original alongside its own decompressed copy, so rendering this one
         // would surface a duplicate contact whose callsign is unishox2 bytes decoded as text.
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         h.integration.start(backgroundScope)
 
         h.serviceRepository.emitMeshPacket(createV1PliMeshPacket(isCompressed = true))
@@ -289,7 +181,7 @@ class TAKMeshIntegrationTest {
     fun `compressed V1 packet is still broadcast on a V2 radio`() = runTest(UnconfinedTestDispatcher()) {
         // A 2.8+ radio is a port 78 passthrough and never decompresses port 72, so this is the only copy of the
         // legacy peer's PLI that arrives. Dropping it would lose the contact entirely (spec 005 US5).
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.8.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.8.0.0"))
         h.integration.start(backgroundScope)
 
         h.serviceRepository.emitMeshPacket(createV1PliMeshPacket(isCompressed = true))
@@ -325,84 +217,84 @@ class TAKMeshIntegrationTest {
 
     @Test
     fun `unknown firmware uses V1 protocol`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = null))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = null))
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-v1-until-version-known"))
 
-        assertEquals(1, h.commandSender.sentPackets.size)
-        assertEquals(PortNum.ATAK_PLUGIN.value, h.commandSender.sentPackets.single().dataType)
+        assertEquals(1, h.packetHandler.sentPackets.size)
+        assertEquals(PortNum.ATAK_PLUGIN.value, h.packetHandler.sentPackets.single().dataType)
     }
 
     @Test
     fun `V2-capable firmware sends V2 protocol`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.8.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.8.0.0"))
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-v2-known"))
 
-        assertEquals(1, h.commandSender.sentPackets.size)
-        assertEquals(PortNum.ATAK_PLUGIN_V2.value, h.commandSender.sentPackets.single().dataType)
+        assertEquals(1, h.packetHandler.sentPackets.size)
+        assertEquals(PortNum.ATAK_PLUGIN_V2.value, h.packetHandler.sentPackets.single().dataType)
     }
 
     @Test
     fun `legacy firmware sends on V1 port 72`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-v1"))
 
-        assertEquals(1, h.commandSender.sentPackets.size)
-        assertEquals(PortNum.ATAK_PLUGIN.value, h.commandSender.sentPackets.single().dataType)
+        assertEquals(1, h.packetHandler.sentPackets.size)
+        assertEquals(PortNum.ATAK_PLUGIN.value, h.packetHandler.sentPackets.single().dataType)
     }
 
     // ── Outbound channel selection ───────────────────────────────────────────
 
     @Test
     fun `default outbound channel is the primary channel`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.8.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.8.0.0"))
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-default-channel"))
 
-        assertEquals(0, h.commandSender.sentPackets.single().channel)
+        assertEquals(0, h.packetHandler.sentPackets.single().channel)
     }
 
     @Test
     fun `configured takServerChannel is applied to V2 sends`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.8.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.8.0.0"))
         h.takPrefs.setTakServerChannel(3)
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-v2-channel"))
 
-        val sent = h.commandSender.sentPackets.single()
+        val sent = h.packetHandler.sentPackets.single()
         assertEquals(PortNum.ATAK_PLUGIN_V2.value, sent.dataType)
         assertEquals(3, sent.channel)
     }
 
     @Test
     fun `configured takServerChannel is applied to V1 sends`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         h.takPrefs.setTakServerChannel(5)
         h.integration.start(backgroundScope)
 
         h.serverManager.emitInbound(createPli("test-v1-channel"))
 
-        val sent = h.commandSender.sentPackets.single()
+        val sent = h.packetHandler.sentPackets.single()
         assertEquals(PortNum.ATAK_PLUGIN.value, sent.dataType)
         assertEquals(5, sent.channel)
     }
 
     @Test
     fun `legacy firmware drops non-PLI non-GeoChat types`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         h.integration.start(backgroundScope)
 
         val marker = CoTMessage(uid = "marker-1", type = "a-h-G", stale = Clock.System.now() + 5.minutes)
         h.serverManager.emitInbound(marker)
 
-        assertTrue(h.commandSender.sentPackets.isEmpty())
+        assertTrue(h.packetHandler.sentPackets.isEmpty())
     }
 
     // ── Dropped-outcome discrimination (regression: #6583 self-test blind spot) ────────
@@ -411,7 +303,7 @@ class TAKMeshIntegrationTest {
     fun `v1 drop of an unsupported CoT type is schema-limited`() = runTest(UnconfinedTestDispatcher()) {
         // a-h-G is a shape/marker type the legacy v1 TAKPacket schema has no field for at all —
         // this is the "permanent limitation" case, not a size problem.
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         val marker = CoTMessage(uid = "marker-1", type = "a-h-G", stale = Clock.System.now() + 5.minutes)
 
         val outcome = h.integration.sendCoTToMeshForTest(marker, forceV2 = false)
@@ -426,7 +318,7 @@ class TAKMeshIntegrationTest {
             // a-f-G (PLI) IS representable in the v1 schema — this must be dropped for size, not
             // mislabeled as an expected schema gap. This is the exact blind spot the self-test's
             // expectedDrop flag has to avoid: an MTU problem hiding behind "expected" v1 behavior.
-            val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+            val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
             val oversizePli =
                 CoTMessage(
                     uid = "pli-1",
@@ -445,7 +337,7 @@ class TAKMeshIntegrationTest {
 
     @Test
     fun `GeoChat without callsign is enriched from client info`() = runTest(UnconfinedTestDispatcher()) {
-        val h = TestHarness(nodeRepository = FakeNodeRepository(firmwareVersion = "2.7.0.0"))
+        val h = TestHarness(nodeRepository = fakeNodeRepository(firmwareVersion = "2.7.0.0"))
         h.integration.start(backgroundScope)
 
         val chatMsg =
@@ -461,16 +353,47 @@ class TAKMeshIntegrationTest {
         h.serverManager.emitInbound(chatMsg, clientInfo)
 
         // GeoChat on legacy V1 should produce a sent packet with the enriched callsign
-        if (h.commandSender.sentPackets.isNotEmpty()) {
-            val sent = h.commandSender.sentPackets.first()
+        if (h.packetHandler.sentPackets.isNotEmpty()) {
+            val sent = h.packetHandler.sentPackets.first()
             assertEquals(PortNum.ATAK_PLUGIN.value, sent.dataType)
         }
+    }
+
+    // ── Inbound mesh → TAK client (V2) ──────────────────────────────────────
+
+    @Test
+    fun `the same V2 payload delivered twice reaches TAK clients once`() = runTest(UnconfinedTestDispatcher()) {
+        val h = TestHarness()
+        h.integration.start(backgroundScope)
+        val payload = v2PliPayload("alpha-uid")
+
+        h.serviceRepository.emitMeshPacket(createV2MeshPacket(payload))
+        h.serviceRepository.emitMeshPacket(createV2MeshPacket(payload))
+        h.serviceRepository.emitMeshPacket(createV2MeshPacket(v2PliPayload("bravo-uid")))
+
+        val uids = h.serverManager.rawBroadcasts.map { Regex("""uid="([^"]+)"""").find(it)?.groupValues?.get(1) }
+        assertEquals(listOf("alpha-uid", "bravo-uid"), uids)
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private fun createPli(uid: String) =
         CoTMessage.pli(uid = uid, callsign = "TEST", latitude = 33.0, longitude = -84.0)
+
+    private fun v2PliPayload(uid: String): ByteArray =
+        assertNotNull(TakSdkCompressor.compressCoT(createPli(uid).toXml(), MAX_TAK_WIRE_PAYLOAD_BYTES).wirePayload)
+
+    private fun createV2MeshPacket(wirePayload: ByteArray): MeshPacket = MeshPacket.Builder()
+        .also { wb ->
+            wb.decoded =
+                Data.Builder()
+                    .also { wb ->
+                        wb.portnum = PortNum.ATAK_PLUGIN_V2
+                        wb.payload = wirePayload.toByteString()
+                    }
+                    .build()
+        }
+        .build()
 
     private fun createV1PliMeshPacket(isCompressed: Boolean = false): MeshPacket {
         val takPacket =

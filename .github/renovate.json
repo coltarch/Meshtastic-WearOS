@@ -1,5 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "rebaseWhen": "conflicted",
+  "gitIgnoredAuthors": [
+    "41898282+github-actions[bot]@users.noreply.github.com"
+  ],
   "extends": [
     ":dependencyDashboard",
     ":semanticCommitTypeAll(chore)",
@@ -29,6 +33,26 @@
     "enabled": true
   },
   "packageRules": [
+    {
+      "description": "AndroidX and com.android.* resolve only from Google's Maven repository. The settings scripts route them there through exclusiveContent, which Renovate's Gradle parser does not read, so without this rule it looks them up everywhere except Google's repository and finds nothing.",
+      "matchDatasources": [
+        "maven"
+      ],
+      "matchPackageNames": [
+        "/^androidx\\./",
+        "/^com\\.android\\./"
+      ],
+      "registryUrls": [
+        "https://dl.google.com/android/maven2/"
+      ]
+    },
+    {
+      "description": "setup-java pins stay at the major (25): setup-java resolves the newest build per arch, and a JDK major moves with the toolchain, JBR and the Flatpak openjdk extension, by hand",
+      "matchDatasources": [
+        "java-version"
+      ],
+      "enabled": false
+    },
     {
       "description": "Automerge non-major updates for stable versions",
       "matchUpdateTypes": [
@@ -86,6 +110,13 @@
       ]
     },
     {
+      "description": "The `compose-screenshot` catalog ref is shared by this library and the com.android.compose.screenshot Gradle plugin, and Google publishes the library first. A bump raised on the library fails every job in settings evaluation until the plugin ships (see PR #7832), so only the plugin moves the ref.",
+      "matchPackageNames": [
+        "com.android.tools.screenshot:screenshot-validation-api"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Restrict sensitive infrastructure to manual minor updates",
       "matchUpdateTypes": [
         "minor"
@@ -110,7 +141,7 @@
       "automerge": false
     },
     {
-      "description": "Coordinate the Kotlin-compiler-locked toolchain in one human-reviewed PR. Kotlin, KSP, Mokkery, and the Koin compiler plugin are version-locked to the Kotlin compiler and break when bumped out of lockstep (e.g. Mokkery 3.4.0 and kable 0.43.1 both required Kotlin 2.4.0 — PRs #5750/#5740). Supersedes the built-in group:kotlinMonorepo/group:kspMonorepo for these packages so they land together; automerge stays off so compiler bumps always get a human review plus a green CI build. The `[.:]` after kotlin intentionally excludes org.jetbrains.kotlinx (coroutines/serialization runtime), which is not compiler-locked.",
+      "description": "Coordinate the Kotlin-compiler-locked toolchain in one human-reviewed PR. Kotlin, KSP and Mokkery are version-locked to the Kotlin compiler and break when bumped out of lockstep, and the Metro compiler plugin supports only a window of Kotlin versions around its own (e.g. Mokkery 3.4.0 and kable 0.43.1 both required Kotlin 2.4.0 — PRs #5750/#5740). Supersedes the built-in group:kotlinMonorepo/group:kspMonorepo for these packages so they land together; automerge stays off so compiler bumps always get a human review plus a green CI build. The `[.:]` after kotlin intentionally excludes org.jetbrains.kotlinx (coroutines/serialization runtime), which is not compiler-locked.",
       "groupName": "kotlin-toolchain",
       "matchManagers": [
         "gradle"
@@ -119,7 +150,7 @@
         "/^org\\.jetbrains\\.kotlin[.:]/",
         "/^com\\.google\\.devtools\\.ksp/",
         "/^dev\\.mokkery/",
-        "/^io\\.insert-koin\\.compiler\\.plugin/"
+        "/^dev\\.zacsweers\\.metro/"
       ],
       "automerge": false
     },
@@ -147,19 +178,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Mirror gradle-wrapper.properties bumps into the vendored Gradle distribution URL in the verify-flatpak offline manifest (see PRs #6777/#6782, where a wrapper bump without this file broke both build-flatpak arches). Shares depName 'gradle' with the gradle-wrapper manager so both files update in the same Renovate branch/PR. The sha256 line below the URL cannot be auto-updated (the gradle-version datasource has no digest support and the hosted app disallows postUpgradeTasks); the fail-fast guard in verify-flatpak.yml's generate-sources job holds that PR red until the sha256 is copied from distributionSha256Sum.",
-      "managerFilePatterns": [
-        "/^scripts/verify-flatpak/desktop-offline\\.yaml$/"
-      ],
-      "matchStrings": [
-        "services\\.gradle\\.org/distributions/gradle-(?<currentValue>\\d+(?:\\.\\d+)*)-bin\\.zip"
-      ],
-      "depNameTemplate": "gradle",
-      "datasourceTemplate": "gradle-version",
-      "versioningTemplate": "gradle"
-    },
-    {
-      "customType": "regex",
       "description": "ktlint's version is a bare [versions] entry that only Spotless reads, so the gradle manager cannot tie it to an artifact.",
       "managerFilePatterns": [
         "/^gradle/libs\\.versions\\.toml$/"
@@ -183,6 +201,18 @@
       "depNameTemplate": "com.facebook:ktfmt",
       "datasourceTemplate": "maven",
       "versioningTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "The Vercel CLI is run through npx at a pinned version, which no package.json records.",
+      "managerFilePatterns": [
+        "/^\\.github/actions/vercel-deploy/action\\.yml$/"
+      ],
+      "matchStrings": [
+        "npx --yes vercel@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "vercel",
+      "datasourceTemplate": "npm"
     }
   ]
 }

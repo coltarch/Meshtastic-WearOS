@@ -26,12 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.cancel
 import org.meshtastic.core.resources.send
@@ -51,7 +51,7 @@ fun ShutdownConfirmationDialog(
     warning: StringResource? = null,
     onConfirm: () -> Unit,
 ) {
-    val nodeLongName = node?.user?.long_name ?: "Unknown Node"
+    val nodeLongName = node?.effectiveLongName ?: "Unknown Node"
     val resolvedIcon = icon ?: MeshtasticIcons.Warning
     val resolvedWarning = warning ?: Res.string.shutdown_warning.takeIf { isShutdown }
 
@@ -74,8 +74,7 @@ private fun ShutdownDialogContent(nodeLongName: String, warning: StringResource?
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             text = stringResource(Res.string.shutdown_node_name, nodeLongName),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )

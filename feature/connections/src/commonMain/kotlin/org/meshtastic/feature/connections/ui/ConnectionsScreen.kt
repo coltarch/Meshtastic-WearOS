@@ -17,15 +17,20 @@
 package org.meshtastic.feature.connections.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,10 +38,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -44,19 +50,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.zacsweers.metrox.viewmodel.metroViewModel
+import org.jetbrains.compose.resources.ResourceEnvironment
+import org.jetbrains.compose.resources.rememberResourceEnvironment
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.viewmodel.koinViewModel
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.DeviceType
 import org.meshtastic.core.model.FirmwareUpdateDestination
 import org.meshtastic.core.model.FirmwareUpdateNotice
@@ -85,9 +96,10 @@ import org.meshtastic.core.resources.firmware_recovery_dismiss
 import org.meshtastic.core.resources.firmware_update_available
 import org.meshtastic.core.resources.firmware_update_notification_android
 import org.meshtastic.core.resources.firmware_update_notification_flasher
-import org.meshtastic.core.resources.firmware_update_open
 import org.meshtastic.core.resources.firmware_update_open_flasher
+import org.meshtastic.core.resources.firmware_update_update
 import org.meshtastic.core.resources.firmware_version
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.local_network_permission
 import org.meshtastic.core.resources.local_network_permission_blocked_rationale
 import org.meshtastic.core.resources.local_network_permission_rationale
@@ -98,6 +110,7 @@ import org.meshtastic.core.resources.open_bluetooth_settings
 import org.meshtastic.core.resources.open_location_settings
 import org.meshtastic.core.resources.open_settings
 import org.meshtastic.core.resources.open_wifi_settings
+import org.meshtastic.core.resources.radio_setup_title
 import org.meshtastic.core.resources.rssi
 import org.meshtastic.core.resources.set_your_region
 import org.meshtastic.core.resources.transmit_disabled
@@ -106,11 +119,15 @@ import org.meshtastic.core.resources.unknown
 import org.meshtastic.core.resources.unknown_device
 import org.meshtastic.core.resources.wifi_unavailable
 import org.meshtastic.core.ui.component.AdaptiveTwoPane
+import org.meshtastic.core.ui.component.ImportKind
 import org.meshtastic.core.ui.component.ListItem
 import org.meshtastic.core.ui.component.MainAppBar
+import org.meshtastic.core.ui.component.MeshtasticImportFAB
 import org.meshtastic.core.ui.component.PermissionRationaleDialog
 import org.meshtastic.core.ui.component.PermissionRecoveryCard
 import org.meshtastic.core.ui.component.RecoveryCard
+import org.meshtastic.core.ui.component.TransparentModeBanner
+import org.meshtastic.core.ui.component.isAdaptiveTwoPaneSplit
 import org.meshtastic.core.ui.icon.AppSettingsAlt
 import org.meshtastic.core.ui.icon.Bluetooth
 import org.meshtastic.core.ui.icon.CellTower
@@ -118,6 +135,8 @@ import org.meshtastic.core.ui.icon.Language
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.NoDevice
 import org.meshtastic.core.ui.icon.SystemUpdate
+import org.meshtastic.core.ui.label.LabelPrintSheet
+import org.meshtastic.core.ui.label.LabelSpec
 import org.meshtastic.core.ui.util.LocalEventBranding
 import org.meshtastic.core.ui.util.PermissionGateAction
 import org.meshtastic.core.ui.util.PermissionStatus
@@ -133,8 +152,8 @@ import org.meshtastic.core.ui.util.rememberOpenBluetoothSettings
 import org.meshtastic.core.ui.util.rememberOpenLocationSettings
 import org.meshtastic.core.ui.util.rememberOpenWifiSettings
 import org.meshtastic.core.ui.util.shouldShowWifiUnavailableBanner
-import org.meshtastic.core.ui.viewmodel.ConnectionStatus
 import org.meshtastic.core.ui.viewmodel.ConnectionsViewModel
+import org.meshtastic.core.ui.viewmodel.TransparentModeViewModel
 import org.meshtastic.feature.connections.NO_DEVICE_SELECTED
 import org.meshtastic.feature.connections.ScannerViewModel
 import org.meshtastic.feature.connections.model.DeviceListEntry
@@ -143,8 +162,14 @@ import org.meshtastic.feature.connections.ui.components.CurrentlyConnectedInfo
 import org.meshtastic.feature.connections.ui.components.CurrentlyConnectedText
 import org.meshtastic.feature.connections.ui.components.DeviceList
 import org.meshtastic.feature.connections.ui.components.EventFirmwareCard
+import org.meshtastic.feature.connections.ui.components.LiveUpdateSection
 import org.meshtastic.feature.connections.ui.components.TransportSelector
+import org.meshtastic.feature.connections.ui.components.TransportUnsupportedCard
 import org.meshtastic.feature.connections.ui.components.loraSummary
+import org.meshtastic.feature.connections.ui.components.rememberConnectLabel
+import org.meshtastic.proto.Config
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.isInProgress
 
 /**
  * Fixed minimum height for the "connected device" card at the top of the Connections screen. Shared across the three UI
@@ -163,6 +188,30 @@ internal fun canShowConfigWarnings(
 ): Boolean =
     connectedWithNode && activeNodeInfoReady && lockdownState.allowsConfigWrites && !isManaged && isPhysicalDevice
 
+/**
+ * Opens the radio setup on its own, once per radio, under the same policy that admits the region card. It runs at
+ * screen level, not inside the warning cards, because on a phone those cards live in the device list's lazy header and
+ * leave composition once scrolled away.
+ */
+@Composable
+internal fun RadioSetupOfferEffect(
+    showWarnings: Boolean,
+    radioSetupOffer: Int?,
+    radioSetupAddress: String?,
+    onOfferRadioSetup: (Int) -> Unit,
+    onConfigNavigate: (Route) -> Unit,
+) {
+    val currentOnOfferRadioSetup by rememberUpdatedState(onOfferRadioSetup)
+    val currentOnConfigNavigate by rememberUpdatedState(onConfigNavigate)
+    // The offer and the address come from the same identity but through two collectors, so wait for both.
+    LaunchedEffect(showWarnings, radioSetupOffer, radioSetupAddress) {
+        if (showWarnings && radioSetupOffer != null && radioSetupAddress != null) {
+            currentOnOfferRadioSetup(radioSetupOffer)
+            currentOnConfigNavigate(SettingsRoute.RadioSetup(radioSetupAddress))
+        }
+    }
+}
+
 /** Applies connection policy and renders the actionable configuration-health cards it admits. */
 @Composable
 internal fun ConfigurationWarningCards(
@@ -174,6 +223,7 @@ internal fun ConfigurationWarningCards(
     regionUnset: Boolean,
     txDisabled: Boolean,
     onConfigNavigate: (Route) -> Unit,
+    radioSetupAddress: String? = null,
 ) {
     val showWarnings =
         canShowConfigWarnings(
@@ -184,24 +234,19 @@ internal fun ConfigurationWarningCards(
             isPhysicalDevice = isPhysicalDevice,
         )
 
-    Column {
-        if (showWarnings && regionUnset) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(
-                    leadingIcon = MeshtasticIcons.Language,
-                    text = stringResource(Res.string.set_your_region),
-                    // Navigate straight to the LoRa screen: it re-reads the route on entry and renders from the
-                    // connect-time snapshot meanwhile, so pre-fetching behind a progress dialog here bought nothing and
-                    // could strand the user on an empty dialog when the read completed before the dialog observed it.
-                    onClick = { onConfigNavigate(SettingsRoute.LoRa) },
-                )
-            }
+    // Emitted only when there is a card to show: an empty column would still take a gap in the caller's spacing.
+    if (!showWarnings) return
+    Column(verticalArrangement = Arrangement.spacedBy(HeaderItemSpacing)) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ListItem(
+                leadingIcon = MeshtasticIcons.Language,
+                text = stringResource(if (regionUnset) Res.string.set_your_region else Res.string.radio_setup_title),
+                onClick = { onConfigNavigate(SettingsRoute.RadioSetup(radioSetupAddress)) },
+            )
         }
 
         // An unset region already disables transmit and has its own card, so do not blame one root cause twice.
-        if (showWarnings && txDisabled && !regionUnset) {
-            Spacer(modifier = Modifier.height(8.dp))
+        if (txDisabled && !regionUnset) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 ListItem(
                     leadingIcon = MeshtasticIcons.CellTower,
@@ -215,26 +260,29 @@ internal fun ConfigurationWarningCards(
 }
 
 /** Composable screen for managing device connections (BLE, TCP, USB). It displays connection status. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Suppress("CyclomaticComplexMethod", "LongMethod", "MagicNumber", "ModifierMissing", "ComposableParamOrder")
 @Composable
 fun ConnectionsScreen(
-    connectionsViewModel: ConnectionsViewModel = koinViewModel(),
-    scanModel: ScannerViewModel = koinViewModel(),
+    connectionsViewModel: ConnectionsViewModel = metroViewModel(),
+    scanModel: ScannerViewModel = metroViewModel(),
+    transparentModeViewModel: TransparentModeViewModel = metroViewModel(),
     onClickNodeChip: (Int) -> Unit,
     onNavigateToNodeDetails: (Int) -> Unit,
     onConfigNavigate: (Route) -> Unit,
+    onConnectCode: ((String) -> Unit)? = null,
 ) {
-    val connectionProgress by scanModel.connectionProgressText.collectAsStateWithLifecycle()
-    val connectionStatus by connectionsViewModel.connectionStatus.collectAsStateWithLifecycle()
+    val restartExpected by connectionsViewModel.restartExpected.collectAsStateWithLifecycle()
     val connectionState by connectionsViewModel.connectionState.collectAsStateWithLifecycle()
     val ourNode by connectionsViewModel.ourNodeForDisplay.collectAsStateWithLifecycle()
     val firmwareUpdateNotice by connectionsViewModel.firmwareUpdateNotice.collectAsStateWithLifecycle()
     val regionUnset by connectionsViewModel.regionUnset.collectAsStateWithLifecycle()
+    val radioSetupOffer by connectionsViewModel.radioSetupOffer.collectAsStateWithLifecycle()
+    val connectionAddress by connectionsViewModel.connectionAddress.collectAsStateWithLifecycle()
     val txDisabled by connectionsViewModel.txDisabled.collectAsStateWithLifecycle()
     val activeNodeInfoReady by connectionsViewModel.activeNodeInfoReady.collectAsStateWithLifecycle()
     val lockdownState by connectionsViewModel.lockdownState.collectAsStateWithLifecycle()
     val localConfig by connectionsViewModel.localConfig.collectAsStateWithLifecycle()
+    val transparentMode by transparentModeViewModel.state.collectAsStateWithLifecycle()
 
     val selectedDevice by scanModel.selectedNotNullFlow.collectAsStateWithLifecycle()
     val persistedDeviceName by scanModel.persistedDeviceName.collectAsStateWithLifecycle()
@@ -410,23 +458,18 @@ fun ConnectionsScreen(
     // Work around CMP-6615 in Compose Multiplatform 1.11.1: Android stringResource enters a blocking resource state.
     // Keep these stable slots outside AnimatedContent so connection-state transitions do not re-enter resource loading
     // while the main thread is applying an animation frame.
-    val firmwareVersion =
-        ourNode
-            ?.metadata
-            ?.firmware_version
-            ?.takeIf { it.isNotBlank() }
-            ?.let { stringResource(Res.string.firmware_version, it) }
+    // Labels that first appear on connect load with getStringSuspend, so composition never blocks on resource loading.
+    val resourceEnvironment = rememberResourceEnvironment()
+    val rawFirmwareVersion = ourNode?.metadata?.firmware_version?.takeIf { it.isNotBlank() }
+    val firmwareVersion by
+        produceState<String?>(null, rawFirmwareVersion, resourceEnvironment) {
+            value = rawFirmwareVersion?.let { getStringSuspend(resourceEnvironment, Res.string.firmware_version, it) }
+        }
     val lora = localConfig.lora
-    val loraSummaryText =
-        loraSummary(
-            lora = lora,
-            presetLabel = lora?.modem_preset?.schemaLabelRes()?.let { stringResource(it) },
-            regionLabel = lora?.region?.schemaLabelRes()?.let { stringResource(it) },
-            customLabel = stringResource(Res.string.lora_preset_custom),
-        )
-            ?.let { parts ->
-                parts.region?.let { stringResource(Res.string.lora_preset_region, parts.preset, it) } ?: parts.preset
-            }
+    val loraSummaryText by
+        produceState<String?>(null, lora, resourceEnvironment) {
+            value = lora?.let { loraSummaryText(resourceEnvironment, it) }
+        }
     val currentlyConnectedText =
         CurrentlyConnectedText(
             unknownLabel = stringResource(Res.string.unknown),
@@ -435,6 +478,23 @@ fun ConnectionsScreen(
             firmwareVersion = firmwareVersion,
             loraSummary = loraSummaryText,
         )
+
+    // The label is offered only for the radio this session's handshake came from, once the selection matches it. Once
+    // its sheet is open it keeps the label it was opened with and stays up whatever the radio's connection does: a
+    // radio that drops must not cut a print short.
+    val connectLabel = ourNode?.let {
+        rememberConnectLabel(
+            node = it,
+            address = selectedDevice,
+            connectedAddress = connectionAddress,
+            bluetooth = localConfig.bluetooth,
+            network = localConfig.network,
+            nodeIsThisSession = activeNodeInfoReady,
+            configIsThisSession = connectionState is ConnectionState.Connected,
+        )
+    }
+    var printingLabel by remember { mutableStateOf<LabelSpec.Connect?>(null) }
+    printingLabel?.let { LabelPrintSheet(spec = it, onDismiss = { printingLabel = null }) }
 
     Scaffold(
         topBar = {
@@ -448,377 +508,463 @@ fun ConnectionsScreen(
                 onClickChip = { onClickNodeChip(it.num) },
             )
         },
+        floatingActionButton = {
+            onConnectCode?.let {
+                MeshtasticImportFAB(
+                    onImport = it,
+                    importKind = ImportKind.ConnectCode,
+                    testTag = "connect_code_fab",
+                    showOnTv = true,
+                )
+            }
+        },
     ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        val uiState =
+            when {
+                connectionState is ConnectionState.Connected && ourNode != null -> ConnectionUiState.CONNECTED_WITH_NODE
+
+                connectionState is ConnectionState.Connected ||
+                    connectionState.isInProgress ||
+                    selectedDevice != NO_DEVICE_SELECTED -> ConnectionUiState.CONNECTING
+
+                else -> ConnectionUiState.NO_DEVICE
+            }
+        val isPhysicalDevice =
+            selectedDevice != InterfaceId.MOCK.id.toString() && selectedDevice != InterfaceId.REPLAY.id.toString()
+        val isManaged = localConfig.security?.is_managed == true
+
+        // Gate on LockdownState: pre-2.8 firmware and builds without runtime lockdown support never
+        // enter the authentication flow. None, Disabled, and Unlocked do
+        // not withhold config writes on lockdown grounds; AwaitingResponse stays non-actionable until
+        // firmware reports the result. Managed mode is a separate client policy: match the existing
+        // settings behavior and suppress warnings only when SecurityConfig explicitly marks the device
+        // managed, so an incomplete first-run config stream does not hide the region warning.
+        // Node readiness binds the warnings to the active radio session. Stage 1 clears cached
+        // config before accepting the fresh stream, while a cached node can survive a database switch;
+        // do not attribute post-handshake config state to a node the new session has not identified.
+        RadioSetupOfferEffect(
+            showWarnings =
+            canShowConfigWarnings(
+                connectedWithNode = uiState == ConnectionUiState.CONNECTED_WITH_NODE,
+                activeNodeInfoReady = activeNodeInfoReady,
+                lockdownState = lockdownState,
+                isManaged = isManaged,
+                isPhysicalDevice = isPhysicalDevice,
+            ),
+            radioSetupOffer = radioSetupOffer,
+            radioSetupAddress = connectionAddress,
+            onOfferRadioSetup = connectionsViewModel::markRadioSetupOffered,
+            onConfigNavigate = onConfigNavigate,
+        )
+
+        // Connection card, warnings, transport selector and permission cards. Stacked, this is the head of the device
+        // list's LazyColumn, so one scroll reaches everything at any font scale; split, it is the first pane.
+        val connectionHeader: @Composable ColumnScope.() -> Unit = {
+            // ── Connected Device slot ──
+            // A single Card shell hosts all three states; AnimatedContent animates the size between them and
+            // `heightIn(min = CardMinHeight)` keeps a stable floor. No animateContentSize here: under the two-pane
+            // scaffold's lookahead it stuck the card at an earlier, narrower width.
+            val motionScheme = MaterialTheme.motionScheme
+            Card(modifier = Modifier.fillMaxWidth()) {
+                AnimatedContent(
+                    targetState = uiState,
+                    label = "connection_state",
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                            fadeOut(motionScheme.fastEffectsSpec()) using
+                            SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { state ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = CardMinHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when (state) {
+                            ConnectionUiState.CONNECTED_WITH_NODE ->
+                                ConnectedDeviceContent(
+                                    ourNode = ourNode,
+                                    selectedDevice = selectedDevice,
+                                    bleDevices = bleDevices,
+                                    text = currentlyConnectedText,
+                                    onNavigateToNodeDetails = onNavigateToNodeDetails,
+                                    onClickDisconnect = { scanModel.disconnect() },
+                                    onClickLora = { onConfigNavigate(SettingsRoute.LoRa) },
+                                    onPrintLabel = connectLabel?.let { label -> { printingLabel = label } },
+                                )
+
+                            ConnectionUiState.CONNECTING ->
+                                ConnectingDeviceContent(
+                                    selectedDevice = selectedDevice,
+                                    persistedDeviceName = persistedDeviceName,
+                                    bleDevices = bleDevices,
+                                    discoveredTcpDevices = discoveredTcpDevices,
+                                    recentTcpDevices = recentTcpDevices,
+                                    usbDevices = usbDevices,
+                                    virtualDevices = virtualDevices,
+                                    connectionState = connectionState,
+                                    restartExpected = restartExpected,
+                                    onClickDisconnect = { scanModel.disconnect() },
+                                    onClickConnect = { scanModel.connect() },
+                                )
+
+                            else -> NoDeviceContent()
+                        }
+                    }
+                }
+            }
+
+            // Event firmware is reported here rather than by swapping the app-bar logo: the Meshtastic
+            // identity stays put, and the edition reads as one more fact about the connected device.
+            // LocalEventBranding is only populated while connected to event firmware, so the card comes
+            // and goes with the device. Hidden once the event is over — the ended-event card below takes
+            // over from here, and celebrating an event that has passed would undercut its nudge.
+            LocalEventBranding.current
+                ?.takeIf { !it.hasEnded() }
+                ?.let { edition -> EventFirmwareCard(edition = edition) }
+
+            firmwareUpdateNotice?.let { notice ->
+                FirmwareUpdateNoticeCard(
+                    notice = notice,
+                    onAction = {
+                        when (notice.destination) {
+                            FirmwareUpdateDestination.AndroidUpdate -> onConfigNavigate(FirmwareRoute.FirmwareUpdate)
+
+                            FirmwareUpdateDestination.MeshtasticFlasher ->
+                                uriHandler.openUri("https://flasher.meshtastic.org")
+                        }
+                    },
+                )
+            }
+
+            // A device stranded in bootloader mode by an interrupted update can be re-flashed without
+            // reconnecting first. Shown only while disconnected so the Firmware screen enters its recovery
+            // path (it uses the live connection when connected); cleared automatically once the device
+            // returns on its own.
+            pendingRecovery
+                ?.takeIf { connectionState !is ConnectionState.Connected && scanModel.bluetoothSupported }
+                ?.let { recovery ->
+                    RecoveryCard(
+                        message = stringResource(Res.string.firmware_recovery_banner, recovery.deviceName),
+                        actionLabel = stringResource(Res.string.firmware_recovery_button),
+                        onAction = { onConfigNavigate(FirmwareRoute.FirmwareUpdate) },
+                        actionIcon = MeshtasticIcons.Bluetooth,
+                        // Let the user dismiss a recovery that can't succeed (e.g. an unflashable stock
+                        // bootloader) so it doesn't nag forever; it otherwise only clears on
+                        // reconnect/success.
+                        onDismiss = { scanModel.dismissRecovery() },
+                        dismissContentDescription = stringResource(Res.string.firmware_recovery_dismiss),
+                    )
+                }
+
+            // Once an event is over, nudge users still on that event's firmware back to standard
+            // firmware. Driven purely by the metadata end date (LocalEventBranding is only populated
+            // while connected to event firmware), so it appears whenever an ended-event device is
+            // connected and disappears on its own once the device is re-flashed to vanilla. Not
+            // dismissable — it stays until the underlying condition is actually resolved.
+            LocalEventBranding.current
+                ?.takeIf { it.hasEnded() }
+                ?.let { endedEvent ->
+                    RecoveryCard(
+                        message = stringResource(Res.string.firmware_event_ended_banner, endedEvent.displayName),
+                        actionLabel = stringResource(Res.string.firmware_event_ended_button),
+                        onAction = { onConfigNavigate(FirmwareRoute.FirmwareUpdate) },
+                    )
+                }
+
+            // Config warnings sit outside the animated card so they do not affect the
+            // CONNECTED ↔ CONNECTING ↔ NO_DEVICE size transition. Same policy as RadioSetupOfferEffect above.
+            ConfigurationWarningCards(
+                connectedWithNode = uiState == ConnectionUiState.CONNECTED_WITH_NODE,
+                activeNodeInfoReady = activeNodeInfoReady,
+                lockdownState = lockdownState,
+                isManaged = isManaged,
+                isPhysicalDevice = isPhysicalDevice,
+                regionUnset = regionUnset,
+                txDisabled = txDisabled,
+                onConfigNavigate = onConfigNavigate,
+                radioSetupAddress = connectionAddress,
+            )
+
+            if (transparentMode.active) {
+                TransparentModeBanner(onClick = transparentModeViewModel::reopenNotice)
+            }
+
+            LiveUpdateSection(connected = uiState == ConnectionUiState.CONNECTED_WITH_NODE)
+
+            // Transport selector sits between the connection card and device list; it controls only the
+            // visible discovery pane, not the globally selected/connected device shown above.
+            // With one pane left, a one-segment control would select nothing.
+            if (scanModel.availableTransports.size > 1) {
+                TransportSelector(
+                    activeTransport = activeTransport,
+                    onSelectTransport = scanModel::selectTransport,
+                    showBluetooth = scanModel.bluetoothSupported,
+                    showUsb = scanModel.usbSupported,
+                    showNetwork = scanModel.networkSupported,
+                )
+            }
+            scanModel.unsupportedTransportNotice?.let { TransportUnsupportedCard(message = stringResource(it)) }
+
+            // Adapter-off hints: shown only when the relevant permission is granted but the radio/network
+            // is unavailable, so they don't overlap the permission-recovery flow on the scan toggles.
+            // The WiFi-unavailable banner only renders while a network scan is actively running —
+            // discovery is the only moment the user needs to know WiFi is missing. The auto-scan case is
+            // covered because `isNetworkScanning` is true during auto-scan regardless of pane state.
+            // Missing permission takes precedence over every other BLE hint: nothing else the user could
+            // fix will produce a scan result while it is absent, and an empty list with a "check you're in
+            // range" hint blames the radio for the app's own missing grant. The card's action follows the
+            // status — request while the system will still prompt, app settings once it won't.
+            if (activeTransport == DeviceType.BLE && !bluetoothPermission.isGranted) {
+                PermissionRecoveryCard(
+                    state = bluetoothPermission,
+                    rationale =
+                    if (bluetoothPermission.status == PermissionStatus.PERMANENTLY_DENIED) {
+                        bluetoothBlockedRationale
+                    } else {
+                        bluetoothRationale
+                    },
+                )
+            }
+            // The platform refused a bond or scan while the app holds the grant — a partial grant, or an
+            // OEM quirk. Only shown when the two disagree: the card above already covers a plain missing
+            // permission, and with a better action than "go look in settings".
+            if (activeTransport == DeviceType.BLE && blePermissionRefusal && bluetoothPermission.isGranted) {
+                RecoveryCard(
+                    message = stringResource(Res.string.bonding_failed_permissions),
+                    actionLabel = stringResource(Res.string.open_settings),
+                    onAction = {
+                        scanModel.clearBlePermissionRefusal()
+                        bluetoothPermission.openAppSettings()
+                    },
+                    actionIcon = MeshtasticIcons.AppSettingsAlt,
+                    onDismiss = { scanModel.clearBlePermissionRefusal() },
+                    dismissContentDescription = stringResource(Res.string.close),
+                )
+            }
+            if (activeTransport == DeviceType.BLE && bluetoothPermission.isGranted && bluetoothDisabled) {
+                RecoveryCard(
+                    message = stringResource(Res.string.bluetooth_disabled),
+                    actionLabel = stringResource(Res.string.open_bluetooth_settings),
+                    onAction = openBluetoothSettings,
+                    actionIcon = MeshtasticIcons.Bluetooth,
+                )
+            }
+            // Android 11 and lower only. Shown after the adapter check so a device with both problems is
+            // told about the radio first — turning location on would not help while Bluetooth is off.
+            if (
+                activeTransport == DeviceType.BLE &&
+                bluetoothPermission.isGranted &&
+                !bluetoothDisabled &&
+                bleBlockedByLocationServices
+            ) {
+                RecoveryCard(
+                    message = stringResource(Res.string.ble_scan_needs_location_services),
+                    actionLabel = stringResource(Res.string.open_location_settings),
+                    onAction = openLocationSettings,
+                )
+            }
+            // The BLE pane's missing-permission card, for the transport Android 17 gates. Without it
+            // the network pane repeats the BLE bug it was just fixed for: an empty list and a hint about
+            // the network, when the app was never allowed to look. The gate is on the socket, not just
+            // discovery, so manual entry is no workaround for a radio on this Wi-Fi — only one reached
+            // over a public address or a VPN is unaffected, which is what the copy now says.
+            if (activeTransport == DeviceType.TCP && !localNetworkPermission.isGranted) {
+                PermissionRecoveryCard(
+                    state = localNetworkPermission,
+                    rationale =
+                    stringResource(
+                        if (localNetworkPermission.status == PermissionStatus.PERMANENTLY_DENIED) {
+                            Res.string.local_network_permission_blocked_rationale
+                        } else {
+                            Res.string.local_network_permission_rationale
+                        },
+                    ),
+                )
+            }
+            if (
+                activeTransport == DeviceType.TCP &&
+                shouldShowWifiUnavailableBanner(
+                    isNetworkScanning = isNetworkScanning,
+                    localNetworkPermissionGranted = localNetworkPermission.isGranted,
+                    wifiUnavailable = wifiUnavailable,
+                    discoveredTcpDevicesEmpty = discoveredTcpDevices.isEmpty(),
+                )
+            ) {
+                RecoveryCard(
+                    message = stringResource(Res.string.wifi_unavailable),
+                    actionLabel = stringResource(Res.string.open_wifi_settings),
+                    onAction = openWifiSettings,
+                )
+            }
+        }
+        val deviceListPane: @Composable (Modifier, PaddingValues, (@Composable () -> Unit)?) -> Unit =
+            { listModifier, listPadding, listHeader ->
+                DeviceList(
+                    modifier = listModifier,
+                    contentPadding = listPadding,
+                    header = listHeader,
+                    connectionState = connectionState,
+                    selectedDevice = selectedDevice,
+                    bleDevices = bleDevices,
+                    usbDevices = usbDevices,
+                    virtualDevices = virtualDevices,
+                    discoveredTcpDevices = discoveredTcpDevices,
+                    recentTcpDevices = recentTcpDevices,
+                    isBleScanning = isBleScanning,
+                    isNetworkScanning = isNetworkScanning,
+                    networkScanSupported = scanModel.networkScanSupported,
+                    activeTransport = activeTransport,
+                    onSelectDevice = { entry ->
+                        // Recent TCP addresses are persisted, so this list renders without a scan — and
+                        // therefore without the scan toggle's permission request ever having run. BLE and
+                        // USB are unaffected by ACCESS_LOCAL_NETWORK, so only gate Tcp.
+                        if (entry is DeviceListEntry.Tcp) {
+                            gateTcpConnect { scanModel.onSelected(entry) }
+                        } else {
+                            scanModel.onSelected(entry)
+                        }
+                    },
+                    onToggleBleScan = {
+                        // Always allow stopping an in-progress scan, whatever the permission says.
+                        if (isBleScanning) {
+                            scanModel.toggleBleScan()
+                        } else {
+                            when (permissionGateAction(bluetoothPermission.status)) {
+                                // Granted. Route to whichever system toggle is actually blocking the scan
+                                // before starting one that would silently return nothing.
+                                PermissionGateAction.PROCEED ->
+                                    when {
+                                        bluetoothDisabled -> openBluetoothSettings()
+                                        bleBlockedByLocationServices -> openLocationSettings()
+                                        else -> scanModel.toggleBleScan()
+                                    }
+
+                                // Never asked: go straight to the system dialog. A rationale before the
+                                // first prompt adds friction without adding information. Persist the
+                                // intent so the grant starts the scan the user already asked for, instead
+                                // of making them tap Scan a second time.
+                                PermissionGateAction.REQUEST -> {
+                                    scanModel.persistBleAutoScanIntent(true)
+                                    bluetoothPermission.request()
+                                }
+
+                                // Denied once. The educational UI the guidance asks for is already on
+                                // screen — the permission card above this list carries the same rationale
+                                // and its own Grant button, and can be ignored, which a modal cannot.
+                                // Repeating it in a dialog is friction, not information.
+                                PermissionGateAction.SHOW_RATIONALE -> {
+                                    scanModel.persistBleAutoScanIntent(true)
+                                    bluetoothPermission.request()
+                                }
+
+                                // The system won't prompt again, so requesting would do nothing visible.
+                                PermissionGateAction.OPEN_SETTINGS -> bluetoothPermission.openAppSettings()
+                            }
+                        }
+                    },
+                    onToggleNetworkScan = {
+                        if (isNetworkScanning) {
+                            scanModel.toggleNetworkScan()
+                        } else {
+                            when (permissionGateAction(localNetworkPermission.status)) {
+                                PermissionGateAction.PROCEED -> scanModel.toggleNetworkScan()
+
+                                // Prefer requesting the runtime grant over letting the platform fall back
+                                // to the system NSD picker. Persist the user's intent so that if they
+                                // grant after the prompt, the scan starts via the LifecycleStartEffect and
+                                // stays on for next session.
+                                PermissionGateAction.REQUEST -> {
+                                    scanModel.persistNetworkAutoScanIntent(true)
+                                    localNetworkPermission.request()
+                                }
+
+                                // As on the Bluetooth pane: the card above this list is the rationale,
+                                // and it is already visible whenever this branch is reachable.
+                                PermissionGateAction.SHOW_RATIONALE -> {
+                                    scanModel.persistNetworkAutoScanIntent(true)
+                                    localNetworkPermission.request()
+                                }
+
+                                PermissionGateAction.OPEN_SETTINGS -> localNetworkPermission.openAppSettings()
+                            }
+                        }
+                    },
+                    onAddManualAddress = { _, fullAddress ->
+                        // Typing an address is always allowed — the target may be a public host or VPN
+                        // peer. The gate runs at connect, where the permission can actually matter.
+                        gateTcpConnect { scanModel.connectToManualAddress(fullAddress) }
+                    },
+                    onRemoveRecentAddress = { scanModel.removeRecentAddress(it.fullAddress) },
+                    onRequestUsbDevice =
+                    if (scanModel.usbNeedsExplicitDeviceRequest) {
+                        { showAll -> scanModel.requestUsbDevice(showAll) }
+                    } else {
+                        null
+                    },
+                    showTransportPane = scanModel.availableTransports.isNotEmpty(),
+                )
+            }
+
+        // Movable so the header's and the list's state survive a fold or resize across the breakpoint.
+        val currentHeader by rememberUpdatedState(connectionHeader)
+        val currentDeviceList by rememberUpdatedState(deviceListPane)
+        val header = remember { movableContentOf<ColumnScope> { currentHeader(it) } }
+        val deviceList = remember {
+            movableContentOf<Modifier, PaddingValues, (@Composable () -> Unit)?> {
+                    listModifier,
+                    listPadding,
+                    listHeader,
+                ->
+                currentDeviceList(listModifier, listPadding, listHeader)
+            }
+        }
+
+        val fabClearance = if (onConnectCode != null) FabClearance else 0.dp
+        if (isAdaptiveTwoPaneSplit()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Spacer(modifier = Modifier.height(4.dp))
-
+                // Each pane scrolls on its own, so a tall header (large font scale) can't push its own actions
+                // off screen.
                 AdaptiveTwoPane(
                     first = {
-                        val uiState =
-                            when {
-                                connectionState is ConnectionState.Connected && ourNode != null ->
-                                    ConnectionUiState.CONNECTED_WITH_NODE
-
-                                connectionState is ConnectionState.Connected ||
-                                    connectionState == ConnectionState.Connecting ||
-                                    selectedDevice != NO_DEVICE_SELECTED -> ConnectionUiState.CONNECTING
-
-                                else -> ConnectionUiState.NO_DEVICE
-                            }
-
-                        // ── Connected Device slot ──
-                        // A single Card shell hosts all three states. `animateContentSize` smooths any
-                        // height changes, while `heightIn(min = CardMinHeight)` reserves a stable floor so
-                        // the card never collapses between states.
-                        Card(modifier = Modifier.fillMaxWidth().animateContentSize()) {
-                            AnimatedContent(
-                                targetState = uiState,
-                                label = "connection_state",
-                                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { state ->
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = CardMinHeight),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when (state) {
-                                        ConnectionUiState.CONNECTED_WITH_NODE ->
-                                            ConnectedDeviceContent(
-                                                ourNode = ourNode,
-                                                selectedDevice = selectedDevice,
-                                                bleDevices = bleDevices,
-                                                text = currentlyConnectedText,
-                                                onNavigateToNodeDetails = onNavigateToNodeDetails,
-                                                onClickDisconnect = { scanModel.disconnect() },
-                                                onClickLora = { onConfigNavigate(SettingsRoute.LoRa) },
-                                            )
-
-                                        ConnectionUiState.CONNECTING ->
-                                            ConnectingDeviceContent(
-                                                selectedDevice = selectedDevice,
-                                                persistedDeviceName = persistedDeviceName,
-                                                bleDevices = bleDevices,
-                                                discoveredTcpDevices = discoveredTcpDevices,
-                                                recentTcpDevices = recentTcpDevices,
-                                                usbDevices = usbDevices,
-                                                virtualDevices = virtualDevices,
-                                                connectionStatus = connectionStatus,
-                                                connectionProgress = connectionProgress,
-                                                onClickDisconnect = { scanModel.disconnect() },
-                                            )
-
-                                        else -> NoDeviceContent()
-                                    }
-                                }
-                            }
-                        }
-
-                        // Event firmware is reported here rather than by swapping the app-bar logo: the Meshtastic
-                        // identity stays put, and the edition reads as one more fact about the connected device.
-                        // LocalEventBranding is only populated while connected to event firmware, so the card comes
-                        // and goes with the device. Hidden once the event is over — the ended-event card below takes
-                        // over from here, and celebrating an event that has passed would undercut its nudge.
-                        LocalEventBranding.current
-                            ?.takeIf { !it.hasEnded() }
-                            ?.let { edition ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                EventFirmwareCard(edition = edition)
-                            }
-
-                        firmwareUpdateNotice?.let { notice ->
-                            FirmwareUpdateNoticeCard(
-                                notice = notice,
-                                onAction = {
-                                    when (notice.destination) {
-                                        FirmwareUpdateDestination.AndroidUpdate ->
-                                            onConfigNavigate(FirmwareRoute.FirmwareUpdate)
-
-                                        FirmwareUpdateDestination.MeshtasticFlasher ->
-                                            uriHandler.openUri("https://flasher.meshtastic.org")
-                                    }
-                                },
-                            )
-                        }
-
-                        // A device stranded in bootloader mode by an interrupted update can be re-flashed without
-                        // reconnecting first. Shown only while disconnected so the Firmware screen enters its recovery
-                        // path (it uses the live connection when connected); cleared automatically once the device
-                        // returns on its own.
-                        pendingRecovery
-                            ?.takeIf { connectionState !is ConnectionState.Connected && scanModel.bluetoothSupported }
-                            ?.let { recovery ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                RecoveryCard(
-                                    message = stringResource(Res.string.firmware_recovery_banner, recovery.deviceName),
-                                    actionLabel = stringResource(Res.string.firmware_recovery_button),
-                                    onAction = { onConfigNavigate(FirmwareRoute.FirmwareUpdate) },
-                                    actionIcon = MeshtasticIcons.Bluetooth,
-                                    // Let the user dismiss a recovery that can't succeed (e.g. an unflashable stock
-                                    // bootloader) so it doesn't nag forever; it otherwise only clears on
-                                    // reconnect/success.
-                                    onDismiss = { scanModel.dismissRecovery() },
-                                    dismissContentDescription = stringResource(Res.string.firmware_recovery_dismiss),
-                                )
-                            }
-
-                        // Once an event is over, nudge users still on that event's firmware back to standard
-                        // firmware. Driven purely by the metadata end date (LocalEventBranding is only populated
-                        // while connected to event firmware), so it appears whenever an ended-event device is
-                        // connected and disappears on its own once the device is re-flashed to vanilla. Not
-                        // dismissable — it stays until the underlying condition is actually resolved.
-                        LocalEventBranding.current
-                            ?.takeIf { it.hasEnded() }
-                            ?.let { endedEvent ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                RecoveryCard(
-                                    message =
-                                    stringResource(Res.string.firmware_event_ended_banner, endedEvent.displayName),
-                                    actionLabel = stringResource(Res.string.firmware_event_ended_button),
-                                    onAction = { onConfigNavigate(FirmwareRoute.FirmwareUpdate) },
-                                )
-                            }
-
-                        // Config warnings sit outside the animated card so they do not affect the
-                        // CONNECTED ↔ CONNECTING ↔ NO_DEVICE size transition.
-                        val isPhysicalDevice =
-                            selectedDevice != InterfaceId.MOCK.id.toString() &&
-                                selectedDevice != InterfaceId.REPLAY.id.toString()
-                        val isManaged = localConfig.security?.is_managed == true
-                        // Gate on LockdownState rather than sessionAuthorized. Pre-2.8 firmware and newer builds that
-                        // do not include runtime lockdown support never enter that authentication flow, while an
-                        // explicit DISABLED state also leaves sessionAuthorized false. None, Disabled, and Unlocked do
-                        // not withhold config writes on lockdown grounds; AwaitingResponse stays non-actionable until
-                        // firmware reports the result. Managed mode is a separate client policy: match the existing
-                        // settings behavior and suppress warnings only when SecurityConfig explicitly marks the device
-                        // managed, so an incomplete first-run config stream does not hide the region warning.
-                        // Node readiness binds the warnings to the active transport session. Stage 1 clears cached
-                        // config before accepting the fresh stream, while a cached node can survive a database switch;
-                        // do not attribute post-handshake config state to a node the new session has not identified.
-                        ConfigurationWarningCards(
-                            connectedWithNode = uiState == ConnectionUiState.CONNECTED_WITH_NODE,
-                            activeNodeInfoReady = activeNodeInfoReady,
-                            lockdownState = lockdownState,
-                            isManaged = isManaged,
-                            isPhysicalDevice = isPhysicalDevice,
-                            regionUnset = regionUnset,
-                            txDisabled = txDisabled,
-                            onConfigNavigate = onConfigNavigate,
-                        )
-
-                        // Transport selector sits between the connection card and device list; it controls only the
-                        // visible discovery pane, not the globally selected/connected device shown above.
-                        // With Network as the only pane left, a one-segment control would select nothing.
-                        if (scanModel.bluetoothSupported || scanModel.usbSupported) {
-                            TransportSelector(
-                                activeTransport = activeTransport,
-                                onSelectTransport = scanModel::selectTransport,
-                                showBluetooth = scanModel.bluetoothSupported,
-                                showUsb = scanModel.usbSupported,
-                            )
-                        }
-
-                        // Adapter-off hints: shown only when the relevant permission is granted but the radio/network
-                        // is unavailable, so they don't overlap the permission-recovery flow on the scan toggles.
-                        // The WiFi-unavailable banner only renders while a network scan is actively running —
-                        // discovery is the only moment the user needs to know WiFi is missing. The auto-scan case is
-                        // covered because `isNetworkScanning` is true during auto-scan regardless of pane state.
-                        // Missing permission takes precedence over every other BLE hint: nothing else the user could
-                        // fix will produce a scan result while it is absent, and an empty list with a "check you're in
-                        // range" hint blames the radio for the app's own missing grant. The card's action follows the
-                        // status — request while the system will still prompt, app settings once it won't.
-                        if (activeTransport == DeviceType.BLE && !bluetoothPermission.isGranted) {
-                            PermissionRecoveryCard(
-                                state = bluetoothPermission,
-                                rationale =
-                                if (bluetoothPermission.status == PermissionStatus.PERMANENTLY_DENIED) {
-                                    bluetoothBlockedRationale
-                                } else {
-                                    bluetoothRationale
-                                },
-                            )
-                        }
-                        // The platform refused a bond or scan while the app holds the grant — a partial grant, or an
-                        // OEM quirk. Only shown when the two disagree: the card above already covers a plain missing
-                        // permission, and with a better action than "go look in settings".
-                        if (
-                            activeTransport == DeviceType.BLE && blePermissionRefusal && bluetoothPermission.isGranted
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(HeaderItemSpacing),
                         ) {
-                            RecoveryCard(
-                                message = stringResource(Res.string.bonding_failed_permissions),
-                                actionLabel = stringResource(Res.string.open_settings),
-                                onAction = {
-                                    scanModel.clearBlePermissionRefusal()
-                                    bluetoothPermission.openAppSettings()
-                                },
-                                actionIcon = MeshtasticIcons.AppSettingsAlt,
-                                onDismiss = { scanModel.clearBlePermissionRefusal() },
-                                dismissContentDescription = stringResource(Res.string.close),
-                            )
-                        }
-                        if (activeTransport == DeviceType.BLE && bluetoothPermission.isGranted && bluetoothDisabled) {
-                            RecoveryCard(
-                                message = stringResource(Res.string.bluetooth_disabled),
-                                actionLabel = stringResource(Res.string.open_bluetooth_settings),
-                                onAction = openBluetoothSettings,
-                                actionIcon = MeshtasticIcons.Bluetooth,
-                            )
-                        }
-                        // Android 11 and lower only. Shown after the adapter check so a device with both problems is
-                        // told about the radio first — turning location on would not help while Bluetooth is off.
-                        if (
-                            activeTransport == DeviceType.BLE &&
-                            bluetoothPermission.isGranted &&
-                            !bluetoothDisabled &&
-                            bleBlockedByLocationServices
-                        ) {
-                            RecoveryCard(
-                                message = stringResource(Res.string.ble_scan_needs_location_services),
-                                actionLabel = stringResource(Res.string.open_location_settings),
-                                onAction = openLocationSettings,
-                            )
-                        }
-                        // The BLE pane's missing-permission card, for the transport Android 17 gates. Without it
-                        // the network pane repeats the BLE bug it was just fixed for: an empty list and a hint about
-                        // the network, when the app was never allowed to look. The gate is on the socket, not just
-                        // discovery, so manual entry is no workaround for a radio on this Wi-Fi — only one reached
-                        // over a public address or a VPN is unaffected, which is what the copy now says.
-                        if (activeTransport == DeviceType.TCP && !localNetworkPermission.isGranted) {
-                            PermissionRecoveryCard(
-                                state = localNetworkPermission,
-                                rationale =
-                                stringResource(
-                                    if (localNetworkPermission.status == PermissionStatus.PERMANENTLY_DENIED) {
-                                        Res.string.local_network_permission_blocked_rationale
-                                    } else {
-                                        Res.string.local_network_permission_rationale
-                                    },
-                                ),
-                            )
-                        }
-                        if (
-                            activeTransport == DeviceType.TCP &&
-                            shouldShowWifiUnavailableBanner(
-                                isNetworkScanning = isNetworkScanning,
-                                localNetworkPermissionGranted = localNetworkPermission.isGranted,
-                                wifiUnavailable = wifiUnavailable,
-                                discoveredTcpDevicesEmpty = discoveredTcpDevices.isEmpty(),
-                            )
-                        ) {
-                            RecoveryCard(
-                                message = stringResource(Res.string.wifi_unavailable),
-                                actionLabel = stringResource(Res.string.open_wifi_settings),
-                                onAction = openWifiSettings,
-                            )
+                            header(this)
                         }
                     },
                     second = {
-                        // ── Unified device list ──
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            DeviceList(
-                                connectionState = connectionState,
-                                selectedDevice = selectedDevice,
-                                bleDevices = bleDevices,
-                                usbDevices = usbDevices,
-                                virtualDevices = virtualDevices,
-                                discoveredTcpDevices = discoveredTcpDevices,
-                                recentTcpDevices = recentTcpDevices,
-                                isBleScanning = isBleScanning,
-                                isNetworkScanning = isNetworkScanning,
-                                activeTransport = activeTransport,
-                                onSelectDevice = { entry ->
-                                    // Recent TCP addresses are persisted, so this list renders without a scan — and
-                                    // therefore without the scan toggle's permission request ever having run. BLE and
-                                    // USB are unaffected by ACCESS_LOCAL_NETWORK, so only gate Tcp.
-                                    if (entry is DeviceListEntry.Tcp) {
-                                        gateTcpConnect { scanModel.onSelected(entry) }
-                                    } else {
-                                        scanModel.onSelected(entry)
-                                    }
-                                },
-                                onToggleBleScan = {
-                                    // Always allow stopping an in-progress scan, whatever the permission says.
-                                    if (isBleScanning) {
-                                        scanModel.toggleBleScan()
-                                    } else {
-                                        when (permissionGateAction(bluetoothPermission.status)) {
-                                            // Granted. Route to whichever system toggle is actually blocking the scan
-                                            // before starting one that would silently return nothing.
-                                            PermissionGateAction.PROCEED ->
-                                                when {
-                                                    bluetoothDisabled -> openBluetoothSettings()
-                                                    bleBlockedByLocationServices -> openLocationSettings()
-                                                    else -> scanModel.toggleBleScan()
-                                                }
-
-                                            // Never asked: go straight to the system dialog. A rationale before the
-                                            // first prompt adds friction without adding information. Persist the
-                                            // intent so the grant starts the scan the user already asked for, instead
-                                            // of making them tap Scan a second time.
-                                            PermissionGateAction.REQUEST -> {
-                                                scanModel.persistBleAutoScanIntent(true)
-                                                bluetoothPermission.request()
-                                            }
-
-                                            // Denied once. The educational UI the guidance asks for is already on
-                                            // screen — the permission card above this list carries the same rationale
-                                            // and its own Grant button, and can be ignored, which a modal cannot.
-                                            // Repeating it in a dialog is friction, not information.
-                                            PermissionGateAction.SHOW_RATIONALE -> {
-                                                scanModel.persistBleAutoScanIntent(true)
-                                                bluetoothPermission.request()
-                                            }
-
-                                            // The system won't prompt again, so requesting would do nothing visible.
-                                            PermissionGateAction.OPEN_SETTINGS -> bluetoothPermission.openAppSettings()
-                                        }
-                                    }
-                                },
-                                onToggleNetworkScan = {
-                                    if (isNetworkScanning) {
-                                        scanModel.toggleNetworkScan()
-                                    } else {
-                                        when (permissionGateAction(localNetworkPermission.status)) {
-                                            PermissionGateAction.PROCEED -> scanModel.toggleNetworkScan()
-
-                                            // Prefer requesting the runtime grant over letting the platform fall back
-                                            // to the system NSD picker. Persist the user's intent so that if they
-                                            // grant after the prompt, the scan starts via the LifecycleStartEffect and
-                                            // stays on for next session.
-                                            PermissionGateAction.REQUEST -> {
-                                                scanModel.persistNetworkAutoScanIntent(true)
-                                                localNetworkPermission.request()
-                                            }
-
-                                            // As on the Bluetooth pane: the card above this list is the rationale,
-                                            // and it is already visible whenever this branch is reachable.
-                                            PermissionGateAction.SHOW_RATIONALE -> {
-                                                scanModel.persistNetworkAutoScanIntent(true)
-                                                localNetworkPermission.request()
-                                            }
-
-                                            PermissionGateAction.OPEN_SETTINGS ->
-                                                localNetworkPermission.openAppSettings()
-                                        }
-                                    }
-                                },
-                                onAddManualAddress = { _, fullAddress ->
-                                    // Typing an address is always allowed — the target may be a public host or VPN
-                                    // peer. The gate runs at connect, where the permission can actually matter.
-                                    gateTcpConnect { scanModel.connectToManualAddress(fullAddress) }
-                                },
-                                onRemoveRecentAddress = { scanModel.removeRecentAddress(it.fullAddress) },
-                            )
-                        }
+                        deviceList(Modifier.weight(1f).fillMaxWidth(), PaddingValues(bottom = fabClearance), null)
                     },
                 )
+            }
+        } else {
+            val layoutDirection = LocalLayoutDirection.current
+            deviceList(
+                Modifier.fillMaxSize().consumeWindowInsets(paddingValues),
+                PaddingValues(
+                    start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                    top = paddingValues.calculateTopPadding() + 20.dp,
+                    end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                    bottom = paddingValues.calculateBottomPadding() + fabClearance,
+                ),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(HeaderItemSpacing)) { header(this) }
             }
         }
     }
 }
+
+/** The one gap between the header's cards and controls; the device list spaces its own items. */
+private val HeaderItemSpacing = 12.dp
+
+/** Room under the last list row so the connect-code FAB never covers it. */
+private val FabClearance = 112.dp
 
 /** Informational, non-dismissible nudge for a connected device with a newer stable firmware release. */
 @Composable
@@ -826,7 +972,7 @@ private fun FirmwareUpdateNoticeCard(notice: FirmwareUpdateNotice, onAction: () 
     val actionLabel =
         stringResource(
             when (notice.destination) {
-                FirmwareUpdateDestination.AndroidUpdate -> Res.string.firmware_update_open
+                FirmwareUpdateDestination.AndroidUpdate -> Res.string.firmware_update_update
                 FirmwareUpdateDestination.MeshtasticFlasher -> Res.string.firmware_update_open_flasher
             },
         )
@@ -881,9 +1027,11 @@ private fun ConnectedDeviceContent(
     onNavigateToNodeDetails: (Int) -> Unit,
     onClickDisconnect: () -> Unit,
     onClickLora: () -> Unit,
+    onPrintLabel: (() -> Unit)?,
 ) {
     ourNode?.let { node ->
         CurrentlyConnectedInfo(
+            onPrintLabel = onPrintLabel,
             node = node,
             text = text,
             onClickLora = onClickLora,
@@ -904,9 +1052,10 @@ private fun ConnectingDeviceContent(
     recentTcpDevices: List<DeviceListEntry>,
     usbDevices: List<DeviceListEntry>,
     virtualDevices: List<DeviceListEntry>,
-    connectionStatus: ConnectionStatus,
-    connectionProgress: String?,
+    connectionState: ConnectionState,
+    restartExpected: Boolean,
     onClickDisconnect: () -> Unit,
+    onClickConnect: () -> Unit,
 ) {
     val selectedEntry =
         bleDevices.find { it.fullAddress == selectedDevice }
@@ -918,14 +1067,16 @@ private fun ConnectingDeviceContent(
     // Use the entry name if found in scan lists, otherwise fall back to the persisted name
     // from the last successful selection, and only show "Unknown Device" as a last resort.
     val name = selectedEntry?.name ?: persistedDeviceName ?: stringResource(Res.string.unknown_device)
-    val address = selectedEntry?.address ?: selectedDevice
+    val address = selectedEntry?.displayAddress ?: selectedDevice
 
     ConnectingDeviceInfo(
         deviceName = name,
         deviceAddress = address,
-        connectionStatus = connectionStatus,
-        connectionProgress = connectionProgress,
+        connectionState = connectionState,
+        restartExpected = restartExpected,
+        isBluetooth = DeviceType.fromAddress(selectedDevice) == DeviceType.BLE,
         onClickDisconnect = onClickDisconnect,
+        onClickConnect = onClickConnect,
     )
 }
 
@@ -963,4 +1114,16 @@ private enum class ConnectionUiState {
 
     /** Connected with node info available. */
     CONNECTED_WITH_NODE,
+}
+
+private suspend fun loraSummaryText(environment: ResourceEnvironment, lora: Config.LoRaConfig): String? {
+    val parts =
+        loraSummary(
+            lora = lora,
+            presetLabel = lora.modem_preset.schemaLabelRes()?.let { getStringSuspend(environment, it) },
+            regionLabel = lora.region.schemaLabelRes()?.let { getStringSuspend(environment, it) },
+            customLabel = getStringSuspend(environment, Res.string.lora_preset_custom),
+        ) ?: return null
+    return parts.region?.let { getStringSuspend(environment, Res.string.lora_preset_region, parts.preset, it) }
+        ?: parts.preset
 }

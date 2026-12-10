@@ -17,12 +17,15 @@
 package org.meshtastic.desktop.stub
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import org.meshtastic.core.repository.PhoneLocationProvider
+import org.meshtastic.core.repository.PhoneLocationState
+import org.meshtastic.feature.map.hud.CameraPoseProvider
+import org.meshtastic.feature.map.hud.CameraPoseState
+import org.meshtastic.feature.map.hud.PhonePressureProvider
 import org.meshtastic.feature.node.compass.CompassHeadingProvider
 import org.meshtastic.feature.node.compass.HeadingState
-import org.meshtastic.feature.node.compass.MagneticFieldProvider
-import org.meshtastic.feature.node.compass.PhoneLocationProvider
-import org.meshtastic.feature.node.compass.PhoneLocationState
 
 /** No-op [CompassHeadingProvider] — desktop has no compass sensor. */
 class NoopCompassHeadingProvider : CompassHeadingProvider {
@@ -35,7 +38,12 @@ class NoopPhoneLocationProvider : PhoneLocationProvider {
         flowOf(PhoneLocationState(permissionGranted = false, providerEnabled = false))
 }
 
-/** No-op [MagneticFieldProvider] — always returns zero declination. */
-class NoopMagneticFieldProvider : MagneticFieldProvider {
-    override fun getDeclination(latitude: Double, longitude: Double, altitude: Double, timeMillis: Long): Float = 0f
+/** No-op [CameraPoseProvider] — desktop has no orientation sensor or back camera. */
+class NoopCameraPoseProvider : CameraPoseProvider {
+    override fun poseUpdates(): Flow<CameraPoseState> = flowOf(CameraPoseState(hasSensor = false))
+}
+
+/** No-op [PhonePressureProvider]: desktop has no barometer. */
+class NoopPhonePressureProvider : PhonePressureProvider {
+    override fun pressureUpdates(): Flow<Float> = emptyFlow()
 }

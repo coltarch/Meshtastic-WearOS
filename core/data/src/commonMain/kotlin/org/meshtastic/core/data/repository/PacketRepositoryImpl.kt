@@ -21,6 +21,9 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.map
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -28,12 +31,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
-import org.koin.core.annotation.Single
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.dao.NodeInfoDao
 import org.meshtastic.core.database.dao.PacketDao
 import org.meshtastic.core.database.entity.PacketEntity
 import org.meshtastic.core.database.entity.toReaction
+import org.meshtastic.core.database.retryOnDbPoolFailure
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.ContactSettings
 import org.meshtastic.core.model.DataPacket
@@ -54,15 +57,18 @@ import org.meshtastic.core.database.entity.ReactionEntity as RoomReaction
 import org.meshtastic.core.repository.PacketRepository as SharedPacketRepository
 
 @Suppress("TooManyFunctions", "LongParameterList")
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val dispatchers: CoroutineDispatchers) :
     SharedPacketRepository {
 
-    override fun getWaypoints(): Flow<List<DataPacket>> =
-        dbManager.observeCurrentDb { db -> db.packetDao().getAllWaypointsFlow() }.map { list -> list.map { it.data } }
+    override fun getWaypoints(): Flow<List<DataPacket>> = dbManager
+        .observeCurrentDb("PacketRepository.getWaypoints") { db -> db.packetDao().getAllWaypointsFlow() }
+        .map { list -> list.map { it.data } }
 
     override fun getContacts(): Flow<Map<String, DataPacket>> = dbManager
-        .observeCurrentDb { db -> db.packetDao().getContactKeys() }
+        .observeCurrentDb("PacketRepository.getContacts") { db -> db.packetDao().getContactKeys() }
+        .retryOnDbPoolFailure("PacketRepository.getContacts")
         .map { map -> map.mapValues { it.value.data } }
 
     override fun getContactsPaged(): Flow<PagingData<Pair<String, DataPacket>>> = Pager(
@@ -85,21 +91,24 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
         it.packetDao().getUnreadCount(contact)
     }
 
-    override fun getUnreadCountFlow(contact: String): Flow<Int> = dbManager.observeCurrentDb { db ->
-        db.packetDao().getUnreadCountFlow(contact)
-    }
+    override fun getUnreadCountFlow(contact: String): Flow<Int> =
+        dbManager.observeCurrentDb("PacketRepository.getUnreadCountFlow") { db ->
+            db.packetDao().getUnreadCountFlow(contact)
+        }
 
-    override fun getFirstUnreadMessageUuid(contact: String): Flow<Long?> = dbManager.observeCurrentDb { db ->
-        db.packetDao().getFirstUnreadMessageUuid(contact)
-    }
+    override fun getFirstUnreadMessageUuid(contact: String): Flow<Long?> =
+        dbManager.observeCurrentDb("PacketRepository.getFirstUnreadMessageUuid") { db ->
+            db.packetDao().getFirstUnreadMessageUuid(contact)
+        }
 
-    override fun hasUnreadMessages(contact: String): Flow<Boolean> = dbManager.observeCurrentDb { db ->
-        db.packetDao().hasUnreadMessages(contact)
-    }
+    override fun hasUnreadMessages(contact: String): Flow<Boolean> =
+        dbManager.observeCurrentDb("PacketRepository.hasUnreadMessages") { db ->
+            db.packetDao().hasUnreadMessages(contact)
+        }
 
-    override fun getUnreadCountTotal(): Flow<Int> = dbManager.observeCurrentDb { db ->
-        db.packetDao().getUnreadCountTotal()
-    }
+    override fun getUnreadCountTotal(): Flow<Int> = dbManager
+        .observeCurrentDb("PacketRepository.getUnreadCountTotal") { db -> db.packetDao().getUnreadCountTotal() }
+        .retryOnDbPoolFailure("PacketRepository.getUnreadCountTotal")
 
     // One-shot writes go through withDb so they register with the cross-transport merge drain barrier. The callback
     // is never replayed after it starts; callers needing retries must make that policy explicit where idempotency is
@@ -203,7 +212,7 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
         includeFiltered: Boolean,
         getNode: suspend (String?) -> Node,
     ): Flow<List<Message>> = dbManager
-        .observeCurrentDb { db ->
+        .observeCurrentDb("PacketRepository.getMessagesFrom") { db ->
             val dao = db.packetDao()
             val packetsFlow =
                 when {
@@ -489,7 +498,7 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
     }
 
     override fun getContactSettings(): Flow<Map<String, ContactSettings>> = dbManager
-        .observeCurrentDb { db -> db.packetDao().getContactSettings() }
+        .observeCurrentDb("PacketRepository.getContactSettings") { db -> db.packetDao().getContactSettings() }
         .map { map -> map.mapValues { it.value.toShared() } }
 
     override suspend fun getContactSettings(contact: String): ContactSettings =
@@ -507,9 +516,10 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
         withContext(dispatchers.io) { dbManager.withDb { it.packetDao().update(reaction) } }
     }
 
-    override fun getFilteredCountFlow(contactKey: String): Flow<Int> = dbManager.observeCurrentDb { db ->
-        db.packetDao().getFilteredCountFlow(contactKey)
-    }
+    override fun getFilteredCountFlow(contactKey: String): Flow<Int> =
+        dbManager.observeCurrentDb("PacketRepository.getFilteredCountFlow") { db ->
+            db.packetDao().getFilteredCountFlow(contactKey)
+        }
 
     override suspend fun getFilteredCount(contactKey: String): Int = dbManager.withReadDb {
         it.packetDao().getFilteredCount(contactKey)
@@ -578,12 +588,14 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
         sfpp_hash = sfppHash,
         xeddsaSigned = xeddsaSigned,
         ackProofStatus = ackProofStatus,
+        viaMqtt = viaMqtt,
+        transportMechanism = transportMechanism,
     )
 
     override fun searchMessages(query: String, contactKey: String?, getNode: (String?) -> Node): Flow<List<Message>> {
         val sanitized = sanitizeFtsQuery(query)
         if (sanitized.isBlank()) return flowOf(emptyList())
-        return dbManager.observeCurrentDb { db ->
+        return dbManager.observeCurrentDb("PacketRepository.searchMessages") { db ->
             kotlinx.coroutines.flow.flow {
                 val dao = db.packetDao()
                 val packets =

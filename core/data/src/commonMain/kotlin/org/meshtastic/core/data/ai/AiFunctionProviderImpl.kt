@@ -16,12 +16,14 @@
  */
 package org.meshtastic.core.data.ai
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
-import org.koin.core.annotation.Single
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.util.TimeConstants
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.PacketRepository
@@ -30,6 +32,7 @@ import org.meshtastic.core.repository.ServiceRepository
 import org.meshtastic.core.repository.usecase.SendMessageOutcome
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.proto.Constants
+import org.meshtastic.sdk.ConnectionState
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -38,7 +41,8 @@ import kotlin.time.Duration.Companion.seconds
  * use cases.
  */
 @Suppress("TooManyFunctions")
-@Single(binds = [AiFunctionProvider::class])
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class AiFunctionProviderImpl(
     private val serviceRepository: ServiceRepository,
     private val nodeRepository: NodeRepository,
@@ -104,6 +108,12 @@ class AiFunctionProviderImpl(
                         SendMessageResult.InvalidArgument(
                             "That conversation is retired: its channel is no longer on the radio.",
                         )
+
+                    SendMessageOutcome.TransparentMode ->
+                        SendMessageResult.NotConnected(
+                            "The connected node is in transparent mode, so it cannot send messages. " +
+                                "Turn transparent mode off in the app first.",
+                        )
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -118,7 +128,7 @@ class AiFunctionProviderImpl(
         val totalCount = nodeRepository.totalNodeCount.first()
         val ourNode = nodeRepository.ourNodeInfo.value
         val batteryLevel = ourNode?.batteryLevel?.takeIf { it in 1..MAX_BATTERY_LEVEL }
-        val nodeName = ourNode?.user?.long_name?.takeIf { it.isNotBlank() }
+        val nodeName = ourNode?.effectiveLongName?.takeIf { it.isNotBlank() }
 
         MeshStatusResult(
             connectionState = connectionState.name,
@@ -141,7 +151,7 @@ class AiFunctionProviderImpl(
                 nodeMap.values.map { node ->
                     NodeSummary(
                         id = NodeAddress.numToDefaultId(node.num),
-                        name = node.user.long_name.takeIf { it.isNotBlank() } ?: "Node ${node.num}",
+                        name = node.effectiveLongName.takeIf { it.isNotBlank() } ?: "Node ${node.num}",
                         batteryLevel = node.deviceMetrics.battery_level?.coerceIn(0, MAX_BATTERY_LEVEL),
                         lastHeard = node.lastHeard.toLong() * TimeConstants.MS_PER_SEC,
                         isOnline = node.isOnline,
@@ -194,7 +204,7 @@ class AiFunctionProviderImpl(
                     firmwareVersion = ourNode.metadata?.firmware_version ?: "Unknown",
                     batteryLevel = ourNode.deviceMetrics.battery_level?.coerceIn(0, MAX_BATTERY_LEVEL),
                     chargingStatus = "UNKNOWN",
-                    deviceName = ourNode.user.long_name.takeIf { it.isNotBlank() },
+                    deviceName = ourNode.effectiveLongName.takeIf { it.isNotBlank() },
                     isActive = serviceRepository.connectionState.value == ConnectionState.Connected,
                 )
             GetDeviceStatusResult.Success(deviceStatus)
@@ -236,7 +246,7 @@ class AiFunctionProviderImpl(
                 NodeDetails(
                     id = NodeAddress.numToDefaultId(node.num),
                     userId = node.user.id,
-                    name = node.user.long_name.takeIf { it.isNotBlank() } ?: "Node ${node.num}",
+                    name = node.effectiveLongName.takeIf { it.isNotBlank() } ?: "Node ${node.num}",
                     batteryLevel = node.deviceMetrics.battery_level?.coerceIn(0, MAX_BATTERY_LEVEL),
                     voltage = node.deviceMetrics.voltage,
                     hardwareModel = node.metadata?.hw_model?.name ?: "Unknown",
@@ -367,7 +377,7 @@ class AiFunctionProviderImpl(
                 val channelSet = radioConfigRepository.channelSetFlow.first()
                 val summaries = messages.map { msg ->
                     MessageSummary(
-                        senderName = msg.node.user.long_name.takeIf { it.isNotBlank() } ?: "Node ${msg.node.num}",
+                        senderName = msg.node.effectiveLongName.takeIf { it.isNotBlank() } ?: "Node ${msg.node.num}",
                         text = msg.text,
                         contactName = resolveContactDisplayName(msg, channelSet),
                         receivedTime = msg.receivedTime,
@@ -407,7 +417,7 @@ class AiFunctionProviderImpl(
                     } else {
                         val userId = lastPacket.from ?: ""
                         val node = nodeMap.values.find { it.user.id == userId }
-                        node?.user?.long_name?.takeIf { it.isNotBlank() } ?: "Unknown"
+                        node?.effectiveLongName?.takeIf { it.isNotBlank() } ?: "Unknown"
                     }
 
                 ContactUnread(
@@ -533,7 +543,7 @@ class AiFunctionProviderImpl(
 
         /**
          * Protobuf framing a text message costs inside the `Data` envelope that
-         * [org.meshtastic.core.data.manager.CommandSenderImpl.sendData] size-checks:
+         * [org.meshtastic.core.data.manager.PacketHandlerImpl.sendData] size-checks:
          * * `portnum` tag + varint value: 2 bytes
          * * `payload` tag: 1 byte
          * * `payload` length varint: 2 bytes (any payload of 128 bytes or more)
@@ -544,7 +554,7 @@ class AiFunctionProviderImpl(
         /**
          * Largest text message (UTF-8 bytes, not characters) that survives the send path.
          *
-         * `Constants.DATA_PAYLOAD_LEN` is 233, and `CommandSenderImpl.sendData` applies it to the **whole encoded
+         * `Constants.DATA_PAYLOAD_LEN` is 233, and `PacketHandlerImpl.sendData` applies it to the **whole encoded
          * `Data` proto** via `Data.ADAPTER.isWithinSizeLimit`, not to the `payload` field alone — so the text budget is
          * 233 less [TEXT_DATA_ENVELOPE_BYTES]. Checking it here returns `InvalidArgument` before the send path runs, so
          * an over-long message is never written to history.
@@ -558,7 +568,11 @@ private val ConnectionState.name: String
     get() =
         when (this) {
             ConnectionState.Connected -> "CONNECTED"
-            ConnectionState.Connecting -> "CONNECTING"
+            is ConnectionState.Connecting -> "CONNECTING"
+            is ConnectionState.Configuring -> "CONFIGURING"
+            is ConnectionState.Reconnecting -> "RECONNECTING"
+            is ConnectionState.DeviceSleeping -> "DEVICE_SLEEP"
+            ConnectionState.Disconnecting -> "DISCONNECTING"
+            is ConnectionState.Failed -> "FAILED"
             ConnectionState.Disconnected -> "DISCONNECTED"
-            ConnectionState.DeviceSleep -> "DEVICE_SLEEP"
         }

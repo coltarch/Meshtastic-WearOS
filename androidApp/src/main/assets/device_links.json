@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-14T00:56:18.000Z",
+  "generatedAt": "2026-12-09T18:24:24.000Z",
   "source": "https://msh.to/api/urls",
   "links": [
     {
@@ -4060,7 +4060,7 @@
       "description": "Seeed Wio Tracker L2 Pro",
       "type": "vendor",
       "targets": [
-        "seeed_wio_tracker_L2-tft"
+        "seeed_wio_tracker_L2"
       ],
       "hwModels": [
         137
@@ -4101,6 +4101,146 @@
         "GB",
         "US"
       ]
+    },
+    {
+      "shortCode": "heltec-rcc6",
+      "url": "https://msh.to/heltec-rcc6",
+      "description": "Radiocore C6",
+      "type": "vendor",
+      "targets": [
+        "heltec-rcc6"
+      ],
+      "hwModels": [
+        143
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "heltec-rc32",
+      "url": "https://msh.to/heltec-rc32",
+      "description": "Radiocore S3",
+      "type": "vendor",
+      "targets": [
+        "heltec-rc32"
+      ],
+      "hwModels": [
+        141
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "heltec-rc52",
+      "url": "https://msh.to/heltec-rc52",
+      "description": "Radiocore nRF52",
+      "type": "vendor",
+      "targets": [
+        "heltec-rc52"
+      ],
+      "hwModels": [
+        142
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "axiometa-genesis-mini",
+      "url": "https://msh.to/axiometa-genesis-mini",
+      "description": "Axiometa Genesis Mini",
+      "type": "vendor",
+      "targets": [
+        "axiometa-genesis-mini"
+      ],
+      "hwModels": [
+        148
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "rak_wismesh_pod",
+      "url": "https://msh.to/rak_wismesh_pod",
+      "description": "WisMesh Pod",
+      "type": "vendor",
+      "targets": [
+        "rak_wismesh_pod"
+      ],
+      "hwModels": [
+        105
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "station-g3",
+      "url": "https://msh.to/station-g3",
+      "description": "Station G3",
+      "type": "vendor",
+      "targets": [
+        "station-g3"
+      ],
+      "hwModels": [
+        134
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "heltec-mesh-pocket-v2",
+      "url": "https://msh.to/heltec-mesh-pocket-v2",
+      "description": "Heltec MeshPocket V2",
+      "type": "vendor",
+      "targets": [
+        "heltec-mesh-pocket-v2"
+      ],
+      "hwModels": [
+        152
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "t-echo-card",
+      "url": "https://msh.to/t-echo-card",
+      "description": "T-Echo-Card",
+      "type": "vendor",
+      "targets": [
+        "t-echo-card"
+      ],
+      "hwModels": [
+        136
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "t-impulse-plus",
+      "url": "https://msh.to/t-impulse-plus",
+      "description": "T-Impulse Plus",
+      "type": "vendor",
+      "targets": [
+        "t-impulse-plus"
+      ],
+      "hwModels": [
+        135
+      ],
+      "marketplace": null,
+      "regions": null
+    },
+    {
+      "shortCode": "thinknode_m8",
+      "url": "https://msh.to/thinknode_m8",
+      "description": "ThinkNode M8",
+      "type": "vendor",
+      "targets": [
+        "thinknode_m8"
+      ],
+      "hwModels": [
+        130
+      ],
+      "marketplace": null,
+      "regions": null
     }
   ]
 }

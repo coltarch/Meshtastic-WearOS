@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.Usage
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -34,6 +36,18 @@ java {
 
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_21 } }
 
+// The conventions see AGP, KGP and friends as compileOnly, so TestKit fixtures get them from here instead. It
+// extends compileOnly rather than re-declaring the list, and stays off the jar's runtime classpath.
+val testkitPlugins by configurations.registering {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    extendsFrom(configurations.compileOnly.get())
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+    }
+}
+
 dependencies {
     // This allows the use of the 'libs' type-safe accessor in the Kotlin source of the plugins
     implementation(files(libs.javaClass.superclass.protectionDomain.codeSource.location))
@@ -51,8 +65,9 @@ dependencies {
     compileOnly(libs.dokka.gradlePlugin)
     compileOnly(libs.firebase.crashlytics.gradlePlugin)
     compileOnly(libs.google.services.gradlePlugin)
-    compileOnly(libs.koin.gradlePlugin)
     compileOnly(libs.kover.gradlePlugin)
+    compileOnly(libs.koin.gradlePlugin)
+    compileOnly(libs.metro.gradlePlugin)
     // Mokkery needs `implementation` because convention plugins reference its types at compile time
     implementation(libs.mokkery.gradlePlugin)
     compileOnly(libs.kotlin.gradlePlugin)
@@ -63,6 +78,11 @@ dependencies {
     compileOnly(libs.aboutlibraries.gradlePlugin)
 
     detektPlugins(libs.detekt.formatting)
+
+    testImplementation(gradleTestKit())
+    testImplementation(kotlin("test"))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks {
@@ -70,6 +90,15 @@ tasks {
         enableStricterValidation = true
         failOnWarning = true
     }
+    test {
+        useJUnitPlatform()
+        systemProperty(
+            "meshtastic.versionCatalog",
+            layout.projectDirectory.file("../../gradle/libs.versions.toml").asFile.canonicalPath,
+        )
+        inputs.file("../../gradle/libs.versions.toml")
+    }
+    pluginUnderTestMetadata { pluginClasspath.from(testkitPlugins) }
 }
 
 // Isolated Projects forbids reaching into another project; ".." escapes the included build
@@ -155,6 +184,10 @@ gradlePlugin {
             id = "meshtastic.analytics"
             implementationClass = "AnalyticsConventionPlugin"
         }
+        register("meshtasticMetro") {
+            id = "meshtastic.metro"
+            implementationClass = "MetroConventionPlugin"
+        }
         register("meshtasticKoin") {
             id = "meshtastic.koin"
             implementationClass = "KoinConventionPlugin"
@@ -186,6 +219,16 @@ gradlePlugin {
         register("kmpLibraryCompose") {
             id = "meshtastic.kmp.library.compose"
             implementationClass = "KmpLibraryComposeConventionPlugin"
+        }
+
+        register("kmpWeb") {
+            id = "meshtastic.kmp.web"
+            implementationClass = "KmpWebConventionPlugin"
+        }
+
+        register("webApplication") {
+            id = "meshtastic.web.application"
+            implementationClass = "WebApplicationConventionPlugin"
         }
 
         register("kmpFeature") {

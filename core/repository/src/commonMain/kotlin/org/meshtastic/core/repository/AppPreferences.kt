@@ -92,6 +92,11 @@ interface UiPrefs {
 
     fun setAppIntroCompleted(completed: Boolean)
 
+    /** Node numbers of the radios the radio setup has already opened for on its own. */
+    val radioSetupOfferedNodes: StateFlow<Set<Int>>
+
+    fun markRadioSetupOffered(nodeNum: Int)
+
     val theme: StateFlow<Int>
 
     fun setTheme(value: Int)
@@ -161,6 +166,14 @@ interface UiPrefs {
 
     /** Records a notification key after the platform notification has been scheduled successfully. */
     fun recordFirmwareUpdateNotificationKey(key: String)
+
+    /** Node nums the user chose to keep from the node list's unheard banner, so it stops offering them. */
+    val keptUnheardNodes: StateFlow<Set<Int>>
+
+    fun keepUnheardNodes(nodeNums: Set<Int>)
+
+    /** Drops [nodeNums] from [keptUnheardNodes], so the banner offers them again if they go unheard later. */
+    fun forgetKeptUnheardNodes(nodeNums: Set<Int>)
 
     fun shouldProvideNodeLocation(nodeNum: Int): StateFlow<Boolean>
 
@@ -332,6 +345,11 @@ interface MapPrefs {
 
     /** Load the complete persisted camera, or null before the map has ever been positioned. */
     suspend fun awaitCameraPosition(): MapCameraPosition?
+
+    /** True once the user has dismissed the mesh view's first-run coaching. */
+    val meshHudCoachSeen: StateFlow<Boolean>
+
+    fun setMeshHudCoachSeen(seen: Boolean)
 }
 
 data class MapCameraPosition(val latitude: Double, val longitude: Double, val zoom: Double)
@@ -360,6 +378,9 @@ interface MapTileProviderPrefs {
 /** Reactive interface for radio settings. */
 interface RadioPrefs {
     val devAddr: StateFlow<String?>
+
+    /** The saved address once the store has loaded; [devAddr] reads null until then. */
+    suspend fun awaitDevAddr(): String?
 
     /** The persisted user-visible name of the connected device (e.g. "Meshtastic_1234"). */
     val devName: StateFlow<String?>
@@ -506,4 +527,21 @@ interface MeshBeaconPrefs {
     val storedBeacons: StateFlow<List<String>>
 
     fun setStoredBeacons(records: List<String>)
+}
+
+/** What the label print sheet remembers between uses. */
+interface LabelPrintPrefs {
+    /** Length of the die-cut labels loaded, in millimeters. */
+    val labelLengthMm: StateFlow<Int>
+
+    fun setLabelLengthMm(millimeters: Int)
+
+    /** Address of the printer used last, or null before one was picked. */
+    val printerAddress: StateFlow<String?>
+
+    fun setPrinterAddress(address: String?)
+
+    companion object {
+        const val DEFAULT_LABEL_LENGTH_MM = 40
+    }
 }

@@ -1,7 +1,7 @@
 ---
 title: Arendaja logid
 nav_order: 22
-last_updated: 2026-09-28
+last_updated: 2026-11-15
 description: Vaata ja ekspordi rakenduse arendajalogi rakenduse seest ning lisa GitHubi probleemile jäädvustus vigade diagnoosimiseks – adb-d pole vaja.
 aliases:
   - arendaja-logid
@@ -20,12 +20,22 @@ If you're filing an issue, export your logs (see [Exporting](#exporting)) and at
 
 ## The two tabs
 
-Arendajapaneelil on kaks vahekaarti:
+The Debug Panel has three tabs:
 
-- **Paketid** – dekodeeritud võrguliiklus, mida raadio on saatnud ja vastu võtnud (protokollitasemel sõnumid). Useful for diagnosing mesh and routing behavior.
+- **Packets** — the decoded mesh traffic your node has sent and received (protocol-level messages). Useful for diagnosing mesh and routing behavior.
 - **App logs** — the app's own diagnostic log (Android _logcat_), including warnings, errors, and stack traces from the app itself. This is usually what a bug report needs.
+- **Mirror** — a live view of the connected node's screen with remote controls; see [Mirror](#mirror).
 
-Each tab has its own **export** button and produces its own file, so you can grab whichever is relevant — or both.
+The **Packets** and **App logs** tabs each have their own **export** button and produce their own file, so you can grab whichever is relevant — or both.
+
+## Viewing packets
+
+The **Packets** tab lists each logged packet; tap one to expand it, including its decoded payload where there is one.
+
+- **Search** — type in **Search in logs…** to highlight matches, and step between them with the arrows.
+- **Filters** — add your own text filters, or pick from **Preset Filters**: your own node ID, the broadcast address `!ffffffff`, `decoded`, today's date, and each port name. The match toggle switches between matching any filter and matching all of them.
+- **Settings** — the gear icon shows **Store mesh logs**, which turns writing packets to the log on or off, and **MeshLog retention period**, from one hour to a year, or **Never delete logs**.
+- **Clear Logs** — the delete icon removes every stored packet, after you confirm.
 
 ## Viewing app logs
 
@@ -36,6 +46,18 @@ The **App logs** tab shows the most recent log lines from **this app only** — 
 - **Värskenda** – värskendamise ikoon loeb uuesti viimased logid.
 
 Error and warning lines are tinted so problems stand out.
+
+## Mirror
+
+The **Mirror** tab shows the screen of the connected node. It reads **Not connected to a device.** with no connection, and **Screen mirroring needs newer firmware** when the node does not report a display; the D-pad still sends keys in that case.
+
+- **Mirror off / Mirroring** — the switch streams the screen continuously, and **Refresh** fetches one frame. On an e-ink display prefer **Refresh**, since the screen updates slowly.
+- **D-pad** — arrow keys, **OK**, and **Back** press the node's buttons.
+- **Keyboard** — the **Keyboard** chip captures keys: arrows navigate, Enter is OK, Esc is back, and typed text reaches the node. On a node without a touch panel, tapping the mirrored screen toggles it too. On a touch-capable node, a tap or touch & hold on the image sends a touch, and a swipe sends one direction.
+
+Mirroring stops when you leave the tab, and the controls are off on a managed node.
+
+Mirroring needs firmware newer than 2.8.2 on a node running BaseUI. InkHUD nodes can't be mirrored, and Meshtastic UI (MUI) nodes only on firmware built with MUI mirroring, which no release enables, and only on boards that can also run BaseUI. An MUI node streams to one connection at a time, so a second app gets no picture until the first stops.
 
 ## Eksportimine
 
@@ -52,4 +74,4 @@ Töölauarakendusel puudub süsteemi logcat, seega kuvatakse vahekaardil **Raken
 ## Seotud teemad
 
 - [Abi ja rakendusesisesed dokumendid](help-and-docs) — selle dokumentatsiooni lugemine rakenduses võrguühenduseta
-- [Connections](connections) — if the problem is getting connected to your radio in the first place
+- [Connections](connections) — if the problem is getting connected to your node in the first place

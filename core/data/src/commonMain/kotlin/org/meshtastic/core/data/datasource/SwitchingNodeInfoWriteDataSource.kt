@@ -16,15 +16,19 @@
  */
 package org.meshtastic.core.data.datasource
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.withContext
-import org.koin.core.annotation.Single
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.entity.MetadataEntity
 import org.meshtastic.core.database.entity.MyNodeEntity
 import org.meshtastic.core.database.entity.NodeEntity
 import org.meshtastic.core.di.CoroutineDispatchers
 
-@Single
+@Suppress("TooManyFunctions") // One method per persisted node field; the count tracks the schema.
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class SwitchingNodeInfoWriteDataSource(
     private val dbManager: DatabaseProvider,
     private val dispatchers: CoroutineDispatchers,
@@ -65,6 +69,10 @@ class SwitchingNodeInfoWriteDataSource(
 
     override suspend fun setNodeNotes(num: Int, notes: String) {
         withContext(dispatchers.io) { dbManager.withDb { it.nodeInfoDao().setNodeNotes(num, notes) } }
+    }
+
+    override suspend fun setNodeDisplayName(num: Int, displayName: String) {
+        withContext(dispatchers.io) { dbManager.withDb { it.nodeInfoDao().setNodeDisplayName(num, displayName) } }
     }
 
     override suspend fun markAllHeardOnCurrentLora() {

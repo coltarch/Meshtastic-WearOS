@@ -12,7 +12,7 @@ You are an expert Android/KMP engineer. Maintain architectural boundaries, use M
   - `.skills/kmp-architecture/` - Expect/actual, source-sets, conventions.
   - `.skills/compose-ui/` - Adaptive UI, **String Resources (consult strings-index.txt first)**.
   - `.skills/design-standards/` - **Visual design standards** (brand colors, M3 tokens, MeshtasticIcons, accessibility); upstream `meshtastic/design` is source of truth.
-  - `.skills/navigation-and-di/` - Navigation 3 & Koin annotations.
+  - `.skills/navigation-and-di/` - Navigation 3 & Metro dependency injection.
   - `.skills/testing-ci/` - Validation commands, **CI Architecture**.
   - `.skills/ci-cost-control/` - **CI Budgeting & Monitoring**.
   - `.skills/implement-feature/` - Feature workflow.
@@ -28,6 +28,7 @@ You are an expert Android/KMP engineer. Maintain architectural boundaries, use M
 - **Bootstrap First:** Run the mandatory bootstrap steps in `.skills/project-overview/SKILL.md` before any build.
 - **Plans:** Plans for complex refactors go in `.agent_plans/` (git-ignored).
 - **Baseline Verification:** Always run: `./gradlew spotlessApply spotlessCheck detekt detektTypeResolved assembleDebug test allTests`
+- **Web Verification:** The wasmJs target is opt-in. When a change touches `webApp` or a module that applies `meshtastic.kmp.web`, also run `./gradlew wasmJsBrowserTest :webApp:compileProductionExecutableKotlinWasmJs -Pmeshtastic.web=true -Dorg.gradle.isolated-projects=false`; the web build needs Isolated Projects off, every other build keeps it on.
 </process_essentials>
 
 <rules>

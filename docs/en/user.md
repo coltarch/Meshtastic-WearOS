@@ -7,7 +7,7 @@ has_children: true
 
 # User Guide
 
-Documentation for using the Meshtastic Android and Desktop app.
+Documentation for using the Meshtastic Android, Desktop and web app.
 
 ## What's New in the Docs
 
@@ -17,23 +17,23 @@ Documentation for using the Meshtastic Android and Desktop app.
 Keep the last 5–8 entries and archive older ones by removing them.
 -->
 
-**September 2026** — [Notifications](user/notifications) — A new page lists every notification category, what each opens when tapped, when a message stays quiet, and what a message notification lets you do from the shade or a watch.
+**November 2026** — [Nodes](user/nodes) — **Share Contact** and **Share Channels** can print a name tag or a channel label on a Niimbot D110 label printer.
 
-**September 2026** — [Nodes](user/nodes) — Nodes your node has not heard since its LoRa settings changed now carry an orange marker, a **Hide unheard nodes** filter, and a banner whose **Remove** action deletes them in bulk.
+**November 2026** — [Home Screen Widget](user/widget) — A Telemetry widget shows one node's environment, air quality and power readings as tiles.
 
-**September 2026** — [Settings — Radio & User](user/settings-radio-user) — Lockdown's debug-port lock is not reversible from the app, Managed Mode locks the whole configuration list, and the preset list is filtered to what your region permits.
+**November 2026** — [MQTT](user/mqtt) — A root topic can use letters in any script, and the field names the rules that would make the node reject one.
 
-**September 2026** — [Local Mesh Discovery](user/discovery) — Signal colours are relative to the preset's demodulation floor rather than fixed thresholds, and a beacon's broadcast targets always hold at least one row.
+**November 2026** — [Connections](user/connections) — A connect code can be scanned from the **Connect** tab or read from an NFC tag, and a PIN with a leading zero is ignored.
 
-**September 2026** — [Nodes](user/nodes) — Nodes on firmware 2.8 show signed and verified identity icons in place of the PKI lock, and **Signed only** and **Encrypted only** filters join the node list and the map.
+**November 2026** — [Connections](user/connections) — A node with no region opens a guided setup for its region, preset, name, and nearby meshes.
 
-**September 2026** — [Map & Waypoints](user/map-and-waypoints) — Offline terrain (hillshade and contours) can be downloaded on Google Play, F-Droid, and Desktop.
+**November 2026** — [Firmware Updates](user/firmware) — The firmware screen shows the nRF52 bootloader version a node reports, and an outdated bootloader can be upgraded over Bluetooth.
 
-**August 2026** — [Local Mesh Discovery](user/discovery) — Mesh Beacon advertises the region and preset your radio actually uses, requires a region and a standard modem preset before it will broadcast, and hides invitations to channels your radio already has.
+**November 2026** — [Messages & Channels](user/messages-and-channels) — **Share Channels** offers Replace or Add on the code itself, and an Add import shows how many channel slots are in use.
 
-**August 2026** — [Map & Waypoints](user/map-and-waypoints) — Filter the map by node role and by how a node was heard, from a new filter sheet.
+**November 2026** — [Node Metrics](user/node-metrics) — A traceroute request reads **Waiting for response**, **No Response**, or **Rate limited**, MQTT hops are marked, and environment readings chart one unit per chart.
 
-**August 2026** — [Map & Waypoints](user/map-and-waypoints) — Every map layer and overlay now has its own opacity slider.
+**November 2026** — [Map & Waypoints](user/map-and-waypoints) — On an Android XR headset, a 3D terrain table shows the mesh with base map, contours, buildings, and links.
 
 <!-- WHATS_NEW_END -->
 

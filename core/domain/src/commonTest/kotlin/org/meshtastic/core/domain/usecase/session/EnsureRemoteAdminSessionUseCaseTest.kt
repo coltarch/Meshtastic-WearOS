@@ -21,217 +21,136 @@ import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.everySuspend
-import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import dev.mokkery.verify.VerifyMode.Companion.exactly
 import dev.mokkery.verifySuspend
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import okio.ByteString
 import org.meshtastic.core.common.di.asServiceScope
-import org.meshtastic.core.model.ConnectionState
-import org.meshtastic.core.model.SessionStatus
-import org.meshtastic.core.repository.RadioController
-import org.meshtastic.core.repository.ServiceRepository
-import org.meshtastic.core.repository.SessionManager
+import org.meshtastic.core.repository.RadioInterfaceService
+import org.meshtastic.core.repository.RadioSessionContext
+import org.meshtastic.core.testing.FakeServiceRepository
+import org.meshtastic.proto.DeviceMetadata
+import org.meshtastic.proto.Routing
+import org.meshtastic.sdk.AdminApi
+import org.meshtastic.sdk.AdminResult
+import org.meshtastic.sdk.AdminSessionStatus
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.NodeId
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnsureRemoteAdminSessionUseCaseTest {
-
-    private val destNum = 0xCAFE
-
-    private fun stubSessionManager(
-        initialStatus: SessionStatus = SessionStatus.NoSession,
-        refreshFlow: MutableSharedFlow<Int> = MutableSharedFlow(extraBufferCapacity = 8),
-    ): SessionManager {
-        val mgr = mock<SessionManager>(MockMode.autofill)
-        every { mgr.observeSessionStatus(any()) } returns flowOf(initialStatus)
-        every { mgr.sessionRefreshFlow } returns refreshFlow
-        every { mgr.getPasskey(any()) } returns ByteString.EMPTY
-        return mgr
-    }
-
-    private fun connectedRepo(state: ConnectionState = ConnectionState.Connected): ServiceRepository {
-        val repo = mock<ServiceRepository>(MockMode.autofill)
-        every { repo.connectionState } returns MutableStateFlow(state)
-        return repo
+    @Test
+    fun disconnectedDoesNotRequestMetadata() = runTest {
+        val fixture = fixture()
+        fixture.service.setConnectionState(ConnectionState.Disconnected)
+        assertEquals(EnsureSessionResult.Disconnected, fixture.ensure(DEST.raw))
+        verifySuspend(exactly(0)) { fixture.admin.getDeviceMetadata() }
     }
 
     @Test
-    fun `returns Disconnected without dispatching when not connected`() = runTest {
-        val sessionManager = stubSessionManager()
-        val controller = mock<RadioController>(MockMode.autofill)
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(
-                sessionManager,
-                controller,
-                connectedRepo(ConnectionState.Disconnected),
-                this.asServiceScope(),
-            )
-
-        val result = useCase(destNum)
-
-        assertEquals(EnsureSessionResult.Disconnected, result)
+    fun activeSdkSessionDoesNotRequestMetadata() = runTest {
+        val fixture = fixture()
+        fixture.status.value = ACTIVE
+        assertEquals(EnsureSessionResult.AlreadyActive, fixture.ensure(DEST.raw))
+        verifySuspend(exactly(0)) { fixture.admin.getDeviceMetadata() }
     }
 
     @Test
-    fun `returns AlreadyActive without dispatching when status already Active`() = runTest {
-        val active = SessionStatus.Active(Clock.System.now())
-        val sessionManager = stubSessionManager(initialStatus = active)
-        val controller = mock<RadioController>(MockMode.autofill)
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        val result = useCase(destNum)
-
-        assertEquals(EnsureSessionResult.AlreadyActive, result)
-    }
-
-    @Test
-    fun `dispatches metadata request and returns Refreshed when refresh flow emits`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        // Simulate the radio responding by emitting on the refresh flow when the metadata request fires.
-        everySuspend { controller.refreshMetadata(any()) } calls { refresh.tryEmit(destNum) }
-
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        val result = useCase(destNum)
-
-        assertEquals(EnsureSessionResult.Refreshed, result)
-        verifySuspend { controller.refreshMetadata(destNum) }
-    }
-
-    @Test
-    fun `accepts a valid refresh arriving after the former ten second deadline`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        everySuspend { controller.refreshMetadata(any()) } returns Unit
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        var observed: EnsureSessionResult? = null
-        val job = launch { observed = useCase(destNum) }
-        runCurrent()
-        // Keep the emission late while deriving the boundary from the production UX deadline.
-        advanceTimeBy(EnsureRemoteAdminSessionUseCase.UX_TIMEOUT.inWholeMilliseconds - 1.seconds.inWholeMilliseconds)
-        refresh.emit(destNum)
-        advanceUntilIdle()
-        job.join()
-
-        assertEquals(EnsureSessionResult.Refreshed, observed)
-        verifySuspend { controller.refreshMetadata(destNum) }
-    }
-
-    @Test
-    fun `returns Timeout when no refresh arrives within deadline`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        everySuspend { controller.refreshMetadata(any()) } returns Unit
-
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        var observed: EnsureSessionResult? = null
-        val job = launch { observed = useCase(destNum) }
-        advanceTimeBy(EnsureRemoteAdminSessionUseCase.UX_TIMEOUT.inWholeMilliseconds + 100)
-        advanceUntilIdle()
-        job.join()
-
-        assertEquals(EnsureSessionResult.Timeout, observed)
-    }
-
-    @Test
-    fun `canceling one caller keeps the shared ensure alive for another caller`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        var dispatches = 0
-        everySuspend { controller.refreshMetadata(any()) } calls { dispatches++ }
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        val firstCaller = launch { useCase(destNum) }
-        runCurrent()
-        val secondCaller = async { useCase(destNum) }
+    fun concurrentCallsShareTheTypedMetadataRequest() = runTest {
+        val fixture = fixture()
+        val reply = CompletableDeferred<AdminResult<DeviceMetadata>>()
+        everySuspend { fixture.admin.getDeviceMetadata() } calls { reply.await() }
+        val first = async { fixture.ensure(DEST.raw) }
+        val second = async { fixture.ensure(DEST.raw) }
         runCurrent()
 
-        firstCaller.cancelAndJoin()
-        assertEquals(1, dispatches)
-        refresh.emit(destNum)
-        runCurrent()
-
-        assertEquals(EnsureSessionResult.Refreshed, secondCaller.await())
-        assertEquals(1, dispatches)
-    }
-
-    @Test
-    fun `completed ensure is not reused by a later caller`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        var dispatches = 0
-        everySuspend { controller.refreshMetadata(any()) } calls { dispatches++ }
-        val useCase =
-            EnsureRemoteAdminSessionUseCase(sessionManager, controller, connectedRepo(), this.asServiceScope())
-
-        val first = async { useCase(destNum) }
-        runCurrent()
-        refresh.emit(destNum)
-        runCurrent()
+        fixture.status.value = ACTIVE
+        reply.complete(AdminResult.Success(DeviceMetadata.Builder().build()))
         assertEquals(EnsureSessionResult.Refreshed, first.await())
-
-        val second = async { useCase(destNum) }
-        runCurrent()
-        assertEquals(2, dispatches)
-        refresh.emit(destNum)
-        runCurrent()
-
         assertEquals(EnsureSessionResult.Refreshed, second.await())
+        verifySuspend(exactly(1)) { fixture.admin.getDeviceMetadata() }
     }
 
     @Test
-    fun `departed ensure is not reused after reconnect`() = runTest {
-        val refresh = MutableSharedFlow<Int>(extraBufferCapacity = 8)
-        val sessionManager = stubSessionManager(refreshFlow = refresh)
-        val controller = mock<RadioController>(MockMode.autofill)
-        var dispatches = 0
-        everySuspend { controller.refreshMetadata(any()) } calls { dispatches++ }
-        val connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Connected)
-        val repository = mock<ServiceRepository>(MockMode.autofill)
-        every { repository.connectionState } returns connectionState
-        val useCase = EnsureRemoteAdminSessionUseCase(sessionManager, controller, repository, this.asServiceScope())
+    fun metadataWithoutAUsableSessionDoesNotOpenAdmin() = runTest {
+        val fixture = fixture()
+        everySuspend { fixture.admin.getDeviceMetadata() } returns AdminResult.Success(DeviceMetadata.Builder().build())
+        assertEquals(EnsureSessionResult.Timeout, fixture.ensure(DEST.raw))
+    }
 
-        val departed = async { useCase(destNum) }
+    @Test
+    fun retiredSdkSessionCannotAuthorizeReplacement() = runTest {
+        val fixture = fixture()
+        val reply = CompletableDeferred<AdminResult<DeviceMetadata>>()
+        everySuspend { fixture.admin.getDeviceMetadata() } calls { reply.await() }
+        val result = async { fixture.ensure(DEST.raw) }
         runCurrent()
-        assertEquals(1, dispatches)
-        connectionState.value = ConnectionState.Disconnected
-        runCurrent()
-        assertEquals(EnsureSessionResult.Disconnected, departed.await())
+        fixture.session.value = SESSION.copy(generation = 2)
+        fixture.status.value = ACTIVE
+        reply.complete(AdminResult.Success(DeviceMetadata.Builder().build()))
+        assertEquals(EnsureSessionResult.Disconnected, result.await())
+    }
 
-        connectionState.value = ConnectionState.Connected
-        val reconnected = async { useCase(destNum) }
-        runCurrent()
-        assertEquals(2, dispatches, "Reconnect must dispatch a new metadata request")
-        refresh.emit(destNum)
-        runCurrent()
+    @Test
+    fun sdkAuthorizationFailureRemainsActionable() = runTest {
+        val fixture = fixture()
+        everySuspend { fixture.admin.getDeviceMetadata() } returns AdminResult.Unauthorized
+        assertEquals(
+            EnsureSessionResult.Rejected(Routing.Error.ADMIN_PUBLIC_KEY_UNAUTHORIZED.value),
+            fixture.ensure(DEST.raw),
+        )
+    }
 
-        assertEquals(EnsureSessionResult.Refreshed, reconnected.await())
+    @Test
+    fun `a rate limited answer is rejected with the rate limit error`() = runTest {
+        val fixture = fixture()
+        everySuspend { fixture.admin.getDeviceMetadata() } returns AdminResult.RateLimited
+        assertEquals(
+            EnsureSessionResult.Rejected(Routing.Error.RATE_LIMIT_EXCEEDED.value),
+            fixture.ensure(DEST.raw),
+        )
+    }
+
+    private fun TestScope.fixture(): Fixture {
+        val session = MutableStateFlow<RadioSessionContext?>(SESSION)
+        val status = MutableStateFlow<AdminSessionStatus>(AdminSessionStatus.NoSession)
+        val radio = mock<RadioInterfaceService>(MockMode.autofill)
+        val admin = mock<AdminApi>(MockMode.autofill)
+        every { radio.activeSession } returns session
+        every { radio.isSessionActive(SESSION) } calls { session.value == SESSION }
+        every { radio.adminForSession(SESSION) } returns admin
+        every { radio.adminSessionStatus(DEST) } returns status
+        every { admin.forNode(DEST) } returns admin
+        val service = FakeServiceRepository().apply { setConnectionState(ConnectionState.Connected) }
+        return Fixture(
+            EnsureRemoteAdminSessionUseCase(radio, service, backgroundScope.asServiceScope()),
+            admin,
+            service,
+            status,
+            session,
+        )
+    }
+
+    private data class Fixture(
+        val ensure: EnsureRemoteAdminSessionUseCase,
+        val admin: AdminApi,
+        val service: FakeServiceRepository,
+        val status: MutableStateFlow<AdminSessionStatus>,
+        val session: MutableStateFlow<RadioSessionContext?>,
+    )
+
+    private companion object {
+        val SESSION = RadioSessionContext(1, "tselected")
+        val DEST = NodeId(1234)
+        val ACTIVE = AdminSessionStatus.Active(Instant.fromEpochSeconds(1), Instant.fromEpochSeconds(151))
     }
 }

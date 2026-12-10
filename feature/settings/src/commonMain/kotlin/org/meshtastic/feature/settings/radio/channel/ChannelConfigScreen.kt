@@ -16,11 +16,6 @@
  */
 package org.meshtastic.feature.settings.radio.channel
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,21 +34,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.Capabilities
 import org.meshtastic.core.model.Channel
+import org.meshtastic.core.model.util.withOnWirePrecision
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.add
 import org.meshtastic.core.resources.cancel
@@ -75,6 +72,7 @@ import org.meshtastic.feature.settings.radio.channel.component.ChannelLegend
 import org.meshtastic.feature.settings.radio.channel.component.ChannelLegendDialog
 import org.meshtastic.feature.settings.radio.channel.component.ChannelPskEditState
 import org.meshtastic.feature.settings.radio.channel.component.EditChannelDialog
+import org.meshtastic.feature.settings.radio.channel.component.MoveDirection
 import org.meshtastic.feature.settings.radio.component.LoadingOverlay
 import org.meshtastic.feature.settings.radio.component.PacketResponseStateDialog
 import org.meshtastic.proto.ChannelSettings
@@ -150,6 +148,17 @@ private fun ChannelConfigScreen(
     }
 
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    // A row off screen is not composed, so it could not take the focus that follows a moved channel; channels are the
+    // list's first items, so a channel's index is its list index.
+    fun showMoved(target: Int) {
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+            scope.launch { listState.scrollToItem(target) }
+        }
+    }
+    // The row a TV Move up/down just sent a channel to, and which way, so focus can follow it.
+    var pendingMoveFocus by remember { mutableStateOf<Pair<Int, MoveDirection>?>(null) }
     val dragDropState =
         rememberDragDropState(listState) { fromIndex, toIndex ->
             if (toIndex in settingsListInput.indices && fromIndex in settingsListInput.indices) {
@@ -171,6 +180,7 @@ private fun ChannelConfigScreen(
             channelSettings = settingsListInput.getOrNull(index) ?: ChannelSettings.Builder().build(),
             modemPresetName = modemPresetName,
             initialPskEditState = pskEditStatesInput.getOrElse(index) { ChannelPskEditState() },
+            primarySettings = settingsListInput.primaryFor(index),
             onAddClick = { settings, pskEditState ->
                 if (settingsListInput.size > index) {
                     settingsListInput[index] = settings
@@ -221,18 +231,18 @@ private fun ChannelConfigScreen(
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             Column {
                 ChannelConfigHeader(
-                    frequency = primaryChannel.radioFreq,
+                    frequency = primaryChannel.frequencyPlan.frequencyMHz ?: 0f,
                     slot =
                     if (loraConfig.channel_num != 0) {
                         loraConfig.channel_num
                     } else {
-                        primaryChannel.channelNum
+                        primaryChannel.frequencyPlan.slot ?: 0
                     },
                     isAutoSlot = loraConfig.channel_num == 0 && loraConfig.override_frequency == 0f,
                 )
                 Text(
                     text = stringResource(Res.string.press_and_drag),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 16.dp),
                 )
 
@@ -263,6 +273,30 @@ private fun ChannelConfigScreen(
                                 pskEditStatesInput.removeAt(index)
                             },
                             sharesLocation = locationChannel == index,
+                            onMoveUp =
+                            if (index > 0) {
+                                {
+                                    settingsListInput.move(index, index - 1)
+                                    pskEditStatesInput.move(index, index - 1)
+                                    pendingMoveFocus = index - 1 to MoveDirection.Up
+                                    showMoved(index - 1)
+                                }
+                            } else {
+                                null
+                            },
+                            onMoveDown =
+                            if (index < settingsListInput.lastIndex) {
+                                {
+                                    settingsListInput.move(index, index + 1)
+                                    pskEditStatesInput.move(index, index + 1)
+                                    pendingMoveFocus = index + 1 to MoveDirection.Down
+                                    showMoved(index + 1)
+                                }
+                            } else {
+                                null
+                            },
+                            focusAfterMove = pendingMoveFocus?.takeIf { it.first == index }?.second,
+                            onFocusMove = { pendingMoveFocus = null },
                         )
                     }
                     item { Spacer(modifier = Modifier.weight(1f)) }
@@ -278,7 +312,8 @@ private fun ChannelConfigScreen(
                             positiveText = stringResource(Res.string.send),
                             onPositiveClicked = {
                                 focusManager.clearFocus()
-                                val committedSettings = settingsListInput.toList()
+                                // A key edit on the primary changes which keyless secondaries are public.
+                                val committedSettings = settingsListInput.toList().withOnWirePrecision()
                                 onPositiveClicked(committedSettings)
                                 settingsListInput.replaceWith(committedSettings)
                                 pskEditStatesInput.replaceAll(committedSettings.size, ChannelPskEditState())
@@ -287,21 +322,6 @@ private fun ChannelConfigScreen(
                     }
                 }
             }
-
-            AnimatedVisibility(
-                visible = maxChannels > settingsListInput.size,
-                modifier = Modifier.align(Alignment.BottomEnd),
-                enter =
-                slideInHorizontally(
-                    initialOffsetX = { it },
-                    animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-                ),
-                exit =
-                slideOutHorizontally(
-                    targetOffsetX = { it },
-                    animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-                ),
-            ) {}
         }
     }
 }
@@ -315,6 +335,9 @@ private val channelPskEditStatesSaver =
 internal fun <T> MutableList<T>.move(fromIndex: Int, toIndex: Int) {
     add(toIndex, removeAt(fromIndex))
 }
+
+/** The primary channel a secondary at [index] inherits an unset key from, or null for the primary itself. */
+internal fun List<ChannelSettings>.primaryFor(index: Int): ChannelSettings? = firstOrNull().takeIf { index > 0 }
 
 internal fun <T> MutableList<T>.replaceWith(values: List<T>) {
     clear()
@@ -351,7 +374,7 @@ private const val PSK_EXPLICITLY_EDITED_FLAG = 1 shl 2
  * @param settingsList Current list of channels on the node.
  * @return the index of the channel within `settingsList`.
  */
-private fun determineLocationSharingChannel(capabilities: Capabilities, settingsList: List<ChannelSettings>): Int {
+internal fun determineLocationSharingChannel(capabilities: Capabilities, settingsList: List<ChannelSettings>): Int {
     var output = -1
     if (capabilities.supportsSecondaryChannelLocation) {
         /* Essentially the first index with the setting enabled */
@@ -363,8 +386,8 @@ private fun determineLocationSharingChannel(capabilities: Capabilities, settings
         }
     } else {
         /* Only the primary channel at index 0 can share locations automatically */
-        val primary = settingsList[0]
-        if ((primary.module_settings?.position_precision ?: 0) > 0) {
+        val primary = settingsList.firstOrNull()
+        if (primary != null && (primary.module_settings?.position_precision ?: 0) > 0) {
             output = 0
         }
     }

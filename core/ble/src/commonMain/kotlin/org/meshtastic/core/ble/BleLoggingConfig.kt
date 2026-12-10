@@ -16,11 +16,13 @@
  */
 package org.meshtastic.core.ble
 
+import co.touchlab.kermit.Logger
+import com.juul.kable.PeripheralBuilder
 import com.juul.kable.logs.Logging
 
 /**
- * Verbosity for Kable's internal BLE logging. Wraps [Logging.Level] so callers and the Koin DI graph don't leak Kable
- * types into modules that don't directly depend on Kable.
+ * Verbosity for Kable's internal BLE logging. Wraps [Logging.Level] so callers and the DI graph don't leak Kable types
+ * into modules that don't directly depend on Kable.
  */
 enum class BleLogLevel {
     /** Only failures (lowest noise; default in release builds). */
@@ -78,5 +80,22 @@ internal fun Logging.applyConfig(config: BleLoggingConfig, identifier: String? =
     format = config.format.toKable()
     if (identifier != null) {
         this.identifier = identifier
+    }
+}
+
+/**
+ * Logging and observation-failure handling every Meshtastic [PeripheralBuilder] shares, whichever path builds it. Kable
+ * suppresses a failed notification subscription after logging it here; [onObservationFailure] receives it so the
+ * builder's owner can report why the link died.
+ */
+internal fun PeripheralBuilder.meshtasticConfig(
+    loggingConfig: BleLoggingConfig,
+    identifier: String?,
+    onObservationFailure: (Throwable) -> Unit,
+) {
+    logging { applyConfig(loggingConfig, identifier) }
+    observationExceptionHandler { cause ->
+        Logger.w(cause) { "[${identifier.orEmpty()}] Observation failure suppressed" }
+        onObservationFailure(cause)
     }
 }

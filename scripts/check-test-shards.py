@@ -19,11 +19,13 @@ COVERED_ELSEWHERE = {
     ':docs-screenshots',   # doc-screenshot generation (screenshot tooling)
     ':baselineprofile',    # benchmark module, instrumented-only
     ':store-screenshots',  # store-listing screenshots from the real app, instrumented-only
+    ':webApp',             # web-check job; included only with -Pmeshtastic.web=true
 }
 # Modules with no unit-test sources yet. One of these gaining test
 # sources fails the guard: move it into a shard in reusable-check.yml
 # and remove it from this list.
 NO_TESTS_YET = {
+    ':appShell',
     ':core:di',
     ':core:nfc',
     ':core:resources',
@@ -44,7 +46,9 @@ def main() -> None:
     settings = (REPO_ROOT / 'settings.gradle.kts').read_text()
     check = (REPO_ROOT / '.github/workflows/reusable-check.yml').read_text()
 
-    modules = set(re.findall(r'"(:[^"]+)"', settings))
+    # Only include(...) calls name modules; other quoted paths (the optional SDK substitution) are not ours.
+    includes = '\n'.join(re.findall(r'include\((.*?)\)', settings, re.S))
+    modules = set(re.findall(r'"(:[^"]+)"', includes))
 
     shards = check.split('# ── Sharded Unit Tests')[1].split('# ── Android Build')[0]
     # A commented-out task runs nothing, so it must not count as coverage.

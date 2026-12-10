@@ -14,99 +14,119 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-@file:Suppress("MatchingDeclarationName") // File groups the classifier function and its result type.
-
 package org.meshtastic.core.ble
 
-import com.juul.kable.GattRequestRejectedException
 import com.juul.kable.GattStatusException
 import com.juul.kable.NotConnectedException
 import com.juul.kable.UnmetRequirementException
+import org.meshtastic.core.model.TransportFailure
+import org.meshtastic.core.model.TransportFailureKind
 
 /**
- * Classification of a BLE-layer exception for the transport layer to act on.
- *
- * @property isPermanent `true` if the condition cannot resolve without explicit user re-selection of the device.
- *   Currently always `false` — all known BLE exceptions can resolve without user intervention (BT toggling, permission
- *   grants, transient GATT errors). Reserved for future use.
- * @property gattStatus the platform GATT status code when available (Android-specific).
- * @property message a human-readable description of the failure.
+ * Classifies why a BLE connection attempt failed, for the connection card. Walks the cause chain and keeps the most
+ * specific kind found, so a dropped link whose cause was a refused subscription reads as pairing rather than a drop.
  */
-data class BleExceptionInfo(val isPermanent: Boolean, val gattStatus: Int? = null, val message: String)
+fun Throwable.classifyBleFailure(): TransportFailure = classifyBleFailureWith { it.platformMessageFailureKind() }
 
 /**
- * Inspects this [Throwable] and returns a [BleExceptionInfo] if it is a known Kable exception, or `null` if it is
- * unrelated to the BLE layer.
- *
- * This keeps Kable type knowledge inside `core:ble` so that `core:network` (and other consumers) can classify BLE
- * exceptions without depending on Kable directly.
+ * Kind for a failure the platform reports only as message text. Web Bluetooth rejects with a DOMException that
+ * Kotlin/Wasm surfaces as a `JsException` common code cannot name, so only the wasmJs actual reads the message; every
+ * other platform classifies by type alone and returns null.
  */
-fun Throwable.classifyBleException(): BleExceptionInfo? = when (this) {
-    is GattStatusException ->
-        BleExceptionInfo(
-            isPermanent = false,
-            gattStatus = status,
-            message = "GATT error (status $status): $message",
-        )
+internal expect fun Throwable.platformMessageFailureKind(): TransportFailureKind?
 
-    is NotConnectedException -> BleExceptionInfo(isPermanent = false, message = "Not connected")
+/** [classifyBleFailure] with the message hook passed in, so the Web Bluetooth table can be tested off the browser. */
+internal fun Throwable.classifyBleFailureWith(messageKind: (Throwable) -> TransportFailureKind?): TransportFailure {
+    val (kind, source) = mostSpecificFailure(messageKind) ?: (TransportFailureKind.Unknown to this)
+    return TransportFailure(kind = kind, detail = source.message ?: source::class.simpleName)
+}
 
-    is GattRequestRejectedException ->
-        BleExceptionInfo(isPermanent = false, message = "GATT request rejected (busy)")
+/** Most specific first: the first kind in this list that any link of a cause chain maps to wins. */
+private val FAILURE_KIND_PRIORITY =
+    listOf(
+        TransportFailureKind.PairingFailed,
+        TransportFailureKind.PairingRequired,
+        TransportFailureKind.ConnectionRejected,
+        TransportFailureKind.BluetoothUnavailable,
+        TransportFailureKind.OutOfRange,
+        TransportFailureKind.ConnectFailed,
+        TransportFailureKind.LinkLost,
+    )
 
-    is UnmetRequirementException ->
-        // Kable raises this only for the two preconditions its UnmetRequirementReason enumerates: Bluetooth
-        // disabled
-        // and location services disabled. A missing runtime permission is NOT one of them — Android throws
-        // SecurityException for that, which falls through to the caller's generic handling. Both reasons here
-        // resolve
-        // without re-selecting the device, so surface them as transient and let the transport keep retrying; the
-        // Connections screen carries a live card for each.
-        BleExceptionInfo(isPermanent = false, message = message ?: "Bluetooth LE unavailable")
+private const val MAX_CAUSE_DEPTH = 10
+
+// Deepest link first, so a tie keeps the platform's own message rather than a wrapper's.
+private fun Throwable.mostSpecificFailure(
+    messageKind: (Throwable) -> TransportFailureKind?,
+): Pair<TransportFailureKind, Throwable>? = generateSequence(this) { it.cause }
+    .take(MAX_CAUSE_DEPTH)
+    .toList()
+    .asReversed()
+    .mapNotNull { link -> (link.typedFailureKind() ?: messageKind(link))?.let { it to link } }
+    .minByOrNull { (kind, _) -> FAILURE_KIND_PRIORITY.indexOf(kind) }
+
+private fun Throwable.typedFailureKind(): TransportFailureKind? = when (this) {
+    is UnmetRequirementException,
+    is BluetoothUnsupportedException,
+    -> TransportFailureKind.BluetoothUnavailable
+
+    is GattStatusException -> GATT_STATUSES[status]
+
+    is NotConnectedException -> TransportFailureKind.LinkLost
 
     else -> null
 }
 
-/**
- * GATT status codes that indicate the BLE session is irrecoverably broken.
- *
- * Used by [isSessionFatalBleException] and shared across the BLE stack so classification stays in one place.
- */
+/** What each Bluetooth GATT status code the stack recognizes tells the user. */
 @Suppress("MagicNumber")
-private val FATAL_GATT_STATUSES =
-    setOf(
-        // 0x08 — link-layer supervision timeout (peer out of range or asleep)
-        8, // GATT_CONN_TIMEOUT
-        // 0x13 — peer-initiated disconnect (firmware reboot, user power-cycle, nRF52 link drop).
-        // The most common Meshtastic disconnect signal; without it fromRadio would spin-retry a dead link.
-        19, // GATT_CONN_TERMINATE_PEER_USER
-        // 0x16 — link manager protocol timeout (radio firmware/hardware hang)
-        22, // GATT_CONN_LMP_TIMEOUT
-        // 0x3E — connection establishment failed (discovered during connect handshake)
-        62, // GATT_CONN_FAIL_ESTABLISH
-        // 0x85 — generic connection failure; commonly fires at runtime against a stale GATT handle
-        133, // GATT_ERROR
-        // 0x81 — unrecoverable operation failure
-        129, // GATT_FAILURE
+private val GATT_STATUSES: Map<Int, TransportFailureKind> =
+    mapOf(
+        // 0x05 GATT_INSUFFICIENT_AUTHENTICATION: the characteristic needs a bonded link
+        5 to TransportFailureKind.PairingRequired,
+        // 0x08 GATT_CONN_TIMEOUT: link supervision timeout, the peer went out of range or asleep
+        8 to TransportFailureKind.OutOfRange,
+        // 0x0F GATT_INSUFFICIENT_ENCRYPTION: the characteristic needs an encrypted link
+        15 to TransportFailureKind.PairingRequired,
+        // 0x13 GATT_CONN_TERMINATE_PEER_USER: the radio ended the link (reboot, power-cycle, nRF52 link drop)
+        19 to TransportFailureKind.LinkLost,
+        // 0x16 GATT_CONN_TERMINATE_LOCAL_HOST: this side's stack ended the link
+        22 to TransportFailureKind.LinkLost,
+        // 0x22 GATT_CONN_LMP_TIMEOUT: link manager protocol timeout, a hung radio firmware or controller
+        34 to TransportFailureKind.LinkLost,
+        // 0x3E GATT_CONN_FAIL_ESTABLISH: the connection was never established
+        62 to TransportFailureKind.ConnectFailed,
+        // 0x85 GATT_ERROR, the infamous 133: generic connection failure, also raised against a stale GATT handle
+        133 to TransportFailureKind.ConnectFailed,
+        // 0x89 GATT_AUTH_FAIL: pairing was attempted and failed
+        137 to TransportFailureKind.PairingFailed,
+        // 0x93 GATT_CONNECTION_TIMEOUT: the connect request timed out
+        147 to TransportFailureKind.ConnectFailed,
     )
 
 /**
- * Returns `true` if this throwable indicates the BLE session is irrecoverably broken and should be torn down
- * (triggering reconnection), as opposed to a transient condition that can be retried.
- *
- * Also checks the cause chain — if a session-fatal exception is wrapped inside another exception (e.g., by coroutine
- * machinery or retry logic), it is still detected. Depth-limited to prevent stack overflow on malformed cause chains.
+ * Chrome's Web Bluetooth rejection messages, matched by the wasmJs [platformMessageFailureKind] only. Chrome words them
+ * in English whatever the browser language.
  */
-fun Throwable.isSessionFatalBleException(): Boolean = isSessionFatalBleExceptionInternal(maxDepth = 10)
+private val WEB_BLUETOOTH_MESSAGES =
+    listOf(
+        // gatt.connect(): "Bluetooth Device is no longer in range."
+        "no longer in range" to TransportFailureKind.OutOfRange,
+        // gatt.connect(): "Connection Error: Connection attempt failed."
+        "Connection attempt failed" to TransportFailureKind.ConnectFailed,
+        // gatt.connect() on a pairing the user or the node refused: "Authentication failed." and its siblings
+        "Authentication failed" to TransportFailureKind.PairingFailed,
+        "Authentication rejected" to TransportFailureKind.PairingFailed,
+        "Authentication canceled" to TransportFailureKind.PairingFailed,
+        "Authentication timeout" to TransportFailureKind.PairingFailed,
+        // "GATT Error: Not paired."
+        "Not paired" to TransportFailureKind.PairingRequired,
+        // Chrome's catch-all for a GATT status it does not map, "GATT Error Unknown.". A node that needs an encrypted
+        // link answers startNotifications() with it, but so do other refusals, so it only suggests pairing.
+        "GATT Error Unknown" to TransportFailureKind.ConnectionRejected,
+        // Any call on a dropped link: "GATT Server is disconnected. Cannot perform GATT operations. ..."
+        "GATT Server is disconnected" to TransportFailureKind.LinkLost,
+    )
 
-private fun Throwable.isSessionFatalBleExceptionInternal(maxDepth: Int): Boolean {
-    if (maxDepth <= 0) return false
-    return when (this) {
-        is NotConnectedException -> true
-
-        is GattStatusException ->
-            status in FATAL_GATT_STATUSES || cause?.isSessionFatalBleExceptionInternal(maxDepth - 1) ?: false
-
-        else -> cause?.isSessionFatalBleExceptionInternal(maxDepth - 1) ?: false
-    }
-}
+/** The kind Chrome's Web Bluetooth [message] names, or null when it is not one of [WEB_BLUETOOTH_MESSAGES]. */
+internal fun webBluetoothMessageFailureKind(message: String): TransportFailureKind? =
+    WEB_BLUETOOTH_MESSAGES.firstOrNull { (fragment, _) -> fragment in message }?.second

@@ -69,11 +69,12 @@ import org.maplibre.spatialk.geojson.Point
 import org.maplibre.spatialk.geojson.Position
 import org.meshtastic.core.common.util.nowSeconds
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.ui.component.Quality
 import org.meshtastic.feature.map.BaseMapViewModel
 import org.meshtastic.feature.map.MapNodePolicy
 import org.meshtastic.feature.map.component.MapEngineUnavailable
 import org.meshtastic.feature.map.component.MeshMapFitPadding
-import org.meshtastic.feature.map.maplibre.component.MeshMapOrnaments
+import org.meshtastic.feature.map.maplibre.component.meshMapOrnaments
 import org.meshtastic.feature.map.maplibre.geojson.ClusterMember
 import org.meshtastic.feature.map.maplibre.geojson.rememberFeatureSource
 import org.meshtastic.feature.map.maplibre.layers.CustomLayer
@@ -81,6 +82,9 @@ import org.meshtastic.feature.map.maplibre.layers.CustomLayers
 import org.meshtastic.feature.map.maplibre.layers.MapOverlayLayers
 import org.meshtastic.feature.map.maplibre.layers.NodeLayers
 import org.meshtastic.feature.map.maplibre.layers.RasterBasemapLayer
+import org.meshtastic.feature.map.maplibre.layers.SignalSurveyHeatmapLayer
+import org.meshtastic.feature.map.maplibre.layers.SignalSurveyLayer
+import org.meshtastic.feature.map.maplibre.layers.SignalSurveyLinkLayer
 import org.meshtastic.feature.map.maplibre.layers.TerrainLayers
 import org.meshtastic.feature.map.maplibre.layers.WaypointLayers
 import org.meshtastic.feature.map.maplibre.style.Basemap
@@ -89,6 +93,9 @@ import org.meshtastic.feature.map.maplibre.style.MapColors
 import org.meshtastic.feature.map.maplibre.style.MapOverlay
 import org.meshtastic.feature.map.maplibre.style.toBaseStyle
 import org.meshtastic.feature.map.maplibre.style.zoomRange
+import org.meshtastic.feature.map.maplibre.tiles.InstallRadarSmoothing
+import org.meshtastic.feature.map.survey.SurveyCellUi
+import org.meshtastic.feature.map.survey.SurveyLink
 import kotlin.math.floor
 import kotlin.time.Duration.Companion.seconds
 import org.maplibre.compose.layers.LocationIndicatorDefaults as CoreLocationIndicatorDefaults
@@ -138,6 +145,14 @@ fun rememberMeshMapState(
      * user's own view is not yanked away from them.
      */
     frameOnNodes: Boolean = true,
+    /** The signal survey's squares, with the color each quality draws in. Drawn above imports, below the mesh. */
+    surveyCells: List<SurveyCellUi> = emptyList(),
+    /** The survey as heatmap points instead, one per street-level square. */
+    surveyHeatPoints: List<SurveyCellUi> = emptyList(),
+    surveyColors: Map<Quality, Color> = emptyMap(),
+    /** Lines from the tapped survey square to the nodes heard directly there. */
+    surveyLinks: List<SurveyLink> = emptyList(),
+    onSurveyCellClick: (String) -> Unit = {},
 ): MapState {
     val nodes by viewModel.nodesWithPosition.collectAsStateWithLifecycle()
     val waypoints by viewModel.waypoints.collectAsStateWithLifecycle()
@@ -153,6 +168,7 @@ fun rememberMeshMapState(
             MapNodePolicy.visibleNodes(nodes, filterState, nowSeconds, myNodeInfo?.myNodeNum)
         }
 
+    InstallRadarSmoothing()
     val mapState =
         rememberMapState(baseStyle = basemap.toBaseStyle(), initialCameraPosition = initialCameraPosition) {
             val state = checkNotNull(LocalMapState.current)
@@ -170,6 +186,9 @@ fun rememberMeshMapState(
                 displayUnits = displayUnits,
             )
             CustomLayers(customLayers, layerOpacity)
+            SignalSurveyLayer(surveyCells, surveyColors, onSurveyCellClick)
+            SignalSurveyHeatmapLayer(surveyHeatPoints, surveyColors)
+            SignalSurveyLinkLayer(surveyLinks, surveyColors)
 
             if (filterState.showWaypoints) {
                 WaypointLayers(waypoints = waypoints.values, onWaypointClick = onWaypointClick)
@@ -222,6 +241,8 @@ fun MeshMap(
     mapState: MapState,
     modifier: Modifier = Modifier,
     basemap: Basemap = Basemaps.default,
+    /** HTML credits for drawn data no style source carries; see [meshMapOrnaments]. */
+    extraCredits: List<String> = emptyList(),
     /** Called with the pressed position on a long press, which is how a new waypoint gets placed. */
     onMapLongClick: (Position) -> Unit = {},
     /** Called with the tapped position. Used to collect the two corners of a waypoint's geofence bounding box. */
@@ -240,6 +261,8 @@ fun MeshMap(
     }
 
     val zoomRange = basemap.zoomRange()
+    val credits = extraCredits.distinct()
+    val ornaments = remember(credits) { meshMapOrnaments(credits) }
     MaplibreMap(
         modifier = modifier,
         state = mapState,
@@ -267,7 +290,7 @@ fun MeshMap(
                 }
             }
         },
-        overlay = { include(MeshMapOrnaments) },
+        overlay = { include(ornaments) },
     )
 }
 

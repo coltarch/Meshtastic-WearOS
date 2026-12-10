@@ -17,10 +17,12 @@
 package org.meshtastic.feature.settings.radio
 
 import androidx.lifecycle.ViewModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.jetbrains.compose.resources.getString
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.common.util.nowSeconds
 import org.meshtastic.core.domain.usecase.settings.CleanNodeDatabaseUseCase
 import org.meshtastic.core.model.Node
@@ -28,6 +30,7 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.are_you_sure
 import org.meshtastic.core.resources.clean_node_database_confirmation
 import org.meshtastic.core.resources.clean_now
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.ui.util.AlertManager
 import org.meshtastic.core.ui.viewmodel.safeLaunch
 
@@ -37,7 +40,8 @@ private const val MIN_DAYS_THRESHOLD = 7f
  * ViewModel for [CleanNodeDatabaseScreen]. Manages the state and logic for cleaning the node database based on
  * specified criteria. The "older than X days" filter is always active.
  */
-@KoinViewModel
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class CleanNodeDatabaseViewModel(
     private val cleanNodeDatabaseUseCase: CleanNodeDatabaseUseCase,
     private val alertManager: AlertManager,
@@ -77,7 +81,7 @@ class CleanNodeDatabaseViewModel(
     fun requestCleanNodes() {
         safeLaunch(tag = "requestCleanNodes") {
             val count = _nodesToDelete.value.size
-            val message = getString(Res.string.clean_node_database_confirmation, count)
+            val message = getStringSuspend(Res.string.clean_node_database_confirmation, count)
             alertManager.showAlert(
                 titleRes = Res.string.are_you_sure,
                 message = message,

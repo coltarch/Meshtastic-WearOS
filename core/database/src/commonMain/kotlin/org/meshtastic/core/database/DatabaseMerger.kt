@@ -30,13 +30,13 @@ import org.meshtastic.core.database.entity.MergeMarkerEntity
  * Every per-device table is unified so switching transport is seamless: messages (+FTS), reactions, contact mute/read
  * settings, nodes and their notes, per-node metadata, quick-chat actions, the audit log (each session's received-packet
  * history — the source of the telemetry timelines, position history, and traceroute results the UI reconstructs),
- * traceroute positions, and discovery sessions. Where the same row exists on both sides the destination is preferred
- * (it will be refreshed by the same radio's re-dump on connect); source-only rows and strictly newer history are
- * brought over. Packets/reactions in [source] and [dest] already share the same `myNodeNum` (same node), so no key
- * remapping is needed there; autoincrement-keyed rows (packets, discovery) are re-inserted with fresh ids to avoid
- * collisions.
+ * traceroute positions, discovery sessions, and signal survey readings. Where the same row exists on both sides the
+ * destination is preferred (it will be refreshed by the same radio's re-dump on connect); source-only rows and strictly
+ * newer history are brought over. Packets/reactions in [source] and [dest] already share the same `myNodeNum` (same
+ * node), so no key remapping is needed there; autoincrement-keyed rows (packets, discovery) are re-inserted with fresh
+ * ids to avoid collisions.
  */
-internal class StaleAssociationException : Exception("Transport session no longer authorizes database association")
+internal class StaleAssociationException : Exception("Radio session no longer authorizes database association")
 
 object DatabaseMerger {
 
@@ -44,7 +44,7 @@ object DatabaseMerger {
      * Folds [source] into [dest], skipping the work if [sourceName] was already merged into [dest]. [sourceName] is the
      * source database's file name — the stable key under which the merge is recorded (see [MergeMarkerEntity]).
      *
-     * The caller owns the transport-session lifecycle lease through this method's return. That lease makes transaction
+     * The caller runs this method as radio-session work that teardown joins before rollover, which makes transaction
      * commit and session rollover mutually exclusive; [isAssociationActive] remains a defensive check for authority
      * lost before the merge entered its commit phase.
      */
@@ -81,11 +81,11 @@ object DatabaseMerger {
                 mergeLogs(source, dest)
                 mergeTraceroutePositions(source, dest)
                 mergeDiscovery(source, dest)
+                mergeSignalSurveys(source, dest)
                 dest.mergeMarkerDao().insertMarker(MergeMarkerEntity(sourceDbName = sourceName, mergedAt = nowMillis))
-                // Keep the defensive authority check as the final transaction statement. The caller-held lifecycle
-                // lease prevents rollover until commit returns; this check still rolls back if authority was lost
-                // before
-                // the transaction entered the lease-protected commit phase.
+                // Keep the defensive authority check as the final transaction statement. Teardown joins the caller's
+                // session work, so rollover waits until commit returns; this check still rolls back if authority was
+                // lost before the transaction entered its commit phase.
                 ensureAssociationActive(isAssociationActive)
             }
         }
@@ -124,8 +124,8 @@ object DatabaseMerger {
     /**
      * Bring over every node the destination has never seen (so its last-known identity/telemetry/position shows
      * immediately, including offline nodes the radio may not re-report). For overlapping nodes, keep the destination's
-     * row — the same radio re-dumps it on connect — but fill in a user note where the destination has none, never
-     * clobbering one the user already wrote on the canonical DB.
+     * row — the same radio re-dumps it on connect — but fill in a user note or display name where the destination has
+     * none, never clobbering one the user already wrote on the canonical DB.
      */
     private suspend fun mergeNodes(source: MeshtasticDatabase, dest: MeshtasticDatabase) {
         val destNums = dest.nodeInfoDao().getAllNodesSnapshot().mapTo(mutableSetOf()) { it.num }
@@ -133,10 +133,15 @@ object DatabaseMerger {
             when {
                 node.num !in destNums -> dest.nodeInfoDao().upsert(node)
 
-                node.notes.isNotBlank() -> {
-                    val existing = dest.nodeInfoDao().getNodeByNum(node.num)
-                    if (existing != null && existing.node.notes.isBlank()) {
-                        dest.nodeInfoDao().setNodeNotes(node.num, node.notes)
+                node.notes.isNotBlank() || node.displayName.isNotBlank() -> {
+                    val existing = dest.nodeInfoDao().getNodeByNum(node.num)?.node
+                    if (existing != null) {
+                        if (node.notes.isNotBlank() && existing.notes.isBlank()) {
+                            dest.nodeInfoDao().setNodeNotes(node.num, node.notes)
+                        }
+                        if (node.displayName.isNotBlank() && existing.displayName.isBlank()) {
+                            dest.nodeInfoDao().setNodeDisplayName(node.num, node.displayName)
+                        }
                     }
                 }
             }
@@ -203,5 +208,16 @@ object DatabaseMerger {
                 if (nodes.isNotEmpty()) dst.insertDiscoveredNodes(nodes)
             }
         }
+    }
+}
+
+/** Survey sessions are separate events, so each is appended with its readings under fresh ids. */
+private suspend fun mergeSignalSurveys(source: MeshtasticDatabase, dest: MeshtasticDatabase) {
+    val src = source.signalSampleDao()
+    val dst = dest.signalSampleDao()
+    src.getAllSessions().forEach { session ->
+        val newSessionId = dst.insertSession(session.copy(id = 0))
+        val samples = src.getSamples(session.id).map { it.copy(id = 0, sessionId = newSessionId) }
+        if (samples.isNotEmpty()) dst.insertAll(samples)
     }
 }

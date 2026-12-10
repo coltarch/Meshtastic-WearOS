@@ -1,7 +1,7 @@
 ---
 title: ノードメトリクス
 nav_order: 5
-last_updated: 2026-09-28
+last_updated: 2026-12-03
 description: 各メッシュノードのテレメトリダッシュボード。デバイスの状態、環境センサー、大気質、信号品質、電力、ルート追跡、位置履歴を表示します。
 aliases:
   - metrics
@@ -57,11 +57,23 @@ Device Metrics has no cards on the node detail screen. Use the chart button on i
 | ガス抵抗     | BME680                |
 | IAQ（大気質） | BME680                |
 
-Environment metrics are charted over time — temperature, humidity, and pressure each get their own line chart with the measurement unit displayed on the Y axis.
+Environment metrics are charted over time, one chart per unit, stacked: temperature, humidity, pressure, and each other reading the node reports get their own chart with the unit on the Y axis. Humidity and soil moisture run from 0 to 100%. A unit with no data gets no chart.
 
-BME680 の \*\*IAQ（室内空気質）\*\*指数は、ガス抵抗から算出される 0〜500+ の単一の値で、_非常に良い_ から _危険なほど汚染_ までの色分けされたスケールで表示されます：
+The BME680 **IAQ (Indoor Air Quality)** index is a single 0–500+ value derived from gas resistance, shown against a seven-band scale. Each band has a color and a label:
 
-![「非常に良い」から「危険なほど汚染」までの IAQ 指数スケール](../../assets/screenshots/node-metrics_iaq_scale.png)
+| IAQ        | Label               |
+| ---------- | ------------------- |
+| 0–50       | Excellent           |
+| 51–100     | 良                   |
+| 101–150    | Lightly Polluted    |
+| 151–200    | Moderately Polluted |
+| 201–250    | Heavily Polluted    |
+| 251–350    | Severely Polluted   |
+| 351 and up | Extremely Polluted  |
+
+On a node's detail screen the **IAQ** tile shows the value with its band label, such as **120 (Lightly Polluted)**, in the band's color.
+
+![IAQ legend listing the seven bands with their colors](../../assets/screenshots/node-metrics_iaq_scale.png)
 
 > 💡 **ヒント：** 環境メトリクスには、リモートノードに接続されたセンサーが必要です。すべてのノードが環境データを報告するわけではありません。対応センサーの一覧については、[テレメトリとセンサー](telemetry-and-sensors) を参照してください。
 
@@ -91,14 +103,14 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 
 ![CO₂ の深刻度が色分けされた大気質の測定値](../../assets/screenshots/node-metrics_air_quality.png)
 
-大気質のログ／メトリクスボタンは、**ノードが大気質のテレメトリを報告したときにのみ**、ノードの詳細画面に表示されます。大気質ビューでは、次のことができます：
+The **Air-Quality Metrics** row is always listed on the node detail screen; its chart button appears once the node has reported air-quality telemetry. 大気質ビューでは、次のことができます：
 
-- グラフの**期間**を選択します。
+- グラフの**期間**を選択します。 Particulate readings share one axis scaled so zero readings stay visible, and CO₂ has its own axis on the right so it can't flatten them.
 - **メトリクスチップ**で絞り込みます。データがあるメトリクスのみが表示されます。
 - 最新の大気質テレメトリを**更新／要求**します。
 - 表計算ソフトで分析できるよう、**CSV にエクスポート**します。
 
-> 💡 **ヒント：** 大気質メトリクスには、リモートノードに対応する大気質センサーが必要です。対応ハードウェアについては、[テレメトリとセンサー](telemetry-and-sensors) を参照してください。
+See [Telemetry & Sensors](telemetry-and-sensors) for supported air-quality hardware.
 
 ## 信号品質
 
@@ -109,24 +121,23 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 | SN比    | 信号対ノイズ比（高いほど良い）                      |
 | RSSI   | 受信信号強度インジケーター（0 に近いほど良い）             |
 | ノイズフロア | ローカルの背景 RF ノイズ（dBm、値が小さい（負が大きい）ほど静か） |
-| ホップ数   | 直前のメッセージのメッシュホップ数                    |
 
 ### 信号品質の目安
 
-信号品質は、固定のしきい値ではなく、**現在の LoRa モデムプリセットの復調限界に対する SNR** で評価されます。同じ SNR でもプリセットによって意味が異なります（例：−15 dB は LongSlow では問題ありませんが、ShortFast では使い物になりません）。 When RSSI and a noise-floor reading are both available, the app also rates their difference against the preset limit and uses the worse rating. Otherwise, RSSI is display-only. In the table, _limit_ is the preset's SNR limit.
+Signal quality is rated from **SNR relative to your radio's demodulation floor** (its modem preset's, or its spreading factor's on custom LoRa settings), not from fixed thresholds — a given SNR means different things on different presets (for example, −16 dB rates Good on Long Fast but None on Short Fast). When RSSI and a noise-floor reading are both available, the app also rates their difference against the same limit and uses the worse rating. Otherwise, RSSI is display-only. In the table, _limit_ is that SNR limit.
 
 | 品質 | 基準                                                    |
 | -- | ----------------------------------------------------- |
-| 良  | SNR がプリセットの限界を上回る                                     |
+| 良  | SNR above the limit                                   |
 | 普通 | 限界より 5.5 dB 未満低い                      |
 | 不良 | 限界より 5.5 dB〜7.5 dB 低い |
 | なし | 限界より 7.5 dB を超えて低い                    |
 
 詳しい説明は、[信号メーターを理解する](signal-meter) を参照してください。
 
-接続中の無線機のローカル統計も、利用可能な場合は信号品質に表示されます。これらのログには、ノイズフロア、トラフィックカウンター、中継カウンター、オンラインノード数、無線機の連続稼働時間が含まれます。ノイズフロアのグラフでは、混雑した RF 環境を見分けやすいよう、-85 dBm に破線の基準線が引かれます。
+Local Stats from your connected node are also shown in Signal Quality when available. These logs include noise floor, traffic counters, relay counters, online node counts, and uptime. The noise floor chart uses a dashed reference line at −85 dBm to help identify a busy RF environment.
 
-- **Request** — ask the connected radio for a fresh Local Stats telemetry report
+- **Request** — ask the connected node for a fresh Local Stats telemetry report
 - **Clear** — remove Local Stats logs for that node
 - **Save** — export the visible Local Stats history as CSV
 
@@ -139,34 +150,45 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 | 電圧    | Per-channel voltage reading    |
 | 電流    | Per-channel draw, in milliamps |
 
-The node detail screen shows cards for channels 1 to 3. Use the chart button on the **Power Metrics** row to open the chart screen, which lists a chip for every channel that reported data — up to eight — and charts the one you select. Use the label field under the chips to give a channel a name of your own, such as Solar or Battery. The app does not derive a wattage figure from voltage and current.
+The node detail screen shows a card for every channel that reported data, up to eight, under the name you gave the channel or **Channel** _N_. A channel that reported only voltage or only current shows only that reading. The chart button on the **Power Metrics** row opens the chart screen. It lists a chip for every channel that reported data, up to eight, and charts the one you select. Use the label field under the chips to give a channel a name of your own, such as Solar or Battery. The app does not derive a wattage figure from voltage and current.
 
 ## ルート追跡
 
 ルート追跡は、メッセージがメッシュ内を通る経路を表示します：
 
-1. From the node detail screen's **Telemetry** section, tap the refresh button on the **Traceroute** row. You cannot traceroute your own node, and the button accepts one request every 30 seconds.
-2. アプリが対象のノードにルート追跡の要求を送信します。
+1. From the node detail screen's **Telemetry** section, tap the refresh button on the **Traceroute** row. You cannot traceroute your own node. The app sends at most one traceroute every 30 seconds, to any node, and **Trace Route** in the node list's touch & hold menu shares that cooldown.
+2. アプリが対象のノードにルート追跡の要求を送信します。 The request reads **Waiting for response** in the history until it settles.
 3. Results show each hop with its SNR.
+
+The ring on the traceroute button shows the seconds left until the next request is allowed, and the node list's **Trace Route** reads **Trace Route in** _N_ **s** over the same wait.
 
 ### ルート追跡の結果の見方
 
-A traceroute is a round trip, so each saved result carries a hop count in each direction, **Forward Hops** and **Return Hops**, plus the **Round Trip** time in seconds. A result marked **Direct** reached the target with no relay in between. Tap a result to read the route traced toward the destination and the route traced back to you, with the SNR of every hop. That view offers **View on map**, which draws the same path, as long as the start and destination nodes have both shared a position.
+A traceroute is a round trip, so each saved result carries a hop count in each direction, **Forward Hops** and **Return Hops**, plus the **Round Trip** time in seconds. A result marked **Direct** reached the target with no relay in between. Tap a result to read the route traced toward the destination and the route traced back to you, with the SNR of every hop. That view offers **View on map**, which draws the same path with the route toward the destination solid and the route back to you dashed, as long as the start and destination nodes have both shared a position.
 
-A result marked **No Response** means the target never answered. It may be out of range, asleep, or configured not to reply. Wait for the 30-second cooldown to clear and try again; if it keeps failing, send a direct message first to confirm the node is reachable at all.
+A relay that didn't record itself in the route shows as **Unknown hop**, and a relay your node has no record of shows as its node ID, such as `!a1b2c3d4`. A hop whose node was last heard over MQTT is marked `(MQTT)`.
+
+The history also keeps traceroutes this app didn't request:
+
+- **Observed** marks a response from this node to a request made elsewhere, such as one started from your node's own screen. It has hop counts but no round-trip time, and its points on the chart are hollow rings.
+- **Traced by** _node_ marks a traceroute that node ran to yours. It shows the inbound route with the SNR of each hop, but no return route, no round-trip time, and no map, and it stays off the chart.
+
+A result marked **No Response** means the target didn't answer within two minutes, or the mesh reported that the request couldn't be delivered. The target may be out of range, asleep, or configured not to reply. Wait for the 30-second cooldown to clear and try again; if it keeps failing, send a direct message first to confirm the node is reachable at all.
+
+A result marked **Rate limited** means your node refused the request because it sends one traceroute every 30 seconds. Wait for the cooldown and try again.
 
 ## 位置ログ
 
-位置情報を共有しているノードの、過去の位置データです：
+The chart button on the **Position** row opens the node's position history: its track on a map, and a list of every position report with latitude, longitude, satellites in view, altitude, speed, heading, and timestamp. From the app bar you can:
 
-- GPS 座標
-- 標高
-- 速度（移動中の場合）
-- 各位置報告のタイムスタンプ
+- **Export GPX** to save the track as a GPX file. Reports without a GPS fix are left out.
+- Save the list as CSV.
+- **Clear** the recorded track, after a confirmation. This can't be undone.
+- Ask a remote node for a fresh position.
 
 ## 隣接ノード情報
 
-あるノードが直接受信できるノードを表示します。メッシュのトポロジーを把握するのに役立ちます。
+あるノードが直接受信できるノードを表示します。メッシュのトポロジーを把握するのに役立ちます。 The **Neighbor Info** row appears once that node's neighbor list has reached the app, or while the module is on for your connected node. Its log charts the neighbor count and mean SNR of each report, and lists each report and each request that got no answer. See [Local Mesh Discovery](discovery#neighbor-info) for turning the module on.
 
 ## ホストのメトリクス
 

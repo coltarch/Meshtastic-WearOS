@@ -16,7 +16,9 @@
  */
 package org.meshtastic.core.common.database
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 
 /** Interface for managing database instances and cache limits. */
 interface DatabaseManager {
@@ -48,12 +50,21 @@ interface DatabaseManager {
      * changes firmware 2.8 introduced (`my_node_num = crc32(public_key)` renumbers on upgrade, erase, and re-key);
      * [nodeNum] remains the fallback claim for hardware without a device id and for claims made by older app versions.
      *
-     * The caller must hold a transport-session lifecycle lease for the full call. [isSessionActive] must represent that
-     * lease, not merely whether new work may still be admitted, so association rollover cannot overlap the destination
-     * transaction commit.
+     * The caller must run the full call as work of its radio session, which teardown joins before the session ends.
+     * [isSessionActive] must stay true until that join, not merely while new work may still be admitted, so association
+     * rollover cannot overlap the destination transaction commit.
      */
     suspend fun associateDevice(address: String, nodeNum: Int, deviceId: String?, isSessionActive: () -> Boolean)
 
     /** Returns true if a database exists for the given device address. */
     fun hasDatabaseFor(address: String?): Boolean
+
+    /**
+     * The local node number (`MyNodeInfo.my_node_num`) each transport address reported in its last associated
+     * handshake, keyed by [org.meshtastic.core.common.util.normalizeAddress]. Firmware 2.8 derives the number from the
+     * public key, so neither the MAC nor the advertised name identifies a radio's node; this record does. An
+     * implementation that keeps no per-address record emits an empty map.
+     */
+    val localNodeNums: Flow<Map<String, Int>>
+        get() = flowOf(emptyMap())
 }

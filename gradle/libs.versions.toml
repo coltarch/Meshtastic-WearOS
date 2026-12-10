@@ -1,42 +1,50 @@
 [versions]
+# Fallback QR decoder for browsers without BarcodeDetector (npm)
+jsqr = "1.4.0"
 xmlutil = "1.0.2.1"
 
 # Android
-agp = "9.4.1"
+agp = "9.5.3"
 appcompat = "1.8.0"
-appfunctions = "1.0.0-alpha13"
+appfunctions = "1.0.0"
 
 # androidx
-androidx-sqlite-bundled = "2.7.1"
+androidx-sqlite-bundled = "2.8.0-alpha04"
 androidx-work = "2.12.0"
-datastore = "1.2.1"
+datastore = "1.3.0"
 glance = "1.2.0"
-lifecycle = "2.11.0"
+# xr-compose 1.0.0-beta02 pins scenecore/runtime 1.0.0-rc01; these lift them to the 1.0.0 finals.
+xr = "1.0.0"
+xr-compose = "1.0.0-rc01"
+lifecycle = "2.11.1"
 jetbrains-lifecycle = "2.11.0"
-navigation3 = "1.2.0-rc01"
+navigation3 = "1.2.0"
 # navigation3-runtime is AndroidX's own KMP artifact, separate from the JetBrains
 # navigation3-ui mirror above; the two refs move independently and the mirror does not
 # publish every AndroidX version, so they are not always equal.
-navigation3-runtime = "1.2.0"
+navigation3-runtime = "1.2.2"
 navigationevent = "1.1.0"
+# Browser Back for Navigation 3 on web until CMP ships it (CMP-8924); MIT.
+navigation3-browser = "1.1.0"
 paging = "3.5.3"
-room = "3.0.3"
+room = "3.1.0-alpha04"
+metro = "1.6.1"
 koin = "4.2.2"
 koin-plugin = "1.2.1"
 wear-compose = "1.6.1"
 
 # Kotlin
-kotlin = "2.4.20"
+kotlin = "2.5.0"
 kotlinx-coroutines-android = "1.11.0"
 kotlinx-datetime = "0.8.0-0.6.x-compat"
-kotlinx-serialization = "1.11.0"
+kotlinx-serialization = "1.13.0"
 ktlint = "1.8.0"
 ktfmt = "0.64"
 kover = "0.9.11"
-mokkery = "3.5.1"
+mokkery = "3.7.0"
 junit5 = "6.1.3"
 junit-platform = "6.1.3" # JUnit Platform shares the junit5 version since JUnit 6
-kotest = "6.2.6"
+kotest = "6.2.7"
 konsist = "0.18.1"
 turbine = "1.2.1"
 
@@ -46,13 +54,13 @@ compose-screenshot = "0.0.1-alpha16"
 # Baseline Profiles / Macrobenchmark
 # `benchmark` drives both the androidx.benchmark macro lib AND the androidx.baselineprofile
 # Gradle plugin (same coordinates/version). The stable 1.4.x line predates AGP 9 support.
-benchmark = "1.5.0"
+benchmark = "1.6.0-alpha03"
 profileinstaller = "1.4.1"
-androidx-uiautomator = "2.4.0"
+androidx-uiautomator = "2.4.1"
 
 # Compose Multiplatform
-compose-multiplatform = "1.12.2"
-compose-multiplatform-material3 = "1.12.0-alpha03"
+compose-multiplatform = "1.13.0"
+compose-multiplatform-material3 = "1.13.0"
 # `androidx-compose-bom-aligned` tracks androidx.compose.{runtime,ui,foundation,animation}
 # artifacts that ship in lockstep with CMP. Kept as a separate version ref so Renovate
 # can bump androidx releases (which often land first) without dragging the
@@ -61,60 +69,63 @@ compose-multiplatform-material3 = "1.12.0-alpha03"
 # current `compose-multiplatform` release maps to (see CMP release notes).
 # AndroidCompose.kt's resolutionStrategy force-aligns these groups to *this* version
 # at resolution time, so it is the source of truth for the Android target.
-androidx-compose-bom-aligned = "1.12.1"
-jetbrains-adaptive = "1.3.0"
+androidx-compose-bom-aligned = "1.13.1"
+jetbrains-adaptive = "1.4.0-alpha01"
 
 # Google
 # The 5.1.1 floor was load-bearing while the app parsed KML through maps-utils: 5.0.0's data.parser
 # KmlParser is compiled against xmlutil 0.91.x's removed policyBuilder(), and the app's xmlutil 1.0.x
 # won conflict resolution, so every KML/KMZ import died with NoSuchMethodError (fatal in prod,
 # 2.8.0–2.8.1). KML is now read by the app's own xmlutil-based converter and that parser is unused, so
-# the pairing — and the canary test that guarded it — is gone. The floor stays as a plain minimum.
-android-maps-utils = "6.0.0"
-maplibre-compose = "0.20.0"
+# the pairing — and the canary test that guarded it — is gone. 7.0.0 is load-bearing again: the map's
+# cluster bubbles use DefaultClusterRenderer.showExactCount, which arrived with it.
+android-maps-utils = "7.0.1"
+maplibre-compose = "0.21.0"
 maps-compose = "9.0.1"
 
 # ML Kit
 mlkit-barcode-scanning = "17.3.0"
-mlkit-genai-prompt = "1.0.0-beta4"
+mlkit-genai-prompt = "1.0.0"
 mlkit-language-id = "17.0.6"
 mlkit-translate = "17.0.3"
 
 # CameraX
-camerax = "1.6.2"
+camerax = "1.7.0"
 
 # Networking
-ktor = "3.6.0"
+ktor = "3.6.2"
+mcp-kotlin-sdk = "0.16.0"
 
 # Other
 aboutlibraries = "15.3.0"
-jserialcomm = "2.11.4"
-coil = "3.6.3"
-datadog-gradle = "1.31.0"
-dd-sdk-android = "3.15.0"
-detekt = "2.0.0-alpha.6"
-dokka = "2.2.0"
-devtools-ksp = "2.3.12"
+coil = "3.7.0"
+datadog-gradle = "1.32.0"
+dd-sdk-android = "3.17.0"
+detekt = "2.0.0-alpha.7"
+dokka = "2.3.1"
+devtools-ksp = "2.3.15"
 firebase-crashlytics-gradle = "3.0.8"
-google-services-gradle = "4.5.0"
+google-services-gradle = "4.6.0"
 markdown = "0.7.18"
 markdownRenderer = "0.46.0"
 okio = "3.18.2"
+bouncycastle = "1.87"
 uri-kmp = "0.0.21"
-spotless = "8.10.4"
-vico = "3.3.1"
-kable = "0.45.0"
-mqttastic = "0.9.0"
-jmdns = "3.6.4"
+spotless = "8.12.0"
+sceneview = "4.79.0"
+vico = "3.4.0-next.2"
+kable = "0.46.1"
+mqttastic = "0.9.1"
 # Desktop-only: speaks StatusNotifierItem over D-Bus so the Linux tray icon is clickable (MIT).
 dbus-java = "5.2.2"
 qrcode-kotlin = "4.5.0"
-takpacket-sdk = "0.9.3"
-meshtastic-protobufs = "2.8.1.11-g28f4f5f-SNAPSHOT"
+takpacket-sdk = "0.11.0"
+meshtastic-sdk = "0.7.0"
+meshtastic-protobufs = "2.8.3"
 
 # Gradle Plugins
 ccud = "2.8.0"
-develocity = "4.6.0"
+develocity = "4.6.2"
 
 
 [libraries]
@@ -122,7 +133,7 @@ xmlutil-core = { module = "io.github.pdvrieze.xmlutil:core", version.ref = "xmlu
 xmlutil-serialization = { module = "io.github.pdvrieze.xmlutil:serialization", version.ref = "xmlutil" }
 
 # AndroidX
-androidx-activity-compose = { module = "androidx.activity:activity-compose", version = "1.13.0" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version = "1.14.0-alpha03" }
 androidx-annotation = { module = "androidx.annotation:annotation", version = "1.11.0" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-appfunctions = { module = "androidx.appfunctions:appfunctions", version.ref = "appfunctions" }
@@ -130,11 +141,10 @@ androidx-appfunctions-compiler = { module = "androidx.appfunctions:appfunctions-
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
-androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
-androidx-camera-viewfinder-compose = { module = "androidx.camera.viewfinder:viewfinder-compose", version = "1.6.2" }
+androidx-camera-effects = { module = "androidx.camera:camera-effects", version.ref = "camerax" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.19.1" }
-androidx-core-location-altitude = { module = "androidx.core:core-location-altitude", version = "1.0.0" }
+androidx-core-location-altitude = { module = "androidx.core:core-location-altitude", version = "1.0.1" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version = "1.2.0" }
 androidx-security-crypto = { module = "androidx.security:security-crypto", version = "1.1.0" }
 androidx-datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
@@ -145,6 +155,9 @@ androidx-glance-appwidget-testing = { module = "androidx.glance:glance-appwidget
 androidx-glance-preview = { module = "androidx.glance:glance-preview", version.ref = "glance" }
 androidx-glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
 androidx-glance-testing = { module = "androidx.glance:glance-testing", version.ref = "glance" }
+androidx-xr-compose = { module = "androidx.xr.compose:compose", version.ref = "xr-compose" }
+androidx-xr-runtime = { module = "androidx.xr.runtime:runtime", version.ref = "xr" }
+androidx-xr-scenecore = { module = "androidx.xr.scenecore:scenecore", version.ref = "xr" }
 # Android-only lifecycle — no KMP equivalent (use only in androidMain / androidHostTest)
 # lifecycle-runtime-ktx dropped: KTX extensions merged into lifecycle-runtime since 2.8.0;
 # use jetbrains-lifecycle-runtime (JB KMP fork) instead.
@@ -157,15 +170,20 @@ jetbrains-lifecycle-viewmodel-navigation3 = { module = "org.jetbrains.androidx.l
 jetbrains-navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3-runtime" }
 jetbrains-navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
+navigation3-browser = { module = "com.github.terrakok:navigation3-browser", version.ref = "navigation3-browser" }
 androidx-paging-common = { module = "androidx.paging:paging-common", version.ref = "paging" }
 androidx-paging-compose = { module = "androidx.paging:paging-compose", version.ref = "paging" }
 androidx-room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
 androidx-room-paging = { module = "androidx.room3:room3-paging", version.ref = "room" }
 androidx-room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
 androidx-room-testing = { module = "androidx.room3:room3-testing", version.ref = "room" }
+# Suspend SQLiteConnection calls for common code, where androidx.sqlite blocks off web and suspends on web
+androidx-sqlite-async = { module = "androidx.sqlite:sqlite-async", version.ref = "androidx-sqlite-bundled" }
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "androidx-sqlite-bundled" }
 # JVM variant provides the host-platform native library for BundledSQLiteDriver in host/Robolectric tests
 androidx-sqlite-bundled-jvm = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "androidx-sqlite-bundled" }
+# Web-only WebWorkerSQLiteDriver, on the same release train as sqlite-bundled
+androidx-sqlite-web = { module = "androidx.sqlite:sqlite-web", version.ref = "androidx-sqlite-bundled" }
 androidx-wear-compose-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wear-compose" }
 androidx-wear-compose-material3 = { module = "androidx.wear.compose:compose-material3", version.ref = "wear-compose" }
 androidx-wear-compose-navigation = { module = "androidx.wear.compose:compose-navigation", version.ref = "wear-compose" }
@@ -208,17 +226,12 @@ jetbrains-compose-material3-adaptive-navigation-suite = { module = "org.jetbrain
 
 # Google
 firebase-ai = { module = "com.google.firebase:firebase-ai" }
-firebase-ai-ondevice = { module = "com.google.firebase:firebase-ai-ondevice", version = "16.0.0-beta06" }
+firebase-ai-ondevice = { module = "com.google.firebase:firebase-ai-ondevice", version = "16.0.0-beta09" }
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
-firebase-bom = { module = "com.google.firebase:firebase-bom", version = "35.0.2" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version = "35.3.0" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 location-services = { module = "com.google.android.gms:play-services-location", version = "21.4.0" }
-koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
-koin-androidx-workmanager = { module = "io.insert-koin:koin-androidx-workmanager", version.ref = "koin" }
-koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
-koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
-koin-test = { module = "io.insert-koin:koin-test", version.ref = "koin" }
-koin-annotations = { module = "io.insert-koin:koin-annotations", version.ref = "koin" }
+metrox-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-compose", version.ref = "metro" }
 android-maps-utils = { module = "com.google.maps.android:android-maps-utils", version.ref = "android-maps-utils" }
 maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.ref = "maplibre-compose" }
 maplibre-compose-material3 = { module = "org.maplibre.compose:maplibre-compose-material3", version.ref = "maplibre-compose" }
@@ -244,7 +257,6 @@ mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "
 mlkit-language-id = { module = "com.google.mlkit:language-id", version.ref = "mlkit-language-id" }
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkit-translate" }
 play-services-maps = { module = "com.google.android.gms:play-services-maps", version = "20.1.0" }
-play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version = "19.0.0" }
 zxing-core = { module = "com.google.zxing:core", version = "3.5.4" }
 qrcode-kotlin = { module = "io.github.g0dkar:qrcode-kotlin", version.ref = "qrcode-kotlin" }
 
@@ -254,8 +266,17 @@ dokka-gradlePlugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", versi
 
 kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version = "0.5.2" }
 kotlinx-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version = "0.33.0" }
+kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version = "0.6.1" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines-android" }
 kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "kotlinx-coroutines-android" }
+koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
+koin-androidx-workmanager = { module = "io.insert-koin:koin-androidx-workmanager", version.ref = "koin" }
+koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
+koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
+koin-test = { module = "io.insert-koin:koin-test", version.ref = "koin" }
+koin-annotations = { module = "io.insert-koin:koin-annotations", version.ref = "koin" }
+play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version = "19.0.0" }
+koin-gradlePlugin = { module = "io.insert-koin.compiler.plugin:io.insert-koin.compiler.plugin.gradle.plugin", version.ref = "koin-plugin" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines-android" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-android" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
@@ -269,26 +290,32 @@ pmtiles-reader = { module = "ch.poole.geo.pmtiles-reader:Reader", version = "0.3
 
 # Networking
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-bom = { module = "io.ktor:ktor-bom", version.ref = "ktor" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+# The Js engine, which also serves wasmJs
+ktor-client-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
 ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+mcp-kotlin-sdk-server = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcp-kotlin-sdk" }
 
 # Testing
-androidx-test-core = { module = "androidx.test:core", version = "1.7.0" }
-androidx-test-ext-junit = { module = "androidx.test.ext:junit", version = "1.3.0" }
-androidx-test-runner = { module = "androidx.test:runner", version = "1.7.0" }
-androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version = "3.7.0" }
+androidx-test-core = { module = "androidx.test:core", version = "1.8.0-alpha04" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version = "1.4.0-alpha04" }
+androidx-test-runner = { module = "androidx.test:runner", version = "1.8.0-alpha04" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version = "3.8.0-alpha04" }
 junit = { module = "junit:junit", version = "4.13.2" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit5" }
 junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junit5" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 kotest-assertions = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 kotest-property = { module = "io.kotest:kotest-property", version.ref = "kotest" }
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
-robolectric = { module = "org.robolectric:robolectric", version = "4.17" }
+robolectric = { module = "org.robolectric:robolectric", version = "4.18.1" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 
 # Other
@@ -319,17 +346,17 @@ meshtastic-mqtt-client-core = { module = "org.meshtastic:mqtt-client-core" }
 meshtastic-mqtt-client-transport-tcp = { module = "org.meshtastic:mqtt-client-transport-tcp" }
 meshtastic-mqtt-client-transport-ws = { module = "org.meshtastic:mqtt-client-transport-ws" }
 
-jserialcomm = { module = "com.fazecast:jSerialComm", version.ref = "jserialcomm" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio" }
 uri-kmp = { module = "com.eygraber:uri-kmp", version.ref = "uri-kmp" }
-kermit = { module = "co.touchlab:kermit", version = "2.2.0" }
-# Debug-only leak/GC-thrash detector -- see feature/settings/.../debugging/DebugViewModel.kt and
-# core/data/.../manager/MeshMessageProcessorImpl.kt for the adversarial-mesh-fuzz bugs this class of
-# tooling is meant to catch going forward. Stable release (not the 3.0-alpha line).
-leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version = "2.14" }
+kermit = { module = "co.touchlab:kermit", version = "2.2.1" }
+# Runtime X.509 / PKCS#12 generation for the per-install TAK server PKI (jvmAndroidMain only).
+bouncycastle-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
+# Debug-only leak/GC-thrash detector; it installs itself in debug builds.
+leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version = "3.0-alpha-10-SNAPSHOT" }
 
-usb-serial-android = { module = "com.github.mik3y:usb-serial-for-android", version = "3.11.0" }
+usb-serial-android = { module = "com.github.mik3y:usb-serial-for-android", version = "3.12.0" }
 vico-compose = { group = "com.patrykandpatrick.vico", name = "compose", version.ref = "vico" }
 vico-compose-m3 = { group = "com.patrykandpatrick.vico", name = "compose-m3", version.ref = "vico" }
 
@@ -338,18 +365,18 @@ screenshot-validation-api = { group = "com.android.tools.screenshot", name = "sc
 
 # Build Logic
 android-gradleApiPlugin = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
-android-tools-common = { module = "com.android.tools:common", version = "32.4.1" }
+android-tools-common = { module = "com.android.tools:common", version = "32.5.3" }
 androidx-room-gradlePlugin = { module = "androidx.room3:room3-gradle-plugin", version.ref = "room" }
 compose-gradlePlugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
 compose-multiplatform-gradlePlugin = { module = "org.jetbrains.compose:compose-gradle-plugin", version.ref = "compose-multiplatform" }
 datadog-gradlePlugin = { module = "com.datadoghq.dd-sdk-android-gradle-plugin:com.datadoghq.dd-sdk-android-gradle-plugin.gradle.plugin", version.ref = "datadog-gradle" }
 compose-screenshot-gradlePlugin = { module = "com.android.compose.screenshot:screenshot-test-gradle-plugin", version.ref = "compose-screenshot" }
-detekt-compose = { module = "io.nlopez.compose.rules:detekt", version = "0.6.8" }
+detekt-compose = { module = "io.nlopez.compose.rules:detekt", version = "0.6.10" }
 detekt-formatting = { module = "dev.detekt:detekt-rules-ktlint-wrapper", version.ref = "detekt" }
 detekt-gradlePlugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 firebase-crashlytics-gradlePlugin = { module = "com.google.firebase:firebase-crashlytics-gradle", version.ref = "firebase-crashlytics-gradle" }
 google-services-gradlePlugin = { module = "com.google.gms.google-services:com.google.gms.google-services.gradle.plugin", version.ref = "google-services-gradle" }
-koin-gradlePlugin = { module = "io.insert-koin.compiler.plugin:io.insert-koin.compiler.plugin.gradle.plugin", version.ref = "koin-plugin" }
+metro-gradlePlugin = { module = "dev.zacsweers.metro:gradle-plugin", version.ref = "metro" }
 mokkery-gradlePlugin = { module = "dev.mokkery:mokkery-gradle", version.ref = "mokkery" }
 kover-gradlePlugin = { module = "org.jetbrains.kotlinx.kover:org.jetbrains.kotlinx.kover.gradle.plugin", version.ref = "kover" }
 ksp-gradlePlugin = { module = "com.google.devtools.ksp:com.google.devtools.ksp.gradle.plugin", version.ref = "devtools-ksp" }
@@ -362,7 +389,6 @@ ccud-gradlePlugin = { module = "com.gradle:common-custom-user-data-gradle-plugin
 develocity-gradlePlugin = { module = "com.gradle:develocity-gradle-plugin", version.ref = "develocity" }
 aboutlibraries-gradlePlugin = { module = "com.mikepenz.aboutlibraries.plugin:aboutlibraries-plugin", version.ref = "aboutlibraries" }
 
-jmdns = { module = "org.jmdns:jmdns", version.ref = "jmdns" }
 jna = { module = "net.java.dev.jna:jna", version = "5.19.1" }
 
 # D-Bus client for the desktop app's Linux system tray. Pure Java — the native-unixsocket transport
@@ -372,13 +398,19 @@ dbus-java-transport-native-unixsocket = { module = "com.github.hypfvieh:dbus-jav
 
 # TAK
 takpacket-sdk-kmp = { module = "org.meshtastic:takpacket-sdk", version.ref = "takpacket-sdk" }
+meshtastic-sdk-core = { module = "org.meshtastic:sdk-core", version.ref = "meshtastic-sdk" }
+meshtastic-sdk-testing = { module = "org.meshtastic:sdk-testing", version.ref = "meshtastic-sdk" }
+meshtastic-sdk-transport-ble = { module = "org.meshtastic:sdk-transport-ble", version.ref = "meshtastic-sdk" }
+meshtastic-sdk-transport-serial = { module = "org.meshtastic:sdk-transport-serial", version.ref = "meshtastic-sdk" }
+meshtastic-sdk-transport-tcp = { module = "org.meshtastic:sdk-transport-tcp", version.ref = "meshtastic-sdk" }
+meshtastic-sdk-transport-websocket = { module = "org.meshtastic:sdk-transport-websocket", version.ref = "meshtastic-sdk" }
 
 # Meshtastic Protobufs SDK (Wire-generated KMP models from meshtastic/protobufs)
 meshtastic-protobufs = { module = "org.meshtastic:protobufs", version.ref = "meshtastic-protobufs" }
 
 
 # SPIKE: unpublished; resolved from mavenLocal via -PuseMavenLocal.
-kp1812 = { module = "org.meshtastic:kp1812", version = "0.1.0" }
+kp1812 = { module = "org.meshtastic:kp1812", version = "0.2.0" }
 
 [bundles]
 # Datadog RUM/telemetry stack — always consumed together (androidApp google flavor)
@@ -402,11 +434,12 @@ compose-screenshot = { id = "com.android.compose.screenshot", version.ref = "com
 # Jetbrains
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
-koin-compiler = { id = "io.insert-koin.compiler.plugin", version.ref = "koin-plugin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+metro = { id = "dev.zacsweers.metro", version.ref = "metro" }
+koin-compiler = { id = "io.insert-koin.compiler.plugin", version.ref = "koin-plugin" }
 mokkery = { id = "dev.mokkery", version.ref = "mokkery" }
 
 # Google
@@ -438,11 +471,14 @@ meshtastic-android-secrets = { id = "meshtastic.android.secrets" }
 meshtastic-android-test = { id = "meshtastic.android.test" }
 meshtastic-detekt = { id = "meshtastic.detekt" }
 meshtastic-docs = { id = "meshtastic.docs" }
+meshtastic-metro = { id = "meshtastic.metro" }
 meshtastic-koin = { id = "meshtastic.koin" }
 meshtastic-kover = { id = "meshtastic.kover" }
 meshtastic-kotlinx-serialization = { id = "meshtastic.kotlinx.serialization" }
 meshtastic-kmp-feature = { id = "meshtastic.kmp.feature" }
 meshtastic-kmp-jvm-android = { id = "meshtastic.kmp.jvm.android" }
+meshtastic-kmp-web = { id = "meshtastic.kmp.web" }
+meshtastic-web-application = { id = "meshtastic.web.application" }
 meshtastic-kmp-library = { id = "meshtastic.kmp.library" }
 meshtastic-kmp-library-compose = { id = "meshtastic.kmp.library.compose" }
 meshtastic-root = { id = "meshtastic.root" }

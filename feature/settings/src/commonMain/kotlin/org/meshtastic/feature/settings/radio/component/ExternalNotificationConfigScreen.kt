@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
+import org.meshtastic.core.model.Capabilities
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.advanced
 import org.meshtastic.core.resources.external_notification
@@ -39,6 +40,9 @@ import org.meshtastic.core.resources.external_notification_config
 import org.meshtastic.core.resources.notifications_on_alert_bell_receipt
 import org.meshtastic.core.resources.notifications_on_message_receipt
 import org.meshtastic.core.resources.ringtone
+import org.meshtastic.core.resources.ringtone_play_on_node
+import org.meshtastic.core.resources.ringtone_play_on_node_summary
+import org.meshtastic.core.resources.ringtone_play_on_node_unsaved
 import org.meshtastic.core.resources.schema_externalnotification_active
 import org.meshtastic.core.resources.schema_externalnotification_active_description
 import org.meshtastic.core.resources.schema_externalnotification_alert_bell
@@ -71,17 +75,26 @@ import org.meshtastic.core.resources.schema_externalnotification_use_pwm
 import org.meshtastic.core.resources.schema_externalnotification_use_pwm_description
 import org.meshtastic.core.ui.component.DropDownPreference
 import org.meshtastic.core.ui.component.EditTextPreference
+import org.meshtastic.core.ui.component.RegularPreference
 import org.meshtastic.core.ui.component.SwitchPreference
 import org.meshtastic.core.ui.component.TitledCard
+import org.meshtastic.core.ui.icon.MeshtasticIcons
+import org.meshtastic.core.ui.icon.VolumeUp
 import org.meshtastic.feature.settings.navigation.ModuleRoute
 import org.meshtastic.feature.settings.radio.RadioConfigViewModel
 import org.meshtastic.feature.settings.search.SettingsSearchCatalog
+import org.meshtastic.feature.settings.util.DurationUnit
 import org.meshtastic.feature.settings.util.FixedOutputDurations
 import org.meshtastic.feature.settings.util.IntervalConfiguration
 import org.meshtastic.feature.settings.util.toDisplayString
 import org.meshtastic.proto.ModuleConfig
+import org.meshtastic.proto.nag_timeout
+import org.meshtastic.proto.output_ms
 
 private const val MAX_RINGTONE_SIZE = 230
+
+// nanopb defines nag_timeout as int_size:16 in module_config.options
+private const val MAX_NAG_TIMEOUT_SECS = 65_535
 
 @Composable
 expect fun RingtoneTrailingIcon(ringtoneInput: String, onRingtoneImported: (String) -> Unit, enabled: Boolean)
@@ -97,6 +110,8 @@ fun ExternalNotificationConfigScreenCommon(
     val extNotificationConfig =
         state.moduleConfig.external_notification ?: ModuleConfig.ExternalNotificationConfig.Builder().build()
     val ringtone = state.ringtone
+    val firmwareVersion = state.metadata?.firmware_version
+    val capabilities = remember(firmwareVersion) { Capabilities(firmwareVersion) }
     val formState = rememberConfigState(initialValue = extNotificationConfig)
     var ringtoneInput by rememberSaveable(ringtone) { mutableStateOf(ringtone) }
     val focusManager = LocalFocusManager.current
@@ -309,29 +324,31 @@ fun ExternalNotificationConfigScreenCommon(
                 )
                 HorizontalDivider()
                 val outputItems = remember { FixedOutputDurations.allowed }
-                DropDownPreference(
+                DurationPreference(
                     title = stringResource(Res.string.schema_externalnotification_output_ms),
                     modifier = Modifier.settingsField(Res.string.schema_externalnotification_output_ms),
                     summary = stringResource(Res.string.schema_externalnotification_output_ms_description),
-                    items = outputItems.map { it.value to it.toDisplayString() },
-                    selectedItem = formState.value.output_ms.toLong(),
+                    presets = outputItems.map { DurationPreset(it.value.toInt(), it.toDisplayString()) },
+                    selectedValue = formState.value.output_ms,
+                    unit = DurationUnit.MILLISECONDS,
+                    metadata = ModuleConfig.ExternalNotificationConfig.output_ms,
                     enabled = state.connected,
-                    onItemSelected = {
-                        formState.value = formState.value.newBuilder().also { wb -> wb.output_ms = it.toInt() }.build()
+                    onValueSelect = {
+                        formState.value = formState.value.newBuilder().also { wb -> wb.output_ms = it }.build()
                     },
                 )
                 HorizontalDivider()
-                val nagItems = remember { IntervalConfiguration.NAG_TIMEOUT.allowedIntervals }
-                DropDownPreference(
+                IntervalPreference(
                     title = stringResource(Res.string.schema_externalnotification_nag_timeout),
                     modifier = Modifier.settingsField(Res.string.schema_externalnotification_nag_timeout),
                     summary = stringResource(Res.string.schema_externalnotification_nag_timeout_description),
-                    items = nagItems.map { it.value to it.toDisplayString() },
-                    selectedItem = formState.value.nag_timeout.toLong(),
+                    configuration = IntervalConfiguration.NAG_TIMEOUT,
+                    metadata = ModuleConfig.ExternalNotificationConfig.nag_timeout,
+                    selectedValue = formState.value.nag_timeout,
+                    maxValue = MAX_NAG_TIMEOUT_SECS,
                     enabled = state.connected,
-                    onItemSelected = {
-                        formState.value =
-                            formState.value.newBuilder().also { wb -> wb.nag_timeout = it.toInt() }.build()
+                    onValueSelect = {
+                        formState.value = formState.value.newBuilder().also { wb -> wb.nag_timeout = it }.build()
                     },
                 )
                 HorizontalDivider()
@@ -353,6 +370,25 @@ fun ExternalNotificationConfigScreenCommon(
                         )
                     },
                 )
+                if (capabilities.canPlayRingtone) {
+                    // The node plays the ringtone it has saved, so an unsaved edit would play the old one.
+                    val ringtoneSaved = ringtoneInput == ringtone
+                    RegularPreference(
+                        title = stringResource(Res.string.ringtone_play_on_node),
+                        subtitle = "",
+                        summary =
+                        stringResource(
+                            if (ringtoneSaved) {
+                                Res.string.ringtone_play_on_node_summary
+                            } else {
+                                Res.string.ringtone_play_on_node_unsaved
+                            },
+                        ),
+                        onClick = viewModel::playRingtone,
+                        enabled = state.connected && ringtoneSaved && ringtone.isNotBlank(),
+                        trailingIcon = MeshtasticIcons.VolumeUp,
+                    )
+                }
                 HorizontalDivider()
                 SwitchPreference(
                     title = stringResource(Res.string.schema_externalnotification_use_i2s_as_buzzer),

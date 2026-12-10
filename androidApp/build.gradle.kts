@@ -31,7 +31,7 @@ plugins {
     alias(libs.plugins.meshtastic.android.application.flavors)
     alias(libs.plugins.meshtastic.android.application.compose)
     alias(libs.plugins.meshtastic.kotlinx.serialization)
-    alias(libs.plugins.meshtastic.koin)
+    alias(libs.plugins.meshtastic.metro)
     alias(libs.plugins.meshtastic.android.secrets)
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.meshtastic.aboutlibraries)
@@ -180,11 +180,18 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.flavorName?.let { flavor -> variant.applicationId.set("com.geeksville.mesh.$flavor.debug") }
     }
+    // Native libs are over half of the fdroid APK and deflate to under half their size. F-Droid and IzzyOnDroid ship
+    // the APK itself, so compress them there; google ships an AAB and keeps them stored for mmap loading.
+    onVariants(selector().withFlavor("marketplace" to "fdroid")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
     onVariants { variant ->
         val generateLocaleConfig =
             tasks.register<GenerateLocaleConfigTask>(
                 "generate${variant.name.replaceFirstChar { it.uppercase() }}LocaleConfig",
             ) {
+                group = "build"
+                description = "Generate locale configuration resources."
                 resourcesDir.set(appResourcesDir)
             }
         variant.sources.res?.addGeneratedSourceDirectory(generateLocaleConfig, GenerateLocaleConfigTask::outputDir)
@@ -206,11 +213,13 @@ dependencies {
     implementation(projects.core.nfc)
     implementation(projects.core.prefs)
     implementation(libs.meshtastic.protobufs)
+    implementation(projects.core.repository)
     implementation(projects.core.service)
     implementation(projects.core.resources)
     implementation(projects.core.ui)
     implementation(projects.core.barcode)
     implementation(projects.core.takserver)
+    implementation(projects.appShell)
     implementation(projects.feature.intro)
     implementation(projects.feature.messaging)
     implementation(projects.feature.connections)
@@ -252,10 +261,9 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.usb.serial.android)
+    implementation(libs.meshtastic.sdk.transport.serial)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.koin.android)
-    implementation(libs.koin.compose.viewmodel)
-    implementation(libs.koin.androidx.workmanager)
+    implementation(libs.metrox.viewmodel.compose)
     implementation(libs.kermit)
     implementation(libs.kotlinx.datetime)
 
@@ -270,11 +278,15 @@ dependencies {
 
     googleImplementation(libs.location.services)
     googleImplementation(libs.play.services.maps)
+    // ARCore for the device model viewer; proprietary, so google only.
+    googleImplementation("io.github.sceneview:arsceneview:${libs.versions.sceneview.get()}")
+    // Jetpack XR pulls ARCore and a prebuilt native renderer, so the spatial shell is google only.
+    googleImplementation(projects.feature.xr)
     googleImplementation(libs.maps.compose)
     googleImplementation(libs.maps.compose.utils)
     googleImplementation(libs.maps.compose.widgets)
     // The app draws imported layers through this data layer itself, so it is declared rather than inherited.
-    // The version is a plain floor over maps-utils-ktx 6.2.0's transitive 5.0.0 — see gradle/libs.versions.toml.
+    // The pin is load-bearing: the cluster renderer's exact-count labels need 7.0.0; see gradle/libs.versions.toml.
     googleImplementation(libs.android.maps.utils)
     // Offline vector basemap: extracts PMTiles-format tiles into a local MBTiles archive, then decodes their MVT
     // protobuf geometry to draw as native GoogleMap Polygon/Polyline overlays. See offline/pmtiles/README.md.
@@ -313,7 +325,6 @@ dependencies {
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.androidx.work.testing)
     testImplementation(projects.core.testing)
-    testImplementation(libs.koin.test)
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

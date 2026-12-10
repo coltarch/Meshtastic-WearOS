@@ -64,6 +64,7 @@ import org.meshtastic.core.model.Message
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.Reaction
+import org.meshtastic.core.model.hasDisplayName
 import org.meshtastic.core.ui.component.ListScrollbar
 import org.meshtastic.feature.messaging.component.DateSeparator
 import org.meshtastic.feature.messaging.component.MessageItem
@@ -144,10 +145,13 @@ internal fun MessageListPaged(
         remember(state.contactKey) { ContactKey(state.contactKey).addressString != NodeAddress.ID_BROADCAST }
 
     var showStatusDialog by remember { mutableStateOf<Message?>(null) }
-    showStatusDialog?.let { message ->
+    showStatusDialog?.let { clicked ->
+        // Read the live row so an ack landing while the dialog is open updates its status and relay.
+        val message = state.messages.itemSnapshotList.items.firstOrNull { it.uuid == clicked.uuid } ?: clicked
         MessageStatusDialog(
             message = message,
             isDirectMessage = isDirectMessageConversation,
+            relayNodeLabel = relayNodeLabel(message.relayNode, state.nodes, state.ourNode?.num),
             resendOption = message.isStatusRetryable(isDirectMessageConversation) && state.canSend,
             onResend = {
                 handlers.onResendMessage(message)
@@ -157,11 +161,16 @@ internal fun MessageListPaged(
         )
     }
 
+    val reactorNames =
+        remember(state.nodes) { state.nodes.filter { it.hasDisplayName }.associate { it.user.id to it.displayName } }
+
     var showReactionDialog by remember { mutableStateOf<List<Reaction>?>(null) }
     showReactionDialog?.let { reactions ->
         ReactionDialog(
             reactions = reactions,
             myId = state.ourNode?.user?.id,
+            reactorNames = reactorNames,
+            resolveRelay = { relay -> relayNodeLabel(relay, state.nodes, state.ourNode?.num) },
             canReact = state.canReact,
             onDismiss = { showReactionDialog = null },
             onResend = { reaction ->
@@ -389,6 +398,8 @@ private fun RenderPagedChatMessageRow(
     // Resolve an @mention token ("!<hex>" = numeric node id) back to its node for live name + tap-to-open.
     val resolveMention: (String) -> Node? =
         remember(nodeMap) { { id -> id.removePrefix("!").toLongOrNull(HEX_RADIX)?.toInt()?.let { nodeMap[it] } } }
+    val resolveRelay: (Int?) -> String? =
+        remember(state.nodes, ourNode.num) { { relay -> relayNodeLabel(relay, state.nodes, ourNode.num) } }
 
     MessageItem(
         modifier = modifier,
@@ -454,6 +465,7 @@ private fun RenderPagedChatMessageRow(
         searchQuery = state.searchQuery,
         translationAvailable = state.translationAvailable,
         isDirectMessage = isDirectMessageConversation,
+        resolveRelay = resolveRelay,
         onTranslate = { handlers.onTranslate(message) },
         onToggleTranslation = { handlers.onToggleTranslation(message) },
     )

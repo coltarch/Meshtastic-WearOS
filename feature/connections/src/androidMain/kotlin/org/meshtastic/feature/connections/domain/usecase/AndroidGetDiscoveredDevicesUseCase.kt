@@ -17,42 +17,44 @@
 package org.meshtastic.feature.connections.domain.usecase
 
 import android.hardware.usb.UsbManager
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import org.jetbrains.compose.resources.getString
-import org.koin.core.annotation.Single
 import org.meshtastic.core.ble.BluetoothRepository
 import org.meshtastic.core.common.database.DatabaseManager
-import org.meshtastic.core.datastore.RecentAddressesDataSource
 import org.meshtastic.core.datastore.model.RecentAddress
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.network.repository.DiscoveredService
 import org.meshtastic.core.network.repository.UsbRepository
+import org.meshtastic.core.repository.NodeManager
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.meshtastic
+import org.meshtastic.feature.connections.data.RecentAddressesSource
 import org.meshtastic.feature.connections.model.AndroidUsbDeviceData
 import org.meshtastic.feature.connections.model.DeviceListEntry
 import org.meshtastic.feature.connections.model.DiscoveredDevices
 import org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase
 import org.meshtastic.feature.connections.model.getMeshtasticShortName
-import java.util.Locale
 
 @Suppress("LongParameterList")
-@Single(binds = [GetDiscoveredDevicesUseCase::class])
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class AndroidGetDiscoveredDevicesUseCase(
     private val bluetoothRepository: BluetoothRepository,
-    private val recentAddressesDataSource: RecentAddressesDataSource,
+    private val recentAddressesDataSource: RecentAddressesSource,
     private val nodeRepository: NodeRepository,
     private val databaseManager: DatabaseManager,
+    private val nodeManager: NodeManager,
     private val usbRepository: UsbRepository,
     private val radioInterfaceService: RadioInterfaceService,
-    private val usbManagerLazy: Lazy<UsbManager>,
+    private val usbManagerLazy: Lazy<UsbManager?>,
 ) : GetDiscoveredDevicesUseCase {
-    private val macSuffixLength = 8
-
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     override fun invoke(
         showMock: Boolean,
@@ -72,7 +74,7 @@ class AndroidGetDiscoveredDevicesUseCase(
 
         val processedTcpFlow =
             combine(resolvedList, recentAddressesDataSource.recentAddresses) { tcpServices, recentList ->
-                val defaultName = getString(Res.string.meshtastic)
+                val defaultName = getStringSuspend(Res.string.meshtastic)
                 processTcpServices(tcpServices, recentList, defaultName)
             }
 
@@ -89,7 +91,7 @@ class AndroidGetDiscoveredDevicesUseCase(
                             org.meshtastic.core.model.InterfaceId.SERIAL,
                             stableKey,
                         ),
-                        bonded = usbManagerLazy.value.hasPermission(d.device),
+                        bonded = usbManagerLazy.value?.hasPermission(d.device) == true,
                     )
                 }
             }
@@ -101,6 +103,7 @@ class AndroidGetDiscoveredDevicesUseCase(
             usbDevicesFlow,
             resolvedList,
             recentAddressesDataSource.recentAddresses,
+            localNodeNums(databaseManager, nodeManager),
         ) { args: Array<Any> ->
             @Suppress("UNCHECKED_CAST", "MagicNumber")
             val db = args[0] as Map<Int, Node>
@@ -120,13 +123,16 @@ class AndroidGetDiscoveredDevicesUseCase(
             @Suppress("UNCHECKED_CAST", "MagicNumber")
             val recentList = args[5] as List<RecentAddress>
 
-            val bleForUi = matchBleNodes(bondedBle, db)
-            val usbForUi = matchNodesByName(usbDevices, db)
-            val virtualForUi = matchNodesByName(virtualDeviceEntries(showMock, showReplay), db)
+            @Suppress("MagicNumber")
+            val nums = args[6] as LocalNodeNums
 
-            val discoveredTcpForUi = matchDiscoveredTcpNodes(processedTcp, db, resolved, databaseManager)
+            val bleForUi = bondedBle.withLocalNodes(db, nums).sortedBy { it.name }
+            val usbForUi = usbDevices.withLocalNodes(db, nums)
+            val virtualForUi = virtualDeviceEntries(showMock, showReplay).withLocalNodes(db, nums)
+
+            val discoveredTcpForUi = matchDiscoveredTcpNodes(processedTcp, db, resolved, databaseManager, nums)
             val discoveredTcpAddresses = processedTcp.map { it.fullAddress }.toSet()
-            val recentTcpForUi = buildRecentTcpEntries(recentList, discoveredTcpAddresses, db, databaseManager)
+            val recentTcpForUi = buildRecentTcpEntries(recentList, discoveredTcpAddresses, db, nums)
 
             DiscoveredDevices(
                 bleDevices = bleForUi,
@@ -137,28 +143,4 @@ class AndroidGetDiscoveredDevicesUseCase(
             )
         }
     }
-
-    private fun matchBleNodes(bondedBle: List<DeviceListEntry.Ble>, db: Map<Int, Node>): List<DeviceListEntry.Ble> =
-        bondedBle
-            .map { entry ->
-                val matchingNode =
-                    if (databaseManager.hasDatabaseFor(entry.fullAddress)) {
-                        db.values.find { node ->
-                            val macSuffix =
-                                entry.device.address.replace(":", "").takeLast(macSuffixLength).lowercase(Locale.ROOT)
-                            val nameSuffix = entry.device.getMeshtasticShortName()?.lowercase(Locale.ROOT)
-                            node.user.id.lowercase(Locale.ROOT).endsWith(macSuffix) ||
-                                (nameSuffix != null && node.user.id.lowercase(Locale.ROOT).endsWith(nameSuffix))
-                        }
-                    } else {
-                        null
-                    }
-                entry.copy(node = matchingNode)
-            }
-            .sortedBy { it.name }
-
-    private fun matchNodesByName(entries: List<DeviceListEntry>, db: Map<Int, Node>): List<DeviceListEntry> =
-        entries.map { entry ->
-            entry.copy(node = findNodeByNameSuffix(entry.name, entry.fullAddress, db, databaseManager))
-        }
 }

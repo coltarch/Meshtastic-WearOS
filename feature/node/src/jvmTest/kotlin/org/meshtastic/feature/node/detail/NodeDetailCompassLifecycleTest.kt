@@ -50,9 +50,10 @@ import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.domain.usecase.session.EnsureRemoteAdminSessionUseCase
 import org.meshtastic.core.domain.usecase.session.ObserveRemoteAdminSessionStatusUseCase
 import org.meshtastic.core.model.Node
-import org.meshtastic.core.model.SessionStatus
+import org.meshtastic.core.repository.MagneticFieldProvider
 import org.meshtastic.core.repository.PacketRepository
-import org.meshtastic.core.repository.QueryController
+import org.meshtastic.core.repository.PhoneLocationProvider
+import org.meshtastic.core.repository.PhoneLocationState
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.UiText
 import org.meshtastic.core.resources.compass_title
@@ -62,13 +63,11 @@ import org.meshtastic.core.ui.util.SnackbarManager
 import org.meshtastic.feature.node.compass.CompassHeadingProvider
 import org.meshtastic.feature.node.compass.CompassViewModel
 import org.meshtastic.feature.node.compass.HeadingState
-import org.meshtastic.feature.node.compass.MagneticFieldProvider
-import org.meshtastic.feature.node.compass.PhoneLocationProvider
-import org.meshtastic.feature.node.compass.PhoneLocationState
 import org.meshtastic.feature.node.domain.usecase.GetNodeDetailsUseCase
 import org.meshtastic.feature.node.model.MetricsState
 import org.meshtastic.proto.Position
 import org.meshtastic.proto.User
+import org.meshtastic.sdk.AdminSessionStatus
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -176,13 +175,12 @@ class NodeDetailCompassLifecycleTest {
                     metricsState = MetricsState(),
                 ),
             )
-        every { observeSessionStatus(any()) } returns flowOf(SessionStatus.NoSession)
+        every { observeSessionStatus(any()) } returns flowOf(AdminSessionStatus.NoSession)
 
         return NodeDetailViewModel(
             savedStateHandle = SavedStateHandle(),
             nodeManagementActions = mock<NodeManagementActions>(),
             nodeRequestActions = mock<NodeRequestActions>(),
-            queryController = mock<QueryController>(),
             getNodeDetailsUseCase = getNodeDetailsUseCase,
             packetRepository = packetRepository,
             ensureRemoteAdminSession = mock<EnsureRemoteAdminSessionUseCase>(),

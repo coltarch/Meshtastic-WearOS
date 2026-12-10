@@ -19,7 +19,6 @@
 package org.meshtastic.feature.node.metrics
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,29 +42,36 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.common.util.NumberFormatter
 import org.meshtastic.core.common.util.formatString
+import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.model.MeshLog
 import org.meshtastic.core.model.TracerouteOverlay
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.fullRouteDiscovery
 import org.meshtastic.core.model.getTracerouteResponse
 import org.meshtastic.core.model.tracerouteHopName
 import org.meshtastic.core.model.util.TimeConstants.MS_PER_SEC
 import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.delete
 import org.meshtastic.core.resources.traceroute
 import org.meshtastic.core.resources.traceroute_diff
 import org.meshtastic.core.resources.traceroute_direct
@@ -75,28 +81,29 @@ import org.meshtastic.core.resources.traceroute_hops
 import org.meshtastic.core.resources.traceroute_log
 import org.meshtastic.core.resources.traceroute_no_response
 import org.meshtastic.core.resources.traceroute_observed
+import org.meshtastic.core.resources.traceroute_rate_limited
 import org.meshtastic.core.resources.traceroute_return_hops
 import org.meshtastic.core.resources.traceroute_round_trip
 import org.meshtastic.core.resources.traceroute_route_back_to_us
 import org.meshtastic.core.resources.traceroute_route_towards_dest
 import org.meshtastic.core.resources.traceroute_traced_by
 import org.meshtastic.core.resources.traceroute_unknown_hop
+import org.meshtastic.core.resources.traceroute_waiting
 import org.meshtastic.core.ui.icon.Group
 import org.meshtastic.core.ui.icon.MeshtasticIcons
+import org.meshtastic.core.ui.icon.MessageEnroute
 import org.meshtastic.core.ui.icon.PersonOff
 import org.meshtastic.core.ui.icon.PersonSearch
-import org.meshtastic.core.ui.icon.Refresh
 import org.meshtastic.core.ui.icon.Route
+import org.meshtastic.core.ui.icon.Speed
 import org.meshtastic.core.ui.icon.Visibility
 import org.meshtastic.core.ui.theme.GraphColors
 import org.meshtastic.core.ui.theme.StatusColors.StatusGreen
 import org.meshtastic.core.ui.theme.StatusColors.StatusOrange
 import org.meshtastic.core.ui.theme.StatusColors.StatusRed
 import org.meshtastic.core.ui.theme.StatusColors.StatusYellow
-import org.meshtastic.core.ui.util.LocalModemPreset
+import org.meshtastic.core.ui.util.LocalSnrLimit
 import org.meshtastic.core.ui.util.annotateTraceroute
-import org.meshtastic.feature.node.component.CooldownIconButton
-import org.meshtastic.proto.Config.LoRaConfig.ModemPreset
 import org.meshtastic.proto.RouteDiscovery
 
 /**
@@ -104,29 +111,42 @@ import org.meshtastic.proto.RouteDiscovery
  * round-trip duration over time. Supports time-frame filtering, chart expand/collapse, and card-to-chart
  * synchronisation.
  */
-@OptIn(ExperimentalFoundationApi::class)
-@Suppress("LongMethod", "CyclomaticComplexMethod", "UnusedParameter")
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun TracerouteLogScreen(
-    modifier: Modifier = Modifier,
     viewModel: MetricsViewModel,
     onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
     onViewOnMap: (requestId: Int, responseLogUuid: String) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val timeFrame by viewModel.timeFrame.collectAsStateWithLifecycle()
     val availableTimeFrames by viewModel.availableTimeFrames.collectAsStateWithLifecycle()
     val lastTracerouteTime by viewModel.lastTraceRouteTime.collectAsStateWithLifecycle()
+    val tracerouteNaks by viewModel.tracerouteNaks.collectAsStateWithLifecycle()
+    val now by
+        produceState(nowMillis) {
+            while (true) {
+                delay(STATE_TICK_MS)
+                value = nowMillis
+            }
+        }
 
     val unknownHopLabel = stringResource(Res.string.traceroute_unknown_hop)
 
-    fun getUsername(nodeNum: Int): String = tracerouteHopName(nodeNum, viewModel.getUser(nodeNum), unknownHopLabel)
+    fun getUsername(nodeNum: Int): String = tracerouteHopName(
+        nodeNum,
+        viewModel.getUser(nodeNum),
+        unknownHopLabel,
+        viewModel.getDisplayName(nodeNum),
+        viaMqtt = viewModel.isViaMqtt(nodeNum),
+    )
 
     val statusGreen = MaterialTheme.colorScheme.StatusGreen
     val statusYellow = MaterialTheme.colorScheme.StatusYellow
     val statusOrange = MaterialTheme.colorScheme.StatusOrange
     val statusRed = MaterialTheme.colorScheme.StatusRed
-    val modemPreset = LocalModemPreset.current
+    val snrLimit = LocalSnrLimit.current
 
     val headerTowardsStr = stringResource(Res.string.traceroute_route_towards_dest)
     val headerBackStr = stringResource(Res.string.traceroute_route_back_to_us)
@@ -151,21 +171,20 @@ fun TracerouteLogScreen(
         }
 
     BaseMetricScreen(
+        modifier = modifier,
         onNavigateUp = onNavigateUp,
         telemetryType = null,
         titleRes = Res.string.traceroute_log,
-        nodeName = state.node?.user?.long_name ?: "",
+        nodeName = state.node?.effectiveLongName.orEmpty(),
         data = points,
         timeProvider = { it.timeSeconds },
         infoData = TRACEROUTE_INFO_DATA,
         extraActions = {
             if (!state.isLocal) {
-                CooldownIconButton(
+                RequestTracerouteButton(
                     onClick = { viewModel.requestTraceroute() },
                     cooldownTimestamp = lastTracerouteTime,
-                ) {
-                    Icon(imageVector = MeshtasticIcons.Refresh, contentDescription = null)
-                }
+                )
             }
         },
         controlPart = {
@@ -190,6 +209,10 @@ fun TracerouteLogScreen(
                 itemsIndexed(points, key = { _, point -> point.log.uuid }) { _, point ->
                     TracerouteCard(
                         point = point,
+                        requestState =
+                        point
+                            .takeIf { it.kind == TracerouteKind.REQUESTED }
+                            ?.let { tracerouteRequestState(it, tracerouteNaks, now) },
                         getUsername = ::getUsername,
                         isSelected = point.timeSeconds == selectedX,
                         onClick = { onCardClick(point.timeSeconds) },
@@ -209,7 +232,7 @@ fun TracerouteLogScreen(
                                     statusYellow = statusYellow,
                                     statusOrange = statusOrange,
                                     statusRed = statusRed,
-                                    modemPreset = modemPreset,
+                                    snrLimit = snrLimit,
                                 )
                             } else {
                                 showTracerouteDetail(
@@ -223,7 +246,7 @@ fun TracerouteLogScreen(
                                     statusYellow = statusYellow,
                                     statusOrange = statusOrange,
                                     statusRed = statusRed,
-                                    modemPreset = modemPreset,
+                                    snrLimit = snrLimit,
                                     onViewOnMap = onViewOnMap,
                                 )
                             }
@@ -237,9 +260,9 @@ fun TracerouteLogScreen(
 
 /** A selectable card summarising a single traceroute request/response pair. */
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun TracerouteCard(
     point: TraceroutePoint,
+    requestState: TracerouteRequestState?,
     getUsername: (Int) -> String,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -248,7 +271,17 @@ private fun TracerouteCard(
 ) {
     val time = DateFormatter.formatDateTime(point.log.received_date)
     val (routeText, routeIcon) =
-        if (point.kind == TracerouteKind.TRACED_BY) point.route.getInboundText() else point.route.getTextAndIcon()
+        when {
+            point.kind == TracerouteKind.TRACED_BY -> point.route.getInboundText()
+
+            requestState == TracerouteRequestState.WAITING ->
+                stringResource(Res.string.traceroute_waiting) to MeshtasticIcons.MessageEnroute
+
+            requestState == TracerouteRequestState.RATE_LIMITED ->
+                stringResource(Res.string.traceroute_rate_limited) to MeshtasticIcons.Speed
+
+            else -> point.route.getTextAndIcon()
+        }
     val (label, icon) =
         when (point.kind) {
             TracerouteKind.REQUESTED -> null to routeIcon
@@ -267,13 +300,16 @@ private fun TracerouteCard(
             modifier =
             Modifier.fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(CardDefaults.shape)
                 .combinedClickable(
                     onLongClick = { expanded = true },
+                    onLongClickLabel = stringResource(Res.string.delete),
                     onClick = {
                         onClick()
                         onShowDetail()
                     },
-                ),
+                )
+                .semantics { selected = isSelected },
             border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             colors =
             CardDefaults.cardColors(
@@ -311,7 +347,7 @@ private fun TracerouteCardContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = time, style = MaterialTheme.typography.titleMediumEmphasized, fontWeight = FontWeight.Bold)
+            Text(text = time, style = MaterialTheme.typography.titleMediumEmphasized)
             Icon(imageVector = icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         label?.let {
@@ -383,7 +419,7 @@ private fun showTracedByDetail(
     statusYellow: Color,
     statusOrange: Color,
     statusRed: Color,
-    modemPreset: ModemPreset?,
+    snrLimit: Float,
 ) {
     val inbound = point.route ?: return
     viewModel.showLogDetail(
@@ -395,7 +431,7 @@ private fun showTracedByDetail(
             statusYellow = statusYellow,
             statusOrange = statusOrange,
             statusRed = statusRed,
-            modemPreset = modemPreset,
+            snrLimit = snrLimit,
         ),
     )
 }
@@ -413,7 +449,7 @@ private fun showTracerouteDetail(
     statusYellow: Color,
     statusOrange: Color,
     statusRed: Color,
-    modemPreset: ModemPreset?,
+    snrLimit: Float,
     onViewOnMap: (requestId: Int, responseLogUuid: String) -> Unit,
 ) {
     val result = point.result ?: return
@@ -432,7 +468,7 @@ private fun showTracerouteDetail(
                     statusYellow = statusYellow,
                     statusOrange = statusOrange,
                     statusRed = statusRed,
-                    modemPreset = modemPreset,
+                    snrLimit = snrLimit,
                 )
             // An observed response has no request time to measure from.
             val seconds = point.roundTripSeconds
@@ -503,3 +539,6 @@ private fun RouteDiscovery?.getInboundText(): Pair<String, ImageVector> = when {
         pluralStringResource(Res.plurals.traceroute_hops, hops, hops) to MeshtasticIcons.Route
     }
 }
+
+/** How often the log re-reads the clock, so a waiting request turns into no response without a reload. */
+private const val STATE_TICK_MS = 5_000L

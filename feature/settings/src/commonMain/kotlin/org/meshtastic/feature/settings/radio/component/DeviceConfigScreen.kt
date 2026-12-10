@@ -16,13 +16,13 @@
  */
 package org.meshtastic.feature.settings.radio.component
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -34,16 +34,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.input.ImeAction
@@ -52,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.schemaDescriptionRes
-import org.meshtastic.core.model.util.isDebug
+import org.meshtastic.core.model.util.IS_DEBUG
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.accept
 import org.meshtastic.core.resources.are_you_sure
@@ -102,8 +104,8 @@ import org.meshtastic.feature.settings.navigation.ConfigRoute
 import org.meshtastic.feature.settings.radio.RadioConfigViewModel
 import org.meshtastic.feature.settings.search.SettingsSearchCatalog
 import org.meshtastic.feature.settings.util.IntervalConfiguration
-import org.meshtastic.feature.settings.util.toDisplayString
 import org.meshtastic.proto.Config
+import org.meshtastic.proto.node_info_broadcast_secs
 
 @Composable expect fun rememberSystemTimeZonePosixString(): String
 
@@ -181,17 +183,17 @@ fun DeviceConfigScreenCommon(viewModel: RadioConfigViewModel, onBack: () -> Unit
 
                 HorizontalDivider()
 
-                val nodeInfoBroadcastIntervals = remember { IntervalConfiguration.NODE_INFO_BROADCAST.allowedIntervals }
-                DropDownPreference(
+                IntervalPreference(
                     title = stringResource(Res.string.schema_device_node_info_broadcast_secs),
                     modifier = Modifier.settingsField(Res.string.schema_device_node_info_broadcast_secs),
                     summary = stringResource(Res.string.schema_device_node_info_broadcast_secs_description),
-                    selectedItem = formState.value.node_info_broadcast_secs.toLong(),
+                    selectedValue = formState.value.node_info_broadcast_secs,
+                    configuration = IntervalConfiguration.NODE_INFO_BROADCAST,
+                    metadata = Config.DeviceConfig.node_info_broadcast_secs,
                     enabled = state.connected,
-                    items = nodeInfoBroadcastIntervals.map { it.value to it.toDisplayString() },
-                    onItemSelected = {
+                    onValueSelect = {
                         formState.value =
-                            formState.value.newBuilder().also { wb -> wb.node_info_broadcast_secs = it.toInt() }.build()
+                            formState.value.newBuilder().also { wb -> wb.node_info_broadcast_secs = it }.build()
                     },
                 )
             }
@@ -229,17 +231,13 @@ fun DeviceConfigScreenCommon(viewModel: RadioConfigViewModel, onBack: () -> Unit
 
                 InsetDivider()
 
-                SwitchPreference(
-                    title = stringResource(Res.string.schema_device_led_heartbeat_disabled),
-                    modifier = Modifier.settingsField(Res.string.schema_device_led_heartbeat_disabled),
-                    summary = stringResource(Res.string.config_device_ledHeartbeatEnabled_summary),
-                    checked = !formState.value.led_heartbeat_disabled,
+                LedHeartbeatPreference(
                     enabled = state.connected,
+                    heartbeatDisabled = formState.value.led_heartbeat_disabled,
                     onCheckedChange = {
                         formState.value =
-                            formState.value.newBuilder().also { wb -> wb.led_heartbeat_disabled = !it }.build()
+                            formState.value.newBuilder().also { wb -> wb.led_heartbeat_disabled = it }.build()
                     },
-                    containerColor = CardDefaults.cardColors().containerColor,
                 )
             }
         }
@@ -286,10 +284,7 @@ fun DeviceConfigScreenCommon(viewModel: RadioConfigViewModel, onBack: () -> Unit
                             formState.value.newBuilder().also { wb -> wb.tzdef = appTzPosixString }.build()
                     },
                 ) {
-                    Icon(
-                        imageVector = MeshtasticIcons.PhoneAndroid,
-                        contentDescription = stringResource(Res.string.config_device_use_phone_tz),
-                    )
+                    Icon(imageVector = MeshtasticIcons.PhoneAndroid, contentDescription = null)
 
                     Spacer(modifier = Modifier.width(8.dp))
 
@@ -328,7 +323,7 @@ fun DeviceConfigScreenCommon(viewModel: RadioConfigViewModel, onBack: () -> Unit
             }
         }
 
-        if ((state.deviceUIConfig != null || state.fileManifest.isNotEmpty()) && isDebug) {
+        if ((state.deviceUIConfig != null || state.fileManifest.isNotEmpty()) && IS_DEBUG) {
             item {
                 TitledCard(title = stringResource(Res.string.device_storage_ui_title)) {
                     state.deviceUIConfig?.let { uiConfig ->
@@ -366,6 +361,23 @@ fun DeviceConfigScreenCommon(viewModel: RadioConfigViewModel, onBack: () -> Unit
     }
 }
 
+internal const val LED_HEARTBEAT_SWITCH_TEST_TAG = "led_heartbeat_switch"
+
+@Composable
+internal fun LedHeartbeatPreference(enabled: Boolean, heartbeatDisabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    SwitchPreference(
+        title = stringResource(Res.string.schema_device_led_heartbeat_disabled),
+        modifier =
+        Modifier.settingsField(Res.string.schema_device_led_heartbeat_disabled)
+            .testTag(LED_HEARTBEAT_SWITCH_TEST_TAG),
+        summary = stringResource(Res.string.config_device_ledHeartbeatEnabled_summary),
+        checked = heartbeatDisabled,
+        enabled = enabled,
+        onCheckedChange = onCheckedChange,
+        containerColor = CardDefaults.cardColors().containerColor,
+    )
+}
+
 @Composable
 fun RouterRoleConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val dialogTitle = stringResource(Res.string.are_you_sure)
@@ -383,10 +395,20 @@ fun RouterRoleConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
             Column {
                 Text(text = annotatedDialogText)
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable(true) { confirmed = !confirmed },
+                    modifier =
+                    Modifier.fillMaxWidth()
+                        .toggleable(
+                            value = confirmed,
+                            role = Role.Checkbox,
+                            onValueChange = { confirmed = it },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
+                    Checkbox(
+                        checked = confirmed,
+                        onCheckedChange = null,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    )
                     Text(stringResource(Res.string.i_know_what_i_m_doing))
                 }
             }

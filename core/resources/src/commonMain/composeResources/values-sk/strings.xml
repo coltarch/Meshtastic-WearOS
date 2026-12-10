@@ -58,6 +58,7 @@
     <string name="canned_message">Konzervovaná správa</string>
     <string name="cant_change_no_radio">Nie je možné zmeniť kanál, pretože vysielač ešte nie je pripojený. Skúste to neskôr.</string>
     <string name="cant_shutdown">Toto zariadenie nepodporuje vypínanie</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Využitie pre aktuálny kanál, vrátane dobre vytvoreného TX, RX a poškodeného RX (známy ako šum).</string>
     <!-- CHANNEL -->
     <string name="channel_1">Kanál 1</string>
@@ -77,6 +78,8 @@
     <!-- CLEAR -->
     <string name="clear">Zmazať</string>
     <string name="close">Zavrieť</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Dobrý</string>
     <!-- COMPASS -->
     <!-- CONFIG -->
     <string name="config_device_ledHeartbeatEnabled_summary">Ovláda blikajúcu LED na zariadení. Pre väčšinu zariadení toto ovláda jednu zo štyroch LED, neovláda LED pre GPS a nabíjanie.</string>
@@ -84,6 +87,7 @@
     <string name="connected">Pripojený</string>
     <string name="connected_sleeping">Pripojené k uspanému vysielaču</string>
     <string name="connecting">Prebieha pripájanie</string>
+    <!-- CONNECTION -->
     <string name="copy">Kopírovať</string>
     <string name="critical_alert">Kritická výstraha!</string>
     <string name="current">Prúd</string>
@@ -100,6 +104,7 @@
     <string name="debug_search_clear">Vymazať vyhľadávanie</string>
     <string name="debug_search_next">Ďalšia zhoda</string>
     <string name="debug_search_prev">Predošlá zhoda</string>
+    <!-- DEEP -->
     <string name="default_">Predvolené</string>
     <!-- DELETE -->
     <string name="delete">Vymazať</string>
@@ -159,6 +164,7 @@
     <string name="firmware_gate_title">Nutná aktualizácia firmvéru</string>
     <string name="firmware_old">Firmvér vysielača je príliš zastaralý, aby dokázal komunikovať s aplikáciou. Viac informácií nájdete na <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">našom sprievodcovi inštaláciou firmvéru</a>.</string>
     <string name="firmware_too_old">Nutná aktualizácia firmvéru.</string>
+    <string name="firmware_update_details">Detaily</string>
     <string name="firmware_update_failed">Aktualizácia zlyhala</string>
     <string name="fixed_position">Fixná Pozícia</string>
     <!-- FORMAT -->
@@ -171,8 +177,10 @@
     <string name="hide_password">Skryť heslo</string>
     <string name="hops_away">Počet skokov</string>
     <string name="i_know_what_i_m_doing">Viem čo robím.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Kvalita vzduchu v interiéri) relatívna hodnota IAQ meraná prístrojom Bosch BME680. Rozsah hodnôt 0–500.</string>
+    <string name="iaq_level_good">Dobrý</string>
     <string name="ignore">Ignorovať</string>
     <string name="ignore_add">Pridať '%1$s' do zoznamu ignorovaných?</string>
     <string name="ignore_remove">Odstrániť '%1$s' zo zoznamu ignorovaných?</string>
@@ -184,8 +192,11 @@
     <string name="ip_address">IP adresa:</string>
     <string name="ip_port">Port:</string>
     <!-- KEY -->
+    <!-- LABEL -->
     <!-- LAYER -->
     <!-- LICENSED -->
+    <!-- LIVE -->
+    <string name="live_update_direct">Priamo</string>
     <!-- LOAD -->
     <string name="load_indexed">Zaťaženie %1$d</string>
     <!-- LOCAL -->
@@ -211,6 +222,7 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_value_none">Žiadny</string>
     <string name="low_battery_message">Uzol %1$s má slabú batériu (%2$d%)</string>
     <string name="low_battery_title">Slabá batéria: %1$s</string>
     <string name="lux">Lux</string>
@@ -252,11 +264,13 @@
     <string name="message_input_label">Správa</string>
     <string name="message_status_queued">Vo fronte na odoslanie</string>
     <string name="messages">Správy</string>
+    <!-- MIRROR -->
     <string name="module_settings">Konfigurácia modulu</string>
     <!-- MQTT -->
     <string name="mqtt">MQTT</string>
     <string name="mqtt_status_connected">Pripojený</string>
     <string name="mqtt_status_disconnected">Odpojené</string>
+    <string name="mqtt_topic_finder_level_region">Región</string>
     <string name="must_set_region">Musíte nastaviť región!</string>
     <string name="must_update">Musíte aktualizovať aplikáciu na Google Play store (alebo z Github). Je príliš stará pre komunikáciu s touto verziou firmvéru vysielača. Viac informácií k tejto téme nájdete na <a href="https://meshtastic.org/docs/software/android/installation">Meshtastic docs</a>.</string>
     <!-- MUTE -->
@@ -266,9 +280,9 @@
     <string name="mute_notifications">Stlmiť notifikácie</string>
     <string name="name">Názov</string>
     <string name="navigate_back">Navigovať späť</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Informácia o susedoch</string>
     <string name="network">Sieť</string>
-    <string name="new_channel_rcvd">Prijatá nová URL kanálu</string>
     <!-- NO -->
     <string name="no_device_selected">Nebolo vybrané žiadne zariadenie</string>
     <!-- NODE -->
@@ -341,11 +355,15 @@
     <string name="quick_chat_instant">Okamžite pošli</string>
     <string name="quick_chat_new">Nový rýchly čet</string>
     <string name="radiation">Radiácia</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Konfigurácia vysielača</string>
+    <string name="radio_setup_name_headline">Názov</string>
     <string name="range_test">Test dosahu</string>
     <string name="reboot">Reštartovať</string>
     <!-- REMOTE -->
     <string name="remote_admin">Administrácia na diaľku</string>
+    <string name="remote_contacts_ignore">Ignorovať</string>
+    <string name="remote_contacts_remove">Odstrániť</string>
     <string name="remote_hardware">Vzdialený hardvér</string>
     <string name="remote_shell_modifier_locked">Zamknuté</string>
     <string name="remote_shell_send">Odoslať</string>
@@ -359,6 +377,7 @@
     <string name="resend">Znovu poslať</string>
     <string name="reset">Obnoviť</string>
     <string name="reset_to_defaults">Obnoviť na predvolené nastavenia</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Zvonenie</string>
     <!-- ROLE -->
     <string name="role_client">Klient</string>
@@ -376,7 +395,6 @@
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Prijaté negatívne potvrdenie</string>
     <string name="routing_error_no_route">Žiadna trasa</string>
-    <string name="routing_error_none">Potvrdené</string>
     <string name="routing_error_timeout">Časový limit</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Indikátor sily prijímaného signálu (RSSI), meranie používané na určenie úrovne výkonu prijatého skrz anténu. Vyššia hodnota RSSI vo všeobecnosti znamená silnejšie a stabilnejšie pripojenie.</string>
@@ -389,6 +407,7 @@
     <string name="security">Zabezpečenie</string>
     <string name="select_all">Vybrať všetko</string>
     <string name="send">Odoslať</string>
+    <!-- SERIAL -->
     <string name="serial">Sériový</string>
     <string name="settings">nastavenia</string>
     <!-- SHARE -->
@@ -398,6 +417,7 @@
     <!-- SHOW -->
     <string name="show_password">Zobraziť heslo</string>
     <string name="shutdown">Vypnúť</string>
+    <!-- SIGNAL -->
     <string name="signal">Signál</string>
     <string name="signal_quality">Kvalita signálu</string>
     <!-- SITE -->
@@ -430,6 +450,7 @@
     <string name="traceroute_log">Trasovanie</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_lora">LoRa</string>
     <string name="transport_mqtt">MQTT</string>
@@ -455,12 +476,19 @@
     <string name="waypoint_edit">Editovať cieľový bod</string>
     <string name="waypoint_new">Nový cieľový bod</string>
     <string name="waypoint_received">Prijatý cieľový bod: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Hmotnosť</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Zlý</string>
+    <string name="widget_telemetry_title">Telemetria</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">IP adresa</string>
     <string name="wifi_provision_success_username">Používateľské meno</string>
     <!-- WIND -->
     <string name="wind">Vietor</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Zmazať</string>
     <string name="you">Vy</string>
 </resources>

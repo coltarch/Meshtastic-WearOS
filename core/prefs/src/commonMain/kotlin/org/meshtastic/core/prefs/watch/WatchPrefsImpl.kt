@@ -18,10 +18,9 @@
 
 package org.meshtastic.core.prefs.watch
 
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
+import org.meshtastic.core.prefs.store.booleanPrefsKey
+import org.meshtastic.core.prefs.store.longPrefsKey
+import org.meshtastic.core.prefs.store.stringPrefsKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
@@ -141,19 +140,19 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, dispatchers: Corouti
         const val DEFAULT_HIGH_CONTRAST_MODE_ENABLED = false
         const val INITIAL_SYNC_REQUEST = 0L
 
-        internal val KEY_OPERATING_MODE = stringPreferencesKey("wear_operating_mode")
+        internal val KEY_OPERATING_MODE = stringPrefsKey("wear_operating_mode")
 
         // Keep the existing key so users retain their preference after the setting becomes a connectivity control.
-        internal val KEY_WATCH_CONNECTIVITY = booleanPreferencesKey("watch_push_enabled")
-        internal val KEY_SYNC_NODES = booleanPreferencesKey("watch_sync_nodes")
-        internal val KEY_SYNC_CHANNELS = booleanPreferencesKey("watch_sync_channels")
-        internal val KEY_SYNC_MESSAGES = booleanPreferencesKey("watch_sync_messages")
-        internal val KEY_MESSAGE_LIMIT = stringPreferencesKey("watch_message_limit")
-        internal val KEY_SYNC_QUICK_REPLIES = booleanPreferencesKey("watch_sync_quick_replies")
-        internal val KEY_SYNC_RADIO_STATUS = booleanPreferencesKey("watch_sync_radio_status")
-        internal val KEY_HIGH_CONTRAST_MODE = booleanPreferencesKey("watch_high_contrast_mode")
-        internal val KEY_SYNC_REQUEST = longPreferencesKey("watch_sync_request")
-        internal val KEY_LAST_SUCCESSFUL_SYNC = longPreferencesKey("watch_last_successful_sync")
+        internal val KEY_WATCH_CONNECTIVITY = booleanPrefsKey("watch_push_enabled")
+        internal val KEY_SYNC_NODES = booleanPrefsKey("watch_sync_nodes")
+        internal val KEY_SYNC_CHANNELS = booleanPrefsKey("watch_sync_channels")
+        internal val KEY_SYNC_MESSAGES = booleanPrefsKey("watch_sync_messages")
+        internal val KEY_MESSAGE_LIMIT = stringPrefsKey("watch_message_limit")
+        internal val KEY_SYNC_QUICK_REPLIES = booleanPrefsKey("watch_sync_quick_replies")
+        internal val KEY_SYNC_RADIO_STATUS = booleanPrefsKey("watch_sync_radio_status")
+        internal val KEY_HIGH_CONTRAST_MODE = booleanPrefsKey("watch_high_contrast_mode")
+        internal val KEY_SYNC_REQUEST = longPrefsKey("watch_sync_request")
+        internal val KEY_LAST_SUCCESSFUL_SYNC = longPrefsKey("watch_last_successful_sync")
 
         internal fun parseOperatingMode(storedValue: String?): WearOperatingMode =
             WearOperatingMode.entries.firstOrNull { it.name == storedValue } ?: DEFAULT_OPERATING_MODE

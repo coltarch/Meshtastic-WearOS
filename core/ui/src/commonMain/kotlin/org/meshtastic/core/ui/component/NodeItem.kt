@@ -41,9 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -54,9 +54,9 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.common.util.MetricFormatter
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.DeviceType
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.isUnmessageableRole
 import org.meshtastic.core.model.util.toDistanceString
 import org.meshtastic.core.resources.Res
@@ -78,9 +78,12 @@ import org.meshtastic.core.ui.icon.Notes
 import org.meshtastic.core.ui.icon.SignalOff
 import org.meshtastic.core.ui.theme.StatusColors.StatusGreen
 import org.meshtastic.core.ui.theme.StatusColors.StatusOrange
-import org.meshtastic.core.ui.util.LocalModemPreset
+import org.meshtastic.core.ui.util.LocalSnrLimit
+import org.meshtastic.sdk.ConnectionState
 
 private const val GRID_COLUMNS = 3
+
+const val NODE_ITEM_ELEVATION_TAG = "NodeItemElevation"
 
 @Composable
 @Suppress("LongMethod", "CyclomaticComplexMethod")
@@ -98,7 +101,7 @@ fun NodeItem(
     showTelemetry: Boolean = true,
     deviceImageUrl: String? = null,
 ) {
-    val originalLongName = thatNode.user.long_name.ifEmpty { stringResource(Res.string.unknown_username) }
+    val originalLongName = thatNode.effectiveLongName.ifEmpty { stringResource(Res.string.unknown_username) }
     val isMuted = remember(thatNode) { thatNode.isMuted }
     val isIgnored = thatNode.isIgnored
     val isFavorite = thatNode.isFavorite
@@ -130,9 +133,9 @@ fun NodeItem(
     // plain lambda.
     val roleLabel = stringResource(thatNode.user.role.label)
     val a11yStrings = rememberNodeDescriptionStrings(hopsAway = thatNode.hopsAway)
-    val modemPreset = LocalModemPreset.current
+    val snrLimit = LocalSnrLimit.current
     val nodeDescription =
-        remember(thatNode, distance, a11yStrings, modemPreset, roleLabel) {
+        remember(thatNode, distance, a11yStrings, snrLimit, roleLabel) {
             buildNodeDescription(
                 name = originalLongName,
                 isOnline = thatNode.isOnline,
@@ -145,19 +148,13 @@ fun NodeItem(
                 snr = thatNode.snrOrNull,
                 viaMqtt = thatNode.viaMqtt,
                 strings = a11yStrings,
-                modemPreset = modemPreset,
+                snrLimit = snrLimit,
                 isUnknownUser = thatNode.isUnknownUser,
             )
         }
 
     Card(
-        modifier =
-        modifier.nodeCardGlow(lastHeard = thatNode.lastHeard, nodeColor = nodeColor).fillMaxWidth().semantics(
-            mergeDescendants = true,
-        ) {
-            contentDescription = nodeDescription
-            role = Role.Button
-        },
+        modifier = modifier.nodeCardGlow(lastHeard = thatNode.lastHeard, nodeColor = nodeColor).fillMaxWidth(),
         colors = cardColors,
         border = cardBorder,
     ) {
@@ -165,10 +162,12 @@ fun NodeItem(
             modifier =
             Modifier.combinedClickable(
                 onClickLabel = stringResource(Res.string.node_list_click_label),
+                role = Role.Button,
                 onClick = onClick,
                 onLongClickLabel = stringResource(Res.string.node_list_long_click_label),
                 onLongClick = onLongClick,
             )
+                .semantics { contentDescription = nodeDescription }
                 .fillMaxWidth()
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -266,9 +265,11 @@ private fun NodeBatteryPositionRow(
                     tint = contentColor,
                 )
             }
-            thatNode.validPosition?.let { position ->
+            // An unset altitude is no reading, not sea level.
+            thatNode.validPosition?.altitude?.let { altitude ->
                 ElevationInfo(
-                    altitude = position.altitude ?: 0,
+                    modifier = Modifier.testTag(NODE_ITEM_ELEVATION_TAG),
+                    altitude = altitude,
                     system = system,
                     suffix = stringResource(Res.string.elevation_suffix),
                     contentColor = contentColor,
@@ -323,7 +324,7 @@ private fun NodeSignalRow(thatNode: Node, isThisNode: Boolean, contentColor: Col
                                 Snr(snr)
                                 Rssi(rssi)
                                 if (snr != null) {
-                                    val quality = determineSignalQuality(snr, LocalModemPreset.current)
+                                    val quality = determineSignalQuality(snr, LocalSnrLimit.current)
                                     IconInfo(
                                         icon = vectorResource(quality.icon),
                                         contentDescription = stringResource(Res.string.signal_quality),
@@ -349,6 +350,10 @@ private fun NodeSignalRow(thatNode: Node, isThisNode: Boolean, contentColor: Col
     }
 }
 
+/** The humidity to show on a node tile: [relativeHumidity] if reported, else [co2Humidity], never NaN or missing. */
+internal fun reportedHumidity(relativeHumidity: Float?, co2Humidity: Float? = null): Float? =
+    relativeHumidity?.takeIf { !it.isNaN() } ?: co2Humidity?.takeIf { !it.isNaN() }
+
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 private fun gatherSensors(node: Node, tempInFahrenheit: Boolean, contentColor: Color): List<@Composable () -> Unit> {
     val items = mutableListOf<@Composable () -> Unit>()
@@ -367,15 +372,10 @@ private fun gatherSensors(node: Node, tempInFahrenheit: Boolean, contentColor: C
         items.add { TemperatureInfo(temp = temp, contentColor = contentColor) }
     }
 
-    // Humidity keeps its zero-guard: 0% RH is not physically reachable, and the humidity chart filters it too.
-    if ((env.relative_humidity ?: 0f) != 0f) {
-        items.add {
-            HumidityInfo(humidity = MetricFormatter.humidity(env.relative_humidity ?: 0f), contentColor = contentColor)
-        }
-    } else if ((aq.co2_humidity ?: 0f) != 0f) {
-        items.add {
-            HumidityInfo(humidity = MetricFormatter.humidity(aq.co2_humidity ?: 0f), contentColor = contentColor)
-        }
+    // A reported 0% RH is a reading, like the humidity chart; only a missing (null) or NaN value is hidden. The
+    // environment sensor wins, then the SCD4x CO₂ sensor's own.
+    reportedHumidity(env.relative_humidity, aq.co2_humidity)?.let { humidity ->
+        items.add { HumidityInfo(humidity = MetricFormatter.humidity(humidity), contentColor = contentColor) }
     }
 
     if ((env.barometric_pressure ?: 0f) != 0f) {

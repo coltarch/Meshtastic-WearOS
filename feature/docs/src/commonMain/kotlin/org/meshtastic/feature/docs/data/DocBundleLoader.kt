@@ -16,11 +16,12 @@
  */
 package org.meshtastic.feature.docs.data
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import meshtasticandroid.feature.docs.generated.resources.Res
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.getString
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.util.currentLocaleTag
 import org.meshtastic.core.resources.doc_keywords_app_functions
 import org.meshtastic.core.resources.doc_keywords_connections
@@ -66,6 +67,7 @@ import org.meshtastic.core.resources.doc_title_telemetry
 import org.meshtastic.core.resources.doc_title_translate
 import org.meshtastic.core.resources.doc_title_units
 import org.meshtastic.core.resources.doc_title_widget
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.feature.docs.model.DocBundle
 import org.meshtastic.feature.docs.model.DocPage
 import org.meshtastic.feature.docs.model.DocPageContent
@@ -93,7 +95,8 @@ interface DocBundleLoader {
  *
  * No cross-locale caching — the bundle rebuilds on each [load] call (~1 ms) so locale changes take effect immediately.
  */
-@Single(binds = [DocBundleLoader::class])
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 @Suppress("TooManyFunctions")
 class DefaultDocBundleLoader : DocBundleLoader {
 
@@ -259,7 +262,7 @@ class DefaultDocBundleLoader : DocBundleLoader {
                 CoreRes.string.doc_keywords_connections,
                 "en/user/connections.html",
                 2,
-                listOf("bluetooth", "usb", "tcp", "pairing"),
+                listOf("bluetooth", "usb", "tcp", "websocket", "pairing"),
                 4100,
                 "connections",
             ),
@@ -299,7 +302,17 @@ class DefaultDocBundleLoader : DocBundleLoader {
                 CoreRes.string.doc_keywords_map,
                 "en/user/map-and-waypoints.html",
                 6,
-                listOf("map", "waypoints", "gps", "location", "site-planner", "map-layers", "geojson", "kml"),
+                listOf(
+                    "map",
+                    "waypoints",
+                    "gps",
+                    "location",
+                    "site-planner",
+                    "signal-survey",
+                    "map-layers",
+                    "geojson",
+                    "kml",
+                ),
                 3600,
                 "map",
             ),
@@ -447,7 +460,7 @@ class DefaultDocBundleLoader : DocBundleLoader {
                 CoreRes.string.doc_keywords_widget,
                 "en/user/widget.html",
                 20,
-                listOf("widget", "home-screen-widget", "local-stats-widget"),
+                listOf("widget", "home-screen-widget", "local-stats-widget", "node-tracker-widget", "telemetry-widget"),
                 1700,
                 "widget",
             ),
@@ -476,11 +489,11 @@ class DefaultDocBundleLoader : DocBundleLoader {
     private suspend fun buildUserGuideIndex(): List<KeywordIndexEntry> = userPages.map { def ->
         KeywordIndexEntry(
             id = def.id,
-            title = getString(def.titleRes),
+            title = getStringSuspend(def.titleRes),
             section = "user",
             resourcePath = def.resourcePath,
             navOrder = def.navOrder,
-            keywords = parseKeywords(getString(def.keywordsRes)),
+            keywords = parseKeywords(getStringSuspend(def.keywordsRes)),
             aliases = def.aliases,
             charCount = def.charCount,
             iconId = def.iconId,
@@ -521,7 +534,7 @@ class DefaultDocBundleLoader : DocBundleLoader {
             "developer",
             "en/developer/adding-a-feature-module.html",
             3,
-            listOf("module", "feature", "new", "create", "plugin", "di", "koin"),
+            listOf("module", "feature", "new", "create", "plugin", "di", "metro"),
             listOf("new-module", "feature-module", "module-guide"),
             3200,
             "adding-features",
@@ -543,8 +556,8 @@ class DefaultDocBundleLoader : DocBundleLoader {
             "developer",
             "en/developer/transport.html",
             5,
-            listOf("transport", "ble", "serial", "tcp", "radio", "connection"),
-            listOf("ble", "serial", "tcp", "radio-transport"),
+            listOf("transport", "ble", "serial", "tcp", "websocket", "radio", "connection"),
+            listOf("ble", "serial", "tcp", "websocket", "radio-transport"),
             3000,
             "transport",
         ),

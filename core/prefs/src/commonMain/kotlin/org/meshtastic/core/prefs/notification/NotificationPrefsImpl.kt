@@ -16,9 +16,9 @@
  */
 package org.meshtastic.core.prefs.notification
 
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,12 +27,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.koin.core.annotation.Single
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.prefs.di.UiDataStore
+import org.meshtastic.core.prefs.store.booleanPrefsKey
+import org.meshtastic.core.prefs.store.stringPrefsKey
 import org.meshtastic.core.repository.NotificationPrefs
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class NotificationPrefsImpl(private val dataStore: UiDataStore, dispatchers: CoroutineDispatchers) : NotificationPrefs {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.default)
 
@@ -135,12 +137,12 @@ class NotificationPrefsImpl(private val dataStore: UiDataStore, dispatchers: Cor
         private fun parseOptInIds(csv: String?): List<Int> =
             csv?.split(',')?.mapNotNull { it.toIntOrNull() }?.distinct() ?: emptyList()
 
-        private val KEY_MESSAGES_ENABLED = booleanPreferencesKey("notif_messages_enabled")
-        private val KEY_NODE_EVENTS_ENABLED = booleanPreferencesKey("notif_node_events_enabled")
-        private val KEY_NODE_EVENTS_AUTO_DISABLED = booleanPreferencesKey("notif_node_events_auto_disabled_event")
-        private val KEY_LOW_BATTERY_ENABLED = booleanPreferencesKey("notif_low_battery_enabled")
-        private val KEY_REACTIONS_ENABLED = booleanPreferencesKey("notif_reactions_enabled")
-        private val KEY_NEW_WAYPOINTS_ENABLED = booleanPreferencesKey("notif_new_waypoints_enabled")
-        private val KEY_GEOFENCE_ALERT_OPT_INS = stringPreferencesKey("notif_geofence_alert_opt_ins")
+        private val KEY_MESSAGES_ENABLED = booleanPrefsKey("notif_messages_enabled")
+        private val KEY_NODE_EVENTS_ENABLED = booleanPrefsKey("notif_node_events_enabled")
+        private val KEY_NODE_EVENTS_AUTO_DISABLED = booleanPrefsKey("notif_node_events_auto_disabled_event")
+        private val KEY_LOW_BATTERY_ENABLED = booleanPrefsKey("notif_low_battery_enabled")
+        private val KEY_REACTIONS_ENABLED = booleanPrefsKey("notif_reactions_enabled")
+        private val KEY_NEW_WAYPOINTS_ENABLED = booleanPrefsKey("notif_new_waypoints_enabled")
+        private val KEY_GEOFENCE_ALERT_OPT_INS = stringPrefsKey("notif_geofence_alert_opt_ins")
     }
 }

@@ -16,6 +16,7 @@
  */
 package org.meshtastic.buildlogic
 
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import com.gradle.develocity.agent.gradle.test.DevelocityTestConfiguration
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ExternalModuleDependencyBundle
@@ -23,9 +24,9 @@ import org.gradle.api.artifacts.MinimalExternalModuleDependency
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
 import org.gradle.plugin.use.PluginDependency
@@ -72,10 +73,11 @@ internal val Project.compileSdkMinorLevel: Int
 /** Configure common test options like parallel execution and logging. */
 internal fun Project.configureTestOptions() {
     // Only JUnit Platform test tasks need the launcher. Instrumented test APKs run under AndroidJUnitRunner, and a KMP
-    // device-test APK fails to dex and package the JUnit Platform jars.
+    // device-test APK fails to dex and package the JUnit Platform jars. The launcher publishes no wasmJs variant.
     configurations
         .matching {
             it.name.endsWith("TestRuntimeClasspath") &&
+                !it.name.startsWith("wasmJs") &&
                 !it.name.contains("DeviceTest") &&
                 !it.name.contains("AndroidTest")
         }
@@ -86,14 +88,18 @@ internal fun Project.configureTestOptions() {
 
     val isCi = providers.gradleProperty("ci").map { it.toBoolean() }.getOrElse(false)
 
-    tasks.withType<Test>().configureEach {
-        // JUnit 5: activate JUnit Platform — but NOT for androidHostTest (Robolectric) tasks
-        // in KMP modules.  Those tasks run JUnit 4 natively; applying useJUnitPlatform()
-        // would force kotlin-test-junit5 selection which conflicts with the kotlin-test-junit
-        // that Kotlin auto-selects for Robolectric @RunWith tests when Platform is absent.
-        if (name != "testAndroidHostTest") {
-            useJUnitPlatform()
+    // KMP androidHostTest (Robolectric) runs JUnit 4 natively; Platform there forces kotlin-test-junit5,
+    // which conflicts with the kotlin-test-junit that Kotlin selects for @RunWith tests.
+    pluginManager.withPlugin("com.android.kotlin.multiplatform.library") {
+        extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
+            onVariants { variant ->
+                variant.hostTests.values.forEach { hostTest -> hostTest.configureTestTask { test -> test.useJUnit() } }
+            }
         }
+    }
+
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
         // Parallelize unit tests at the Gradle fork level.
         // In CI, use all available processors; locally use half to keep the machine responsive.
         maxParallelForks =
@@ -147,12 +153,19 @@ internal fun Project.configureTestOptions() {
         testLogging { events(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED) }
     }
 
-    // Gradle 9+ fails when test sources exist but no test classes are discovered (e.g. all
-    // tests are commented out). Disable to avoid breaking builds for modules with WIP tests.
-    tasks.withType<AbstractTestTask>().configureEach { failOnNoDiscoveredTests.set(false) }
-
     // Develocity-native test retry; findByType no-ops if the settings plugin isn't applied.
     tasks.withType<Test>().configureEach {
+        // Only jvmTest on pull requests into main skips tests: its agent kills the forked JVM of Android host
+        // tests and breaks screenshot validation. Release-branch PRs, merge_group, main and local runs execute
+        // every test.
+        if (name == "jvmTest") {
+            extensions.findByType(DevelocityTestConfiguration::class.java)?.predictiveTestSelection {
+                val event = providers.environmentVariable("GITHUB_EVENT_NAME")
+                val baseRef = providers.environmentVariable("GITHUB_BASE_REF")
+                enabled.set(event.zip(baseRef) { e, b -> e == "pull_request" && b == "main" }.orElse(false))
+                fallbackToRegularExecutionOnMissingPrerequisites.set(true)
+            }
+        }
         extensions.findByType(DevelocityTestConfiguration::class.java)?.testRetry {
             maxRetries.set(MAX_TEST_RETRIES)
             maxFailures.set(MAX_TEST_FAILURES)

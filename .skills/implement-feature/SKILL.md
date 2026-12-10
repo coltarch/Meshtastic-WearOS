@@ -1,6 +1,6 @@
 ---
 name: implement-feature
-description: The end-to-end workflow for adding a feature to Meshtastic-Android, in the order that keeps KMP source sets and the architecture intact. Use this whenever you start implementing a new feature or a sizeable behaviour change, before writing any code.
+description: The end-to-end workflow for adding a feature to Meshtastic-Android, in the order that keeps KMP source sets and the architecture intact. Use this whenever you start implementing a new feature or a sizeable behavior change, before writing any code.
 ---
 
 # Skill: Implement a Feature
@@ -29,11 +29,11 @@ A step-by-step workflow for implementing a new feature in the Meshtastic-Android
 ### 4. Wire Navigation & DI
 - Define typed route objects in `core:navigation`.
 - Export the navigation graph as an extension function on `EntryProviderScope<NavKey>` in `commonMain` (e.g., `fun EntryProviderScope<NavKey>.myFeatureGraph()`).
-- Add the required DI bindings via Koin Annotations (`@Factory`, `@Single`, `@KoinViewModel`) in `commonMain`.
-- **CRITICAL:** Ensure the module is registered in the app root graphs (`AppKoinModule.kt`, `DesktopKoinModule.kt`) and the navigation is injected into the root entry provider in the host shell.
+- Add the required DI bindings via Metro annotations (`@Inject`, `@SingleIn(AppScope::class) @ContributesBinding(AppScope::class)`, `@ViewModelKey @ContributesIntoMap(AppScope::class, binding<ViewModel>())`) in `commonMain`.
+- **CRITICAL:** Ensure the module is a dependency of `:appShell` (and of `:webApp` for a module with a web target) so each host's `@DependencyGraph` aggregates its contributions, and has its graph called from `sharedNavGraph` in `appShell`'s `MeshtasticMainScreen.kt`.
 
 ### 5. Validate Platform Separation
-- If you need a platform-specific API (like camera or specific mapping SDK), define an interface in `commonMain`, implement it in the host shell, and inject it via `CompositionLocal` or Koin.
+- If you need a platform-specific API (like camera or specific mapping SDK), define an interface in `commonMain`, implement it in the host shell, and inject it via `CompositionLocal` or a contributed Metro binding.
 
 ### 6. Verify Locally
 - Run the baseline checks (see `testing-ci` skill):
@@ -41,7 +41,7 @@ A step-by-step workflow for implementing a new feature in the Meshtastic-Android
   ./gradlew spotlessApply spotlessCheck detekt detektTypeResolved assembleDebug test allTests
   ```
 - Add `kmpSmokeCompile` to the command when the feature touches a KMP module (most features do) so cross-target compile failures surface before merge.
-- If the feature adds a new reflection-heavy dependency, add keep rules to **both** `androidApp/proguard-rules.pro` and `desktopApp/proguard-rules.pro`, then verify release builds:
+- If the feature adds a new reflection-heavy dependency, add its keep rules to `config/proguard/shared-rules.pro` (both R8 and desktop ProGuard apply it), or to `androidApp/proguard-rules.pro` / `desktopApp/proguard-rules.pro` when only one platform needs them, then verify release builds:
   ```bash
   ./gradlew assembleFdroidRelease :desktopApp:runRelease
   ```

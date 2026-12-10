@@ -43,6 +43,7 @@
     <string name="cancel">Cealaigh</string>
     <string name="cant_change_no_radio">Ní féidir an cainéal a athrú, toisc nach bhfuil an raidió nasctha fós. Déan iarracht arís.</string>
     <string name="cant_shutdown">Ní tacaítear le dúnadh ar an ngléas seo</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Úsáid na cainéil reatha, lena n-áirítear TX ceartaithe, RX agus RX mícheart (anáilís ar na fuaimeanna).</string>
     <!-- CHANNEL -->
     <string name="channel_invalid">Tá an URL Cainéil seo neamhdhleathach agus ní féidir é a úsáid</string>
@@ -53,11 +54,15 @@
     <!-- CLEAR -->
     <string name="clear">Glan</string>
     <string name="close">Dún</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Maith</string>
     <!-- COMPASS -->
     <!-- CONFIG -->
     <string name="connected_sleeping">Ceangailte le raidió, ach tá sé ina chodladh</string>
+    <!-- CONNECTION -->
     <!-- DEBUG -->
     <string name="debug_panel">Painéal Laige</string>
+    <!-- DEEP -->
     <!-- DELETE -->
     <string name="delete">Scrios</string>
     <string name="delete_for_everyone">Scrios do gach duine</string>
@@ -104,8 +109,10 @@
     <!-- GEOFENCE -->
     <string name="good">Maith</string>
     <string name="hops_away">Céimeanna uaidh</string>
+    <!-- IAQ -->
     <string name="iaq">QAÍ (Cáilíocht Aeir Inmheánach)</string>
     <string name="iaq_definition">(Cáilíocht Aeir Inmheánach) scála ábhartha den luach QAÍ a thomhas ag Bosch BME680. Scála Luach 0–500.</string>
+    <string name="iaq_level_good">Maith</string>
     <string name="ignore">Ignóra</string>
     <string name="ignore_add">Cuir ‘%1$s’ leis an liosta ignorálacha?</string>
     <string name="ignore_remove">Bain ‘%1$s’ ón liosta ignorálacha?</string>
@@ -115,8 +122,11 @@
     <string name="intro_show">Taispeáin Úvod</string>
     <string name="ip_address">Seoladh IP:</string>
     <!-- KEY -->
+    <!-- LABEL -->
     <!-- LAYER -->
     <!-- LICENSED -->
+    <!-- LIVE -->
+    <string name="live_update_direct">Direach</string>
     <!-- LOAD -->
     <!-- LOCAL -->
     <!-- LOCATION -->
@@ -126,6 +136,7 @@
     <!-- LOG -->
     <string name="logs">Lógáil</string>
     <!-- LORA -->
+    <string name="lora_value_none">Ní dhéanfaidh sé</string>
     <!-- MAP -->
     <string name="map_cache_manager">Bainisteoir Cásla</string>
     <string name="map_cache_size">Méid na Cásla Reatha</string>
@@ -154,9 +165,12 @@
     <string name="message_delivery_status">Stádas seachadta teachtaireachta</string>
     <string name="message_input_label">Teachtaireacht</string>
     <string name="message_status_queued">Cur síos ar sheoladh</string>
+    <!-- MIRROR -->
+    <string name="mirror_key_ok">Ceadaigh</string>
     <string name="module_settings">Cumraíocht an mhódule</string>
     <!-- MQTT -->
     <string name="mqtt_status_disconnected">Na ceangailte</string>
+    <string name="mqtt_topic_finder_level_region">Réigiún</string>
     <string name="must_set_region">Caithfidh tú réigiún a shocrú!</string>
     <string name="must_update">Caithfidh tú an feidhmchlár seo a nuashonrú ón siopa feidhmchláir (nó Github). Tá sé ró-aois chun cumarsáid a dhéanamh leis an firmware raidió seo. Le do thoil, léigh ár <a href="https://meshtastic.org/docs/software/android/installation">doiciméid</a> ar an ábhar seo.</string>
     <!-- MUTE -->
@@ -166,7 +180,7 @@
     <string name="mute_notifications">Cuir foláirimh i gcíocha</string>
     <string name="name">Ainm</string>
     <string name="navigate_back">Súil Siar</string>
-    <string name="new_channel_rcvd">URL Cainéal nua faighte</string>
+    <!-- NEIGHBOR -->
     <!-- NO -->
     <!-- NODE -->
     <string name="node_filter_include_unknown">Cuir Anaithnid san áireamh</string>
@@ -208,10 +222,14 @@
     <string name="quick_chat_edit">Cuir comhrá tapa in eagar</string>
     <string name="quick_chat_instant">Seol láithreach</string>
     <string name="quick_chat_new">Comhrá tapa nua</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Cumraíocht raidió</string>
+    <string name="radio_setup_name_headline">Ainm</string>
     <string name="reboot">Athmhaoinigh</string>
     <!-- REMOTE -->
     <string name="remote_admin">Rialú iargúlta</string>
+    <string name="remote_contacts_ignore">Ignóra</string>
+    <string name="remote_contacts_remove">Bain</string>
     <string name="remote_shell_modifier_locked">Ceangailte</string>
     <string name="remote_shell_send">Seol</string>
     <string name="remote_shell_status_not_connected">Ní ceangailte</string>
@@ -224,11 +242,11 @@
     <string name="resend">Seol arís</string>
     <string name="reset">Athshocraigh</string>
     <string name="reset_to_defaults">Athshocrú go dtí na réamhshocruithe</string>
+    <!-- RINGTONE -->
     <!-- ROLE -->
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Fáilte atá faighte le haghaidh niúúáil</string>
     <string name="routing_error_no_route">Gan route</string>
-    <string name="routing_error_none">Faighte</string>
     <string name="routing_error_timeout">Am tráth</string>
     <string name="rssi_definition">Táscaire Cumhachta Athnuachana Aithint an Aoise, tomhas a úsáidtear chun leibhéal cumhachta atá faighte ag an antsnáithe a mheas. Léiríonn RSSI níos airde gnóthachtáil níos laige atá i gceangal seasmhach agus níos láidre.</string>
     <string name="save">Sábháil</string>
@@ -238,10 +256,12 @@
     <!-- SECURITY -->
     <string name="select_all">Roghnaigh go léir</string>
     <string name="send">Seol</string>
+    <!-- SERIAL -->
     <!-- SHARE -->
     <string name="share">Roinn</string>
     <!-- SHOW -->
     <string name="shutdown">Dún</string>
+    <!-- SIGNAL -->
     <string name="signal">Sígneal</string>
     <string name="signal_quality">Cáilíocht na Sígneal</string>
     <!-- SITE -->
@@ -268,6 +288,7 @@
     <string name="traceroute_log">Céim rianadóireachta</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="two_days">48 Uair an chloig</string>
     <!-- UNITS -->
@@ -282,9 +303,15 @@
     <string name="waypoint_edit">Cuir in eagar an pointe bealach</string>
     <string name="waypoint_new">Pointe bealach nua</string>
     <string name="waypoint_received">Pointe bealach faighte: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Go dona</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">Seoladh IP</string>
     <!-- WIND -->
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Glan</string>
     <string name="you">Tú</string>
 </resources>

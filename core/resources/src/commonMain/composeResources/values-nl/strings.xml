@@ -57,6 +57,7 @@
     <string name="cancel">Annuleer</string>
     <string name="cant_change_no_radio">Kon kanaal niet wijzigen, omdat de radio nog niet is aangesloten. Probeer het opnieuw.</string>
     <string name="cant_shutdown">Uitschakelen niet ondersteund op dit apparaat</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Gebruik voor het huidige kanaal, inclusief goed gevormde TX, RX en misvormde RX (ruis).</string>
     <!-- CHANNEL -->
     <string name="channel_1">Kanaal 1</string>
@@ -76,6 +77,8 @@
     <!-- CLEAR -->
     <string name="clear">Wis</string>
     <string name="close">Sluit</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Goed</string>
     <!-- COMPASS -->
     <string name="compass_north_top">Kompas Noorden bovenaan</string>
     <!-- CONFIG -->
@@ -84,12 +87,14 @@
     <string name="connected">Verbonden</string>
     <string name="connected_sleeping">Verbonden met radio in slaapstand</string>
     <string name="connecting">Bezig met verbinden</string>
+    <!-- CONNECTION -->
     <string name="copy">Kopieer</string>
     <string name="critical_alert">Kritieke Waarschuwing!</string>
     <string name="current">Huidige</string>
     <!-- DEBUG -->
     <string name="debug">Debug</string>
     <string name="debug_panel">Debug-paneel</string>
+    <!-- DEEP -->
     <string name="default_">Standaard</string>
     <!-- DELETE -->
     <string name="delete">Verwijder</string>
@@ -146,7 +151,9 @@
     <string name="firmware_gate_title">Firmware-update vereist</string>
     <string name="firmware_old">De radio firmware is te oud om met deze applicatie te praten. Voor meer informatie over deze zaak, zie <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">onze Firmware Installation gids</a>.</string>
     <string name="firmware_too_old">Firmware-update vereist.</string>
+    <string name="firmware_update_details">Details</string>
     <string name="firmware_update_failed">Bijwerken mislukt</string>
+    <string name="firmware_update_update">Bijwerken</string>
     <!-- FORMAT -->
     <string name="freq">Freq</string>
     <!-- GEOFENCE -->
@@ -157,8 +164,10 @@
     <string name="hide_password">Wachtwoord verbergen</string>
     <string name="hops_away">Aantal sprongen</string>
     <string name="i_know_what_i_m_doing">Ik weet waar ik mee bezig ben.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Binnenluchtkwaliteit) relatieve schaal IAQ waarde gemeten door Bosch BME680. Waarde tussen 0 en 500.</string>
+    <string name="iaq_level_good">Goed</string>
     <string name="ignore">Negeer</string>
     <string name="ignore_add">Voeg '%1$s' toe aan negeerlijst?</string>
     <string name="ignore_incoming">Inkomende negeren</string>
@@ -174,12 +183,14 @@
     <string name="ip">IP-adres</string>
     <string name="ip_address">IP-adres:</string>
     <string name="ip_port">Poort:</string>
-    <string name="json_output_enabled">JSON uitvoer ingeschakeld</string>
     <!-- KEY -->
+    <!-- LABEL -->
     <string name="latitude">Breedtegraad</string>
     <!-- LAYER -->
     <string name="legacy_admin_channel">Legacy Admin kanaal</string>
     <!-- LICENSED -->
+    <!-- LIVE -->
+    <string name="live_update_direct">Direct</string>
     <!-- LOAD -->
     <!-- LOCAL -->
     <!-- LOCATION -->
@@ -192,6 +203,7 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_value_none">Geen</string>
     <string name="low_battery_title">Batterij bijna leeg: %1$s</string>
     <string name="lux">Lux</string>
     <string name="manual_position_request">Handmatige positieaanvraag vereist</string>
@@ -219,6 +231,7 @@
     <string name="mesh_beacon_region_label">Regio</string>
     <string name="mesh_beacon_target_channel_index">Kanaal</string>
     <string name="mesh_beacon_target_default">Standaard</string>
+    <string name="mesh_beacon_target_frequency_slot">Frequentie slot</string>
     <!-- MESHTASTIC -->
     <string name="meshtastic_alerts_notifications">Waarschuwingsmeldingen</string>
     <string name="meshtastic_low_battery_notifications">Batterij bijna leeg</string>
@@ -230,12 +243,15 @@
     <string name="message_input_label">Bericht</string>
     <string name="message_status_queued">In behandeling</string>
     <string name="messages">Berichten</string>
+    <!-- MIRROR -->
+    <string name="mirror_key_ok">OK</string>
     <string name="module_settings">Module-configuratie</string>
     <!-- MQTT -->
     <string name="mqtt">MQTT</string>
     <string name="mqtt_config">MQTT Configuratie</string>
     <string name="mqtt_status_connected">Verbonden</string>
     <string name="mqtt_status_disconnected">Niet verbonden</string>
+    <string name="mqtt_topic_finder_level_region">Regio</string>
     <string name="must_set_region">Je moet een regio instellen!</string>
     <string name="must_update">Applicatie update noodzakelijk in Google Play store (of Github). Deze versie is te oud om te praten met deze radio.</string>
     <!-- MUTE -->
@@ -245,8 +261,8 @@
     <string name="mute_notifications">Meldingen dempen</string>
     <string name="name">Naam</string>
     <string name="navigate_back">Ga terug</string>
+    <!-- NEIGHBOR -->
     <string name="network">Netwerk</string>
-    <string name="new_channel_rcvd">Nieuw kanaal URL ontvangen</string>
     <!-- NO -->
     <!-- NODE -->
     <string name="node_filter_include_unknown">Include onbekend</string>
@@ -309,11 +325,15 @@
     <string name="quick_chat_instant">Direct verzenden</string>
     <string name="quick_chat_new">Nieuwe snelle chat</string>
     <string name="radiation">Straling</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Radioconfiguratie</string>
+    <string name="radio_setup_name_headline">Weergavenaam</string>
     <string name="range_test">Bereik Test</string>
     <string name="reboot">Herstart</string>
     <!-- REMOTE -->
     <string name="remote_admin">Extern beheer</string>
+    <string name="remote_contacts_ignore">Negeer</string>
+    <string name="remote_contacts_remove">Verwijder</string>
     <string name="remote_hardware">Externe Hardware</string>
     <string name="remote_hardware_config">Externe hardwareconfiguratie</string>
     <string name="remote_hardware_enabled">Externe hardware ingeschakeld</string>
@@ -330,12 +350,12 @@
     <string name="resend">Verzend opnieuw</string>
     <string name="reset">Reset</string>
     <string name="reset_to_defaults">Standaardinstellingen terugzetten</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Beltoon</string>
     <!-- ROLE -->
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Negatieve bevestiging ontvangen</string>
     <string name="routing_error_no_route">Geen route</string>
-    <string name="routing_error_none">Bevestigd</string>
     <string name="routing_error_timeout">Time-Out</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Ontvangen Signal Sterkte Indicator, een meting gebruikt om het stroomniveau te bepalen dat de antenne ontvangt. Een hogere RSSI-waarde geeft een sterkere en stabielere verbinding aan.</string>
@@ -349,6 +369,7 @@
     <string name="security">Beveiliging</string>
     <string name="select_all">Selecteer alle</string>
     <string name="send">Verzend</string>
+    <!-- SERIAL -->
     <string name="serial">Serieel</string>
     <string name="serial_config">Seriële Configuratie</string>
     <string name="settings">instellingen</string>
@@ -359,6 +380,7 @@
     <!-- SHOW -->
     <string name="show_password">Wachtwoord tonen</string>
     <string name="shutdown">Zet uit</string>
+    <!-- SIGNAL -->
     <string name="signal">Signaal</string>
     <string name="signal_quality">Signaalkwaliteit</string>
     <!-- SITE -->
@@ -391,6 +413,7 @@
     <string name="traceroute_log">Traceroute</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_lora">LoRa</string>
     <string name="transport_mqtt">MQTT</string>
@@ -419,12 +442,19 @@
     <string name="waypoint_edit">Wijzig waypoint</string>
     <string name="waypoint_new">Nieuw waypoint</string>
     <string name="waypoint_received">Ontvangen waypoint: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Gewicht</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Slecht</string>
+    <string name="widget_telemetry_title">Telemetrie</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">IP-adres</string>
     <string name="wifi_provision_success_username">Gebruikersnaam</string>
     <!-- WIND -->
     <string name="wind">Wind</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Wis</string>
     <string name="you">Jij</string>
 </resources>

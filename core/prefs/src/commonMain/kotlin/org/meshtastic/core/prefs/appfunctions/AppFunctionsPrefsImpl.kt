@@ -16,9 +16,9 @@
  */
 package org.meshtastic.core.prefs.appfunctions
 
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,13 +26,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.koin.core.annotation.Single
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.prefs.di.AppDataStore
+import org.meshtastic.core.prefs.store.PrefsKey
+import org.meshtastic.core.prefs.store.booleanPrefsKey
 import org.meshtastic.core.repository.AppFunctionsPrefs
 import org.meshtastic.core.repository.AppFunctionsSetting
 
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class AppFunctionsPrefsImpl(private val dataStore: AppDataStore, dispatchers: CoroutineDispatchers) :
     AppFunctionsPrefs {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.default)
@@ -53,24 +55,24 @@ class AppFunctionsPrefsImpl(private val dataStore: AppDataStore, dispatchers: Co
         scope.launch { dataStore.edit { prefs -> prefs[key] = !(prefs[key] ?: ENABLED_BY_DEFAULT) } }
     }
 
-    private fun booleanPref(key: Preferences.Key<Boolean>): StateFlow<Boolean> =
+    private fun booleanPref(key: PrefsKey<Boolean>): StateFlow<Boolean> =
         dataStore.data.map { it[key] ?: ENABLED_BY_DEFAULT }.stateIn(scope, SharingStarted.Eagerly, ENABLED_BY_DEFAULT)
 
     companion object {
         private const val ENABLED_BY_DEFAULT = true
 
-        private val KEY_MASTER = booleanPreferencesKey("appfn_master_enabled")
-        private val KEY_SEND_MESSAGE = booleanPreferencesKey("appfn_send_message")
-        private val KEY_GET_MESH_STATUS = booleanPreferencesKey("appfn_get_mesh_status")
-        private val KEY_GET_NODE_LIST = booleanPreferencesKey("appfn_get_node_list")
-        private val KEY_GET_CHANNEL_INFO = booleanPreferencesKey("appfn_get_channel_info")
-        private val KEY_GET_DEVICE_STATUS = booleanPreferencesKey("appfn_get_device_status")
-        private val KEY_GET_NODE_DETAILS = booleanPreferencesKey("appfn_get_node_details")
-        private val KEY_GET_MESH_METRICS = booleanPreferencesKey("appfn_get_mesh_metrics")
-        private val KEY_GET_RECENT_MESSAGES = booleanPreferencesKey("appfn_get_recent_messages")
-        private val KEY_GET_UNREAD_SUMMARY = booleanPreferencesKey("appfn_get_unread_summary")
+        private val KEY_MASTER = booleanPrefsKey("appfn_master_enabled")
+        private val KEY_SEND_MESSAGE = booleanPrefsKey("appfn_send_message")
+        private val KEY_GET_MESH_STATUS = booleanPrefsKey("appfn_get_mesh_status")
+        private val KEY_GET_NODE_LIST = booleanPrefsKey("appfn_get_node_list")
+        private val KEY_GET_CHANNEL_INFO = booleanPrefsKey("appfn_get_channel_info")
+        private val KEY_GET_DEVICE_STATUS = booleanPrefsKey("appfn_get_device_status")
+        private val KEY_GET_NODE_DETAILS = booleanPrefsKey("appfn_get_node_details")
+        private val KEY_GET_MESH_METRICS = booleanPrefsKey("appfn_get_mesh_metrics")
+        private val KEY_GET_RECENT_MESSAGES = booleanPrefsKey("appfn_get_recent_messages")
+        private val KEY_GET_UNREAD_SUMMARY = booleanPrefsKey("appfn_get_unread_summary")
 
-        private val AppFunctionsSetting.key: Preferences.Key<Boolean>
+        private val AppFunctionsSetting.key: PrefsKey<Boolean>
             get() =
                 when (this) {
                     AppFunctionsSetting.MASTER -> KEY_MASTER

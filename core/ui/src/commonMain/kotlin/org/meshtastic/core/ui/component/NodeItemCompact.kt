@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -41,14 +40,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -57,6 +53,7 @@ import org.jetbrains.compose.resources.vectorResource
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.common.util.MetricFormatter
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.isUnmessageableRole
 import org.meshtastic.core.model.util.toDistanceString
 import org.meshtastic.core.resources.Res
@@ -95,7 +92,7 @@ import org.meshtastic.core.ui.icon.Temperature
 import org.meshtastic.core.ui.icon.Unmessageable
 import org.meshtastic.core.ui.icon.role
 import org.meshtastic.core.ui.theme.StatusColors.StatusYellow
-import org.meshtastic.core.ui.util.LocalModemPreset
+import org.meshtastic.core.ui.util.LocalSnrLimit
 
 private const val COMPACT_ICON_SIZE_DP = 16
 
@@ -121,7 +118,7 @@ fun NodeItemCompact(
     tempInFahrenheit: Boolean = false,
     deviceImageUrl: String? = null,
 ) {
-    val longName = thatNode.user.long_name.ifEmpty { stringResource(Res.string.unknown_username) }
+    val longName = thatNode.effectiveLongName.ifEmpty { stringResource(Res.string.unknown_username) }
     val isFavorite = thatNode.isFavorite
     val isIgnored = thatNode.isIgnored
     val isThisNode = remember(thisNode, thatNode) { thisNode?.num == thatNode.num }
@@ -145,9 +142,9 @@ fun NodeItemCompact(
     // plain lambda.
     val roleLabel = stringResource(thatNode.user.role.label)
     val a11yStrings = rememberNodeDescriptionStrings(hopsAway = thatNode.hopsAway)
-    val modemPreset = LocalModemPreset.current
+    val snrLimit = LocalSnrLimit.current
     val nodeDescription =
-        remember(thatNode, distance, lastHeardIsRelative, a11yStrings, modemPreset) {
+        remember(thatNode, distance, lastHeardIsRelative, a11yStrings, snrLimit) {
             buildNodeDescription(
                 name = longName,
                 isOnline = thatNode.isOnline,
@@ -161,19 +158,13 @@ fun NodeItemCompact(
                 viaMqtt = thatNode.viaMqtt,
                 strings = a11yStrings,
                 lastHeardIsRelative = lastHeardIsRelative,
-                modemPreset = modemPreset,
+                snrLimit = snrLimit,
                 isUnknownUser = thatNode.isUnknownUser,
             )
         }
 
     Card(
-        modifier =
-        modifier.nodeCardGlow(lastHeard = thatNode.lastHeard, nodeColor = nodeColor).fillMaxWidth().semantics(
-            mergeDescendants = true,
-        ) {
-            contentDescription = nodeDescription
-            role = Role.Button
-        },
+        modifier = modifier.nodeCardGlow(lastHeard = thatNode.lastHeard, nodeColor = nodeColor).fillMaxWidth(),
         colors = cardColors,
         border = cardBorder,
     ) {
@@ -181,24 +172,26 @@ fun NodeItemCompact(
             modifier =
             Modifier.combinedClickable(
                 onClickLabel = stringResource(Res.string.node_list_click_label),
+                role = Role.Button,
                 onClick = onClick,
                 onLongClickLabel = stringResource(Res.string.node_list_long_click_label),
                 onLongClick = onLongClick,
             )
+                .semantics { contentDescription = nodeDescription }
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(start = 12.dp, top = 2.dp, end = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            // Column 1: Chip + Battery (fixed width)
+            // Column 1: Chip + Battery
             Column(
-                modifier = Modifier.widthIn(min = 90.dp),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 NodeChip(node = thatNode)
                 if (showPower && (thatNode.batteryLevel ?: 0) > 0) {
-                    MaterialBatteryInfo(
+                    MaterialBatteryCompactInfo(
                         level = thatNode.batteryLevel ?: 0,
                         voltage = thatNode.voltage ?: 0f,
                         contentColor = contentColor,
@@ -268,7 +261,7 @@ private fun CompactNameRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         NodeSecurityIcons(thatNode, iconSize = 18.dp, isThisNode = isThisNode)
         Text(
@@ -366,7 +359,7 @@ private fun CompactHealthRow(
         // Signal quality, rated from SNR alone — RSSI is not part of the rating (#5446), so it must not gate it.
         val directSnr = thatNode.snrOrNull?.takeIf { thatNode.hopsAway == 0 && !thatNode.viaMqtt }
         if (showSignal && directSnr != null) {
-            val quality = determineSignalQuality(directSnr, LocalModemPreset.current)
+            val quality = determineSignalQuality(directSnr, LocalSnrLimit.current)
             add(
                 @Composable {
                     IconInfo(
@@ -480,13 +473,13 @@ private fun CompactMetricsRow(thatNode: Node, tempInFahrenheit: Boolean, content
                     )
                 }
             }
-            if ((env.relative_humidity ?: 0f) != 0f) {
+            reportedHumidity(env.relative_humidity, thatNode.airQualityMetrics.co2_humidity)?.let { humidity ->
                 add {
                     IconInfo(
                         icon = MeshtasticIcons.Humidity,
                         contentDescription = stringResource(Res.string.a11y_humidity),
                         contentColor = contentColor,
-                        text = MetricFormatter.humidity(env.relative_humidity ?: 0f),
+                        text = MetricFormatter.humidity(humidity),
                     )
                 }
             }
@@ -562,13 +555,13 @@ private fun HardwareModelInfo(hwModelName: String, deviceImageUrl: String?, cont
                 imageVector = MeshtasticIcons.HardwareModel,
                 contentDescription = hwModelName,
                 modifier = Modifier.size(COMPACT_ICON_SIZE_DP.dp),
-                tint = contentColor.copy(alpha = 0.65f),
+                tint = secondaryContentColor(contentColor),
             )
         }
         Text(
             text = hwModelName,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-            color = contentColor.copy(alpha = 0.95f),
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

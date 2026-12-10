@@ -17,11 +17,14 @@
 package org.meshtastic.core.data.repository
 
 import co.touchlab.kermit.Logger
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.update
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.data.datasource.BundledAssetReader
@@ -36,7 +39,6 @@ import org.meshtastic.core.model.BootloaderOtaQuirk
 import org.meshtastic.core.model.DeviceHardware
 import org.meshtastic.core.model.NetworkDeviceHardware
 import org.meshtastic.core.model.SoftDeviceVariant
-import org.meshtastic.core.model.SoftDeviceVariantEntry
 import org.meshtastic.core.model.util.TimeConstants
 import org.meshtastic.core.network.DeviceHardwareRemoteDataSource
 import org.meshtastic.core.repository.BootloaderOtaQuirksRepository
@@ -76,13 +78,42 @@ internal class DeviceHardwareRefreshGate(private val retryIntervalMs: Long, priv
     }
 }
 
-@Single
+/** One resolved lookup, valid while [database] is the active database and the refresh gate holds for [entities]. */
+private class ResolvedHardware(
+    val hardware: DeviceHardware?,
+    val entities: List<DeviceHardwareEntity>,
+    val database: Any,
+)
+
+/**
+ * Resolved lookups since the last catalog refresh. [generation] moves on every [clear], so a lookup that read the
+ * tables before a refresh replaced them cannot store its result after it.
+ */
+private class ResolvedHardwareCache {
+    private class State(val generation: Int, val entries: Map<Pair<Int, String?>, ResolvedHardware>)
+
+    private val state = atomic(State(generation = 0, entries = emptyMap()))
+
+    val generation: Int
+        get() = state.value.generation
+
+    operator fun get(hwModel: Int, target: String?): ResolvedHardware? = state.value.entries[hwModel to target]
+
+    fun put(generation: Int, hwModel: Int, target: String?, resolved: ResolvedHardware) = state.update {
+        if (it.generation == generation) State(generation, it.entries + ((hwModel to target) to resolved)) else it
+    }
+
+    fun clear() = state.update { State(it.generation + 1, emptyMap()) }
+}
+
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class DeviceHardwareRepositoryImpl(
-    private val remoteDataSource: DeviceHardwareRemoteDataSource,
+    remoteDataSource: DeviceHardwareRemoteDataSource,
     private val localDataSource: DeviceHardwareLocalDataSource,
     private val assetReader: BundledAssetReader,
     private val json: Json,
-    private val deviceLinkRepository: DeviceLinkRepository,
+    deviceLinkRepository: DeviceLinkRepository,
     private val bootloaderOtaQuirksRepository: BootloaderOtaQuirksRepository,
     private val dispatchers: CoroutineDispatchers,
 ) : DeviceHardwareRepository {
@@ -96,29 +127,36 @@ class DeviceHardwareRepositoryImpl(
             successTtlMs = CACHE_EXPIRATION_TIME_MS,
         )
 
+    private val resolved = ResolvedHardwareCache()
+
     private val refresher =
         SingleFlightRefresher(dispatchers.io, "DeviceHardwareRepository") {
-            refreshGate.recordAttempt(nowMillis)
-            Logger.d { "DeviceHardwareRepository: fetching from remote API" }
-            val remoteHardware = remoteDataSource.getAllDeviceHardware()
-            Logger.d { "DeviceHardwareRepository: remote returned ${remoteHardware.size} entries" }
-            if (remoteHardware.isNotEmpty()) {
-                localDataSource.replaceAllDeviceHardware(remoteHardware)
-                refreshGate.recordSuccess(nowMillis)
-            } else {
-                Logger.w { "DeviceHardwareRepository: remote catalog was empty; retaining cached data" }
+            try {
+                refreshGate.recordAttempt(nowMillis)
+                Logger.d { "DeviceHardwareRepository: fetching from remote API" }
+                val remoteHardware = remoteDataSource.getAllDeviceHardware()
+                Logger.d { "DeviceHardwareRepository: remote returned ${remoteHardware.size} entries" }
+                if (remoteHardware.isNotEmpty()) {
+                    localDataSource.replaceAllDeviceHardware(remoteHardware)
+                    refreshGate.recordSuccess(nowMillis)
+                } else {
+                    Logger.w { "DeviceHardwareRepository: remote catalog was empty; retaining cached data" }
+                }
+                // Refresh msh.to device links and the bootloader/OTA quirk catalog after a hardware refresh. When the
+                // hardware fetch itself succeeds, its freshness is recorded before either of these — so neither one
+                // failing can cause another full hardware fetch on the next packet-driven lookup.
+                deviceLinkRepository.reconcile()
+                bootloaderOtaQuirksRepository.reconcile()
+            } finally {
+                resolved.clear()
             }
-            // Refresh msh.to device links and the bootloader/OTA quirk catalog after a hardware refresh. When the
-            // hardware fetch itself succeeds, its freshness is recorded before either of these — so neither one
-            // failing can cause another full hardware fetch on the next packet-driven lookup.
-            deviceLinkRepository.reconcile()
-            bootloaderOtaQuirksRepository.reconcile()
         }
 
     /**
      * Retrieves device hardware information by its model ID and optional target string.
      *
      * Pipeline:
+     * 0. A lookup already resolved since the last catalog refresh is answered from memory.
      * 1. If the local DB is empty, seed it from the bundled JSON asset (instant baseline).
      * 2. If the cached entry is stale or missing, refresh from the remote API with a timeout.
      * 3. Return the best available data from the DB (never blocks longer than [NETWORK_REFRESH_TIMEOUT_MS]).
@@ -127,26 +165,46 @@ class DeviceHardwareRepositoryImpl(
         hwModel: Int,
         target: String?,
         forceRefresh: Boolean,
-    ): Result<DeviceHardware?> = withContext(dispatchers.io) {
-        Logger.d {
-            "DeviceHardwareRepository: getDeviceHardwareByModel(hwModel=$hwModel," +
-                " target=$target, forceRefresh=$forceRefresh)"
+    ): Result<DeviceHardware?> {
+        val cached =
+            resolved[hwModel, target]?.takeIf {
+                val cacheNeedsRefresh = it.entities.isEmpty() || it.entities.any { entity -> entity.isStale() }
+                !forceRefresh &&
+                    it.database === localDataSource.currentDatabase() &&
+                    !refreshGate.shouldRefresh(nowMillis, forceRefresh = false, cacheNeedsRefresh)
+            }
+        if (cached != null) return Result.success(cached.hardware)
+
+        return withContext(dispatchers.io) {
+            Logger.d {
+                "DeviceHardwareRepository: getDeviceHardwareByModel(hwModel=$hwModel," +
+                    " target=$target, forceRefresh=$forceRefresh)"
+            }
+
+            if (forceRefresh) {
+                Logger.d { "DeviceHardwareRepository: forceRefresh=true, bypassing refresh gate" }
+            }
+
+            val seeded = ensureSeeded()
+
+            var generation = resolved.generation
+            var database = localDataSource.currentDatabase()
+            var entities = lookupEntities(hwModel, target)
+            val cacheNeedsRefresh = entities.isEmpty() || entities.any { it.isStale() }
+            if (refreshGate.shouldRefresh(nowMillis, forceRefresh, cacheNeedsRefresh)) {
+                refresher.refresh(maxWaitMs = NETWORK_REFRESH_TIMEOUT_MS)
+                generation = resolved.generation
+                database = localDataSource.currentDatabase()
+                entities = lookupEntities(hwModel, target)
+            }
+
+            val hardware = resolveHardware(hwModel, entities, target)
+            // A miss after a failed seed is not an answer: leave it uncached so the next lookup reseeds.
+            if (seeded || entities.isNotEmpty()) {
+                resolved.put(generation, hwModel, target, ResolvedHardware(hardware, entities, database))
+            }
+            Result.success(hardware)
         }
-
-        if (forceRefresh) {
-            Logger.d { "DeviceHardwareRepository: forceRefresh=true, bypassing refresh gate" }
-        }
-
-        ensureSeeded()
-
-        var entities = lookupEntities(hwModel, target)
-        val cacheNeedsRefresh = entities.isEmpty() || entities.any { it.isStale() }
-        if (refreshGate.shouldRefresh(nowMillis, forceRefresh, cacheNeedsRefresh)) {
-            refresher.refresh(maxWaitMs = NETWORK_REFRESH_TIMEOUT_MS)
-            entities = lookupEntities(hwModel, target)
-        }
-
-        Result.success(resolveHardware(hwModel, entities, target))
     }
 
     /**
@@ -174,9 +232,12 @@ class DeviceHardwareRepositoryImpl(
             target?.let { listOfNotNull(localDataSource.getByTarget(it)) } ?: emptyList()
         }
 
-    /** Seeds the local DB from bundled JSON if completely empty. */
-    private suspend fun ensureSeeded() {
-        if (!localDataSource.hasAnyEntries()) {
+    /**
+     * Seeds the local DB from bundled JSON when it is empty, or when it predates rows carrying a SoftDevice. Returns
+     * false only when the seed attempt failed.
+     */
+    private suspend fun ensureSeeded(): Boolean =
+        (localDataSource.hasAnyEntries() && !localDataSource.lacksSoftDevices()) ||
             safeCatching {
                 Logger.d { "DeviceHardwareRepository: seeding cache from bundled JSON" }
                 val jsonHardware =
@@ -184,8 +245,7 @@ class DeviceHardwareRepositoryImpl(
                 localDataSource.insertAllDeviceHardware(jsonHardware)
             }
                 .onFailure { e -> Logger.w(e) { "DeviceHardwareRepository: failed to seed cache from bundled JSON" } }
-        }
-    }
+                .isSuccess
 
     /** Resolves entities into a [DeviceHardware] domain model with quirk application. */
     private suspend fun resolveHardware(
@@ -196,41 +256,44 @@ class DeviceHardwareRepositoryImpl(
         val matched = disambiguate(entities, target)
         val snapshot = bootloaderOtaQuirksRepository.getSnapshot()
         val withQuirk = applyBootloaderQuirk(hwModel, matched?.asExternalModel(), snapshot.devices, target)
-        return applySoftDeviceVariant(hwModel, withQuirk, snapshot.softDeviceVariants, target)
+        return applySoftDeviceVariant(hwModel, withQuirk, entities, target)
     }
 
     /**
-     * Overlays the SoftDevice variant, requiring the reported target to be one this model is actually mapped for.
+     * Overlays the SoftDevice variant from the catalog row whose target the device reported.
      *
      * Deliberately stricter than [applyBootloaderQuirk] and deliberately not routed through [disambiguate]: both of
      * those fall back to "close enough" (`firstOrNull()`), which is right for an advisory warning and wrong here.
      * `hwModel` is not unique — hwModel 94 (`HELTEC_MESH_POCKET`) has two nRF52840 targets — and a plausible-but-wrong
-     * variant writes an erase image into the SoftDevice. Every unresolvable case (asset absent, asset malformed, model
-     * unmapped, reported target not in the row) therefore lands on `null`, and callers must refuse on `null`.
+     * variant writes an erase image into the SoftDevice. Every unresolvable case (row has no SoftDevice, reported
+     * target not in the catalog, value unrecognized) therefore lands on `null`, and callers must refuse on `null`.
      */
     private fun applySoftDeviceVariant(
         hwModel: Int,
         base: DeviceHardware?,
-        entries: List<SoftDeviceVariantEntry>,
+        entities: List<DeviceHardwareEntity>,
         reportedTarget: String?,
     ): DeviceHardware? = base?.let { hw ->
         val effectiveTarget = reportedTarget?.takeIf { it.isNotBlank() }
-        val modelEntries = entries.filter { it.hwModel == hwModel }
-        val matched =
+        val modelRows = entities.filter { it.hwModel == hwModel }
+        val softDevice =
             when {
+                // Exact case first, as disambiguate() picks, so the variant comes from the row the hardware does.
                 effectiveTarget != null ->
-                    modelEntries.firstOrNull { entry ->
-                        entry.platformioTargets.any { it.equals(effectiveTarget, ignoreCase = true) }
-                    }
+                    (
+                        modelRows.find { it.platformioTarget == effectiveTarget }
+                            ?: modelRows.find { it.platformioTarget.equals(effectiveTarget, ignoreCase = true) }
+                        )
+                        ?.softDevice
 
                 // No reported target: hw.platformioTarget may be disambiguate()'s arbitrary firstOrNull() pick,
                 // so it must not select between rows. Resolve only when every row for this model agrees anyway;
                 // a multi-variant model without a device-reported target stays unresolved (callers refuse on null).
-                modelEntries.map { it.softDevice }.distinct().size == 1 -> modelEntries.first()
+                modelRows.map { it.softDevice }.distinct().size == 1 -> modelRows.first().softDevice
 
                 else -> null
             }
-        hw.copy(softDeviceVariant = SoftDeviceVariant.fromWire(matched?.softDevice))
+        hw.copy(softDeviceVariant = SoftDeviceVariant.fromWire(softDevice))
     }
 
     private fun disambiguate(entities: List<DeviceHardwareEntity>, target: String?): DeviceHardwareEntity? =

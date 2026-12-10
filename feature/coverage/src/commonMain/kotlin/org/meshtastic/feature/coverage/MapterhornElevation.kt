@@ -18,18 +18,20 @@ package org.meshtastic.feature.coverage
 
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.meshtastic.feature.map.terrain.ElevationTile
 import org.meshtastic.feature.map.terrain.GeoBounds
+import org.meshtastic.feature.map.terrain.MapterhornElevationTiles
 import org.meshtastic.feature.map.terrain.MapterhornEndpoints
+import org.meshtastic.feature.map.terrain.RegionTerrain
 import org.meshtastic.feature.map.terrain.TerrainTileMath
 import org.meshtastic.feature.map.terrain.TerrainTileStore
-import org.meshtastic.feature.map.terrain.decodeTerrariumTile
 import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.cos
@@ -56,16 +58,22 @@ class MapterhornElevation(
     store: TerrainTileStore? = null,
     zoom: Int = DEFAULT_ZOOM,
     http: HttpClient? = null,
+    /** Downloaded map regions' terrain, used when the network can't supply a tile. */
+    offline: List<RegionTerrain> = emptyList(),
 ) : ElevationSource,
     AutoCloseable {
 
     private val zoom = zoomFitting(zoom.coerceAtMost(MapterhornEndpoints.TILES_MAX_ZOOM), bounds)
 
     // Shared, and never closed here: a caller's client is theirs, and the shared one outlives us.
-    private val tiles = MapterhornTiles(http ?: SharedTerrain.http, store)
+    private val tiles = MapterhornElevationTiles(http ?: SharedTerrain.http, store, offline)
 
-    @Suppress("InjectDispatcher") // tile decoding is CPU work, and callers build this outside DI
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + coverageComputeDispatcher)
+
+    // Tiles cut from a coarser region tile. Good enough for this estimate, but the cache is shared, so they are
+    // dropped by forgetStandIns() rather than served to a later estimate that could download the real one.
+    private val standInLock = Mutex()
+    private val standIns = mutableSetOf<Long>()
 
     // Decoded terrain outlives this instance - see TerrainCache. Memoised after the first suspend
     // acquisition; two callers racing here both get the same cache, so the race is harmless.
@@ -138,12 +146,19 @@ class MapterhornElevation(
     private suspend fun awaitTile(key: Long, x: Int, y: Int): ElevationTile? =
         cache().getOrFetch(key) { scope.async { decode(x, y) } }
 
-    // Null means the endpoint has no tile there, so it must never stand in for a failed decode: a corrupt cached
-    // tile gets one fresh download, and bytes that still don't decode fail the estimate.
     private suspend fun decode(x: Int, y: Int): ElevationTile? {
-        val cached = tiles.bytes(zoom, x, y) ?: return null
-        return runCatching { decodeTerrariumTile(cached) }.getOrNull()
-            ?: tiles.bytes(zoom, x, y, fresh = true)?.let { decodeTerrariumTile(it) }
+        val loaded = tiles.tile(zoom, x, y) ?: return null
+        if (loaded.standIn) standInLock.withLock { standIns += tileKey(x, y) }
+        return loaded.tile
+    }
+
+    /**
+     * Drop every stand-in tile from the shared cache. Call after [close], once no decode can still complete and add
+     * one.
+     */
+    suspend fun forgetStandIns() {
+        val keys = standInLock.withLock { standIns.toList().also { standIns.clear() } }
+        cache?.forget(keys)
     }
 
     override fun close() = scope.cancel()
@@ -153,7 +168,7 @@ class MapterhornElevation(
 
     companion object {
         /** Below this one tile spans a continent; the guard never needs to go further. */
-        const val MIN_ZOOM = 6
+        const val MIN_ZOOM = MapterhornElevationTiles.MIN_ZOOM
 
         /**
          * ~37 m per pixel at mid latitudes, which matches the 50 m terrain profile step.

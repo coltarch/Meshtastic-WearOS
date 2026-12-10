@@ -25,10 +25,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -38,18 +38,19 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.meshtastic.core.ble.BleDevice
 import org.meshtastic.core.ble.BleScanStartException
 import org.meshtastic.core.ble.BleScanStartFailureReason
 import org.meshtastic.core.ble.BleScanner
 import org.meshtastic.core.ble.MeshtasticBleConstants
+import org.meshtastic.core.ble.NordicDfu
+import org.meshtastic.core.ble.addressOnlyBleDevice
+import org.meshtastic.core.common.state.LaunchOptions
 import org.meshtastic.core.common.util.safeCatchingAll
-import org.meshtastic.core.datastore.FirmwareRecoveryDataSource
-import org.meshtastic.core.datastore.RecentAddressesDataSource
 import org.meshtastic.core.datastore.model.PendingFirmwareRecovery
 import org.meshtastic.core.datastore.model.RecentAddress
 import org.meshtastic.core.di.CoroutineDispatchers
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.DeviceType
 import org.meshtastic.core.model.InterfaceId
 import org.meshtastic.core.model.util.anonymize
@@ -66,13 +67,23 @@ import org.meshtastic.core.resources.getPluralStringSuspend
 import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.ui.viewmodel.safeLaunch
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
+import org.meshtastic.feature.connections.data.PendingFirmwareRecoverySource
+import org.meshtastic.feature.connections.data.RecentAddressesSource
+import org.meshtastic.feature.connections.domain.usecase.UsbScanner
 import org.meshtastic.feature.connections.model.DeviceListEntry
 import org.meshtastic.feature.connections.model.DiscoveredDevices
 import org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase
+import org.meshtastic.sdk.ConnectionState
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 internal val BLE_SCAN_START_FAILURE_RETRY_COOLDOWN = 15.seconds
+
+internal val STRANDED_BOOTLOADER_SCAN_TIMEOUT = 15.seconds
+
+private val STRANDED_BOOTLOADER_SCAN_COOLDOWN = 60.seconds
 
 private const val BLE_SCAN_START_FAILURE_MESSAGE_FALLBACK =
     "Bluetooth scan couldn't start. Try again, or toggle Bluetooth if the problem continues."
@@ -147,18 +158,42 @@ open class ScannerViewModel(
     private val radioController: RadioController,
     private val radioInterfaceService: RadioInterfaceService,
     private val radioPrefs: RadioPrefs,
-    private val recentAddressesDataSource: RecentAddressesDataSource,
-    private val getDiscoveredDevicesUseCase: GetDiscoveredDevicesUseCase,
-    private val networkRepository: NetworkRepository,
+    private val recentAddressesDataSource: RecentAddressesSource,
+    getDiscoveredDevicesUseCase: GetDiscoveredDevicesUseCase,
+    networkRepository: NetworkRepository,
     private val dispatchers: CoroutineDispatchers,
     private val uiPrefs: UiPrefs,
-    private val firmwareRecoveryDataSource: FirmwareRecoveryDataSource,
+    private val firmwareRecoveryDataSource: PendingFirmwareRecoverySource,
+    private val launchOptions: LaunchOptions,
     private val bleScanner: BleScanner? = null,
     /** False on hardware with no Bluetooth LE: the BLE pane is hidden and never selected or scanned. */
     val bluetoothSupported: Boolean = true,
     /** False on hardware with no USB host: the USB pane is hidden and never selected. */
     val usbSupported: Boolean = true,
+    /** False where the transport factory cannot open TCP: the Network pane is hidden and no address is saved. */
+    val networkSupported: Boolean = true,
+    /** False where nothing can discover a radio on the network, as in a browser: the Network pane offers no scan. */
+    val networkScanSupported: Boolean = true,
+    /** Set where a USB device must be requested explicitly, as with Web Serial. */
+    private val usbScanner: UsbScanner? = null,
 ) : ViewModel() {
+
+    /** The debug launch switch that applies a `connections` deep link without asking. */
+    val skipDeepLinkConfirmation: Boolean
+        get() = launchOptions.skipDeepLinkConfirmation
+
+    /** A card naming which transports this platform lacks and where to find them, or null when it needs none. */
+    open val unsupportedTransportNotice: StringResource? = null
+
+    /** The transport panes this platform can use, in selector order. Empty when none can reach a radio. */
+    val availableTransports: List<DeviceType> =
+        DeviceType.entries.filter {
+            when (it) {
+                DeviceType.BLE -> bluetoothSupported
+                DeviceType.TCP -> networkSupported
+                DeviceType.USB -> usbSupported
+            }
+        }
 
     // ── Mock / demo transport ─────────────────────────────────────────────────────────────────
 
@@ -168,32 +203,19 @@ open class ScannerViewModel(
      */
     val showMockTransport: StateFlow<Boolean> = radioInterfaceService.mockTransportEnabled
 
-    private val _showReplayTransport = MutableStateFlow(false)
-
     /**
      * Whether the replay demo entry should be offered alongside [showMockTransport]. The capture asset is a locally
      * generated artifact that no clean-checkout build carries, and without it replay silently degrades to the plain
      * mock — so the entry stays hidden rather than advertising behaviour it cannot deliver.
      */
-    val showReplayTransport: StateFlow<Boolean> = _showReplayTransport.asStateFlow()
-
-    // ── Connection-progress chatter (surfaced as the bottom status pill) ──────────────────────
-    private val _connectionProgressText = MutableStateFlow<String?>(null)
-
-    /**
-     * Transient, fine-grained status text emitted during connect/bonding (e.g. "Bonding…", "Requesting config…").
-     * Nullable because `serviceRepository.connectionProgress` does not emit during steady-state.
-     *
-     * Persistent "Not connected / Connecting / Connected" copy is derived separately in
-     * `ConnectionsViewModel.connectionStatus` so the UI can choose `progress ?: status`.
-     */
-    val connectionProgressText: StateFlow<String?> = _connectionProgressText.asStateFlow()
+    val showReplayTransport: StateFlow<Boolean>
+        field: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     // ── BLE scanning ──────────────────────────────────────────────────────────────────────────
-    private val _isBleScanning = MutableStateFlow(false)
 
     /** Whether a BLE scan is currently active. */
-    val isBleScanning: StateFlow<Boolean> = _isBleScanning.asStateFlow()
+    val isBleScanning: StateFlow<Boolean>
+        field: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** User preference that controls whether BLE scanning auto-starts when the Connections screen opens. */
     val bleAutoScan: StateFlow<Boolean> = uiPrefs.bleAutoScan
@@ -201,18 +223,19 @@ open class ScannerViewModel(
     private val scannedBleDevices = MutableStateFlow<Map<String, BleDevice>>(emptyMap())
     private val discoveryOrder = MutableStateFlow<List<String>>(emptyList())
     private var scanJob: Job? = null
+    private var strandedScanJob: Job? = null
+    private var lastStrandedScan: TimeMark? = null
     private var scanStartFailureCooldownJob: Job? = null
     private val scanStartFailureCooldownActive = MutableStateFlow(false)
     private var scanStartFailureCooldownGeneration = 0
 
-    // Generation counter that owns the `_isBleScanning` flag's cleanup. The scan coroutine's `finally` block may run
+    // Generation counter that owns the `isBleScanning` flag's cleanup. The scan coroutine's `finally` block may run
     // asynchronously on the IO dispatcher after a stop+restart has already kicked off a new scan; without this guard
     // the old job's finally would reset the flag on the new scan's state. Bumped on each start and each stop so that
     // only the current generation's finally may clear the flag.
     private val scanGeneration = MutableStateFlow(0)
 
     // ── Network scanning (NSD gating) ─────────────────────────────────────────────────────────
-    private val _blePermissionRefusal = MutableStateFlow(false)
 
     /**
      * Set when the platform refused a Bluetooth operation for lack of a permission the app believes it holds — the only
@@ -222,35 +245,34 @@ open class ScannerViewModel(
      * actionable card on that screen, so those paths deliberately raise no message at all: a modal that repeats what
      * the screen behind it already says, and offers no way to act on it, is an interruption rather than an aid.
      */
-    val blePermissionRefusal: StateFlow<Boolean> = _blePermissionRefusal.asStateFlow()
+    val blePermissionRefusal: StateFlow<Boolean>
+        field: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Records a platform-level permission refusal. Called from the transport-specific bond/connect paths. */
     protected fun reportBlePermissionRefusal() {
-        _blePermissionRefusal.value = true
+        blePermissionRefusal.value = true
     }
 
     /** Clears the refusal once the user has been given, and acted on, a recovery affordance. */
     fun clearBlePermissionRefusal() {
-        _blePermissionRefusal.value = false
+        blePermissionRefusal.value = false
     }
 
-    private val _isNetworkScanning = MutableStateFlow(false)
-
     /** Whether an NSD network scan is currently active. */
-    val isNetworkScanning: StateFlow<Boolean> = _isNetworkScanning.asStateFlow()
+    val isNetworkScanning: StateFlow<Boolean>
+        field: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** User preference that controls whether NSD network scanning auto-starts when the Connections screen opens. */
     val networkAutoScan: StateFlow<Boolean> = uiPrefs.networkAutoScan
 
     /**
-     * Resolved NSD services flow, gated by [_isNetworkScanning]. When scanning is inactive, emits `emptyList()` so
+     * Resolved NSD services flow, gated by [isNetworkScanning]. When scanning is inactive, emits `emptyList()` so
      * `NsdManager.discoverServices()` is never triggered. Android 15+ shows a system consent dialog the first time
      * `resolvedList` is subscribed, so the gate ensures NSD only runs when the user explicitly requests it.
      */
-    private val gatedResolvedList =
-        _isNetworkScanning.flatMapLatest { scanning ->
-            if (scanning) networkRepository.resolvedList else flowOf(emptyList())
-        }
+    private val gatedResolvedList = isNetworkScanning.flatMapLatest { scanning ->
+        if (scanning) networkRepository.resolvedList else flowOf(emptyList())
+    }
 
     private val discoveredDevicesFlow: StateFlow<DiscoveredDevices> =
         combine(showMockTransport, showReplayTransport, ::Pair)
@@ -262,8 +284,7 @@ open class ScannerViewModel(
     init {
         // Sampled once, unlike [showMockTransport]: whether the replay capture ships is fixed when the build is
         // assembled, so there is nothing for it to react to.
-        _showReplayTransport.value = radioInterfaceService.isReplayTransportAvailable
-        serviceRepository.connectionProgress.onEach { _connectionProgressText.value = it }.launchIn(viewModelScope)
+        showReplayTransport.value = radioInterfaceService.isReplayTransportAvailable
         serviceRepository.connectionState
             .onEach { state ->
                 if (state is ConnectionState.Connected) {
@@ -271,6 +292,14 @@ open class ScannerViewModel(
                     clearRecoveryIfConnectedDeviceReturned()
                 }
             }
+            .launchIn(viewModelScope)
+        serviceRepository.connectionState
+            // A radio stuck in its bootloader never connects, so the client keeps retrying or gives up.
+            .map {
+                it is ConnectionState.Disconnected || it is ConnectionState.Reconnecting || it is ConnectionState.Failed
+            }
+            .distinctUntilChanged()
+            .onEach { disconnected -> if (disconnected) lookForStrandedBootloader() }
             .launchIn(viewModelScope)
         Logger.d { "ScannerViewModel created" }
     }
@@ -362,11 +391,11 @@ open class ScannerViewModel(
 
     /**
      * The currently-selected device address, or `null` when nothing is selected. A BLE address on hardware without
-     * Bluetooth LE, or a serial address on hardware without USB host, reads as `null`: the radio service keeps it saved
-     * but it can never connect.
+     * Bluetooth LE, a serial address on hardware without USB host, or a TCP address where TCP cannot open, reads as
+     * `null`: the radio service keeps it saved but it can never connect.
      */
     val selectedAddressFlow: StateFlow<String?> =
-        if (bluetoothSupported && usbSupported) {
+        if (bluetoothSupported && usbSupported && networkSupported) {
             radioInterfaceService.currentDeviceAddressFlow
         } else {
             // Eager so the auto-scan checks that read `.value` see the masked address without a subscriber.
@@ -381,7 +410,10 @@ open class ScannerViewModel(
         }
 
     private fun isUnsupportedAddress(address: String?): Boolean = (!bluetoothSupported && isBleAddress(address)) ||
-        (!usbSupported && address?.firstOrNull() == InterfaceId.SERIAL.id)
+        (!usbSupported && address?.firstOrNull() == InterfaceId.SERIAL.id) ||
+        (!networkSupported && isTcpAddress(address))
+
+    private fun isTcpAddress(address: String?): Boolean = address?.firstOrNull() == InterfaceId.TCP.id
 
     /** The persisted device name from the last selection, for use as a UI fallback. */
     val persistedDeviceName: StateFlow<String?> = radioPrefs.devName
@@ -415,8 +447,7 @@ open class ScannerViewModel(
 
     /** Selects one Connections transport pane and stops scans that cannot belong to that pane. */
     fun selectTransport(type: DeviceType) {
-        if (type == DeviceType.BLE && !bluetoothSupported) return
-        if (type == DeviceType.USB && !usbSupported) return
+        if (type !in availableTransports) return
         when (type) {
             DeviceType.BLE -> stopNetworkScan()
             DeviceType.TCP -> stopBleScan()
@@ -432,21 +463,21 @@ open class ScannerViewModel(
      * Starts BLE scanning. Enforces mutual exclusion (cancels any active network scan first). No-op if already scanning
      * or if [bleScanner] is null.
      *
-     * The `finally` that clears [_isBleScanning] is guarded by a generation counter so a stale cancellation from a
-     * prior scan cannot reset the flag on this new scan's state.
+     * The `finally` that clears [isBleScanning] is guarded by a generation counter so a stale cancellation from a prior
+     * scan cannot reset the flag on this new scan's state.
      */
     fun startBleScan() {
-        if (_isBleScanning.value || bleScanner == null || !bluetoothSupported || scanStartFailureCooldownActive.value) {
+        if (isBleScanning.value || bleScanner == null || !bluetoothSupported || scanStartFailureCooldownActive.value) {
             return
         }
         // Cancel the other scan first so only one flag is ever true. Both stop methods are idempotent.
         stopNetworkScan()
 
-        _isBleScanning.value = true
+        isBleScanning.value = true
         // A scan that starts is evidence the last refusal is behind us. Cleared optimistically rather than on connect:
         // the failure handler below re-sets it if the platform refuses again, and leaving it set would park an error
         // card above a device list that is visibly working.
-        _blePermissionRefusal.value = false
+        blePermissionRefusal.value = false
         val generation = scanGeneration.value + 1
         scanGeneration.value = generation
 
@@ -470,16 +501,36 @@ open class ScannerViewModel(
                             if (device.address !in discoveryOrder.value) {
                                 discoveryOrder.update { it + device.address }
                             }
+                            // A chooser pick is the selection: connect now, while the browser still has the device.
+                            if (bleScanner.picksDevice) onSelected(DeviceListEntry.Ble(device = device, bonded = false))
                         }
                 } catch (ex: BleScanStartException) {
                     handleBleScanStartFailure(ex, generation)
                 } finally {
                     if (scanGeneration.value == generation) {
-                        _isBleScanning.value = false
+                        isBleScanning.value = false
                         scanJob = null
                     }
                 }
             }
+    }
+
+    /**
+     * Whether discovering a new USB/serial device needs an explicit request action (e.g. a button) rather than passive
+     * scanning alone — true only on web (Web Serial's `requestPort()` picker), false everywhere else.
+     */
+    val usbNeedsExplicitDeviceRequest: Boolean
+        get() = usbScanner?.needsExplicitDeviceRequest() == true
+
+    /**
+     * Triggers the platform's explicit USB/serial device-request flow, listing every serial port when [showAll], and
+     * connects to the port picked, as a Bluetooth chooser pick does. No-op where [usbNeedsExplicitDeviceRequest] is
+     * false. Must be called from the same event-handler chain as a user gesture (e.g. a button's onClick) — see
+     * [UsbScanner.requestNewDevice]'s KDoc.
+     */
+    fun requestUsbDevice(showAll: Boolean = false) {
+        if (usbScanner?.needsExplicitDeviceRequest() != true) return
+        safeLaunch(tag = "requestUsbDevice") { usbScanner.requestNewDevice(showAll)?.let(::onSelected) }
     }
 
     /**
@@ -496,14 +547,14 @@ open class ScannerViewModel(
     /**
      * Cancels the active BLE scan and resets the scanning flag. Idempotent.
      *
-     * Bumps [scanGeneration] so any in-flight `finally` from the cancelled job cannot reset `_isBleScanning` after a
+     * Bumps [scanGeneration] so any in-flight `finally` from the cancelled job cannot reset `isBleScanning` after a
      * subsequent [startBleScan] has flipped it back to `true`.
      */
     fun stopBleScan() {
         scanJob?.cancel()
         scanJob = null
         scanGeneration.value = scanGeneration.value + 1
-        _isBleScanning.value = false
+        isBleScanning.value = false
     }
 
     /**
@@ -512,14 +563,14 @@ open class ScannerViewModel(
      * invariant.
      */
     fun toggleBleScan() {
-        if (_isBleScanning.value) {
+        if (isBleScanning.value) {
             stopBleScan()
             uiPrefs.setBleAutoScan(false)
         } else {
             startBleScan()
             // Only persist enable-intent (and clear the opposite pref) if start actually worked — e.g. not
             // blocked by a null bleScanner.
-            if (_isBleScanning.value) {
+            if (isBleScanning.value) {
                 uiPrefs.setBleAutoScan(true)
                 uiPrefs.setNetworkAutoScan(false)
             }
@@ -531,7 +582,7 @@ open class ScannerViewModel(
 
         scanGeneration.value = generation + 1
         scanJob = null
-        _isBleScanning.value = false
+        isBleScanning.value = false
         uiPrefs.setBleAutoScan(false)
         val retryCooldown = effectiveBleScanRetryCooldown(exception.reason, exception.retryAfter)
         if (retryCooldown > Duration.ZERO) startBleScanRetryCooldown(retryCooldown)
@@ -544,7 +595,7 @@ open class ScannerViewModel(
         // The platform can refuse a scan the app believes it is permitted to run — a partial grant, or an OEM quirk —
         // and the Connections screen's permission card, driven by the app's own view of the grant, would not appear.
         if (exception.reason == BleScanStartFailureReason.MissingScanPermission) {
-            _blePermissionRefusal.value = true
+            blePermissionRefusal.value = true
         }
 
         val errorMessage = scanFailureMessageOrNull(exception.reason, retryCooldownSeconds) ?: return
@@ -588,17 +639,16 @@ open class ScannerViewModel(
         val generation = ++scanStartFailureCooldownGeneration
         scanStartFailureCooldownActive.value = true
         scanStartFailureCooldownJob?.cancel()
-        scanStartFailureCooldownJob =
-            viewModelScope.launch {
-                try {
-                    delay(cooldown)
-                } finally {
-                    if (scanStartFailureCooldownGeneration == generation) {
-                        scanStartFailureCooldownActive.value = false
-                        scanStartFailureCooldownJob = null
-                    }
+        scanStartFailureCooldownJob = viewModelScope.launch {
+            try {
+                delay(cooldown)
+            } finally {
+                if (scanStartFailureCooldownGeneration == generation) {
+                    scanStartFailureCooldownActive.value = false
+                    scanStartFailureCooldownJob = null
                 }
             }
+        }
     }
 
     /**
@@ -606,10 +656,10 @@ open class ScannerViewModel(
      * cancels any active BLE scan first.
      */
     fun startNetworkScan() {
-        if (_isNetworkScanning.value) return
+        if (isNetworkScanning.value || !networkSupported || !networkScanSupported) return
         // Cancel the other scan first so only one flag is ever true. Both stop methods are idempotent.
         stopBleScan()
-        _isNetworkScanning.value = true
+        isNetworkScanning.value = true
     }
 
     /** Starts NSD scanning for screen-entry auto-scan only when the Network pane is active. */
@@ -622,11 +672,13 @@ open class ScannerViewModel(
 
     /** Cancels the active network scan and resets the scanning flag. Idempotent. */
     fun stopNetworkScan() {
-        _isNetworkScanning.value = false
+        isNetworkScanning.value = false
     }
 
     /** Stops both BLE and network scans. Idempotent — safe to call when neither scan is active. */
     private fun stopAllScans() {
+        strandedScanJob?.cancel()
+        strandedScanJob = null
         stopBleScan()
         stopNetworkScan()
     }
@@ -636,13 +688,13 @@ open class ScannerViewModel(
      * opposite [bleAutoScan] preference to keep persisted state consistent with the runtime mutual-exclusion invariant.
      */
     fun toggleNetworkScan() {
-        if (_isNetworkScanning.value) {
+        if (isNetworkScanning.value) {
             stopNetworkScan()
             uiPrefs.setNetworkAutoScan(false)
         } else {
             startNetworkScan()
             // Only persist enable-intent (and clear the opposite pref) if start actually worked.
-            if (_isNetworkScanning.value) {
+            if (isNetworkScanning.value) {
                 uiPrefs.setNetworkAutoScan(true)
                 uiPrefs.setBleAutoScan(false)
             }
@@ -681,30 +733,49 @@ open class ScannerViewModel(
     }
 
     /**
-     * Persists [address] in the recent-TCP list under [name]. No-op when [address] does not start with
-     * [TCP_DEVICE_PREFIX].
+     * Persists [address] in the recent network list under [name]. No-op when [address] does not start with
+     * [TCP_DEVICE_PREFIX] or [WEBSOCKET_DEVICE_PREFIX], or where no network transport can open.
      */
     fun addRecentAddress(address: String, name: String) {
-        if (!address.startsWith(TCP_DEVICE_PREFIX)) return
+        if (!networkSupported) return
+        if (!address.startsWith(TCP_DEVICE_PREFIX) && !address.startsWith(WEBSOCKET_DEVICE_PREFIX)) return
         safeLaunch(tag = "addRecentAddress") { recentAddressesDataSource.add(RecentAddress(address, name)) }
     }
 
-    /** Removes [address] from the recent-TCP list. */
+    /** Removes [address] from the recent network list, which TCP and WebSocket addresses share. */
     fun removeRecentAddress(address: String) {
         safeLaunch(tag = "removeRecentAddress") { recentAddressesDataSource.remove(address) }
     }
 
     /**
-     * Connects to a manually-entered TCP address. Wraps the manual-entry flow with the same scan-cancel invariant as
-     * [onSelected]: stops discovery before connection setup so the manual connect does not race an in-progress
-     * BLE/network scan for radio resources.
+     * Connects to a manually-entered TCP or WebSocket address. Wraps the manual-entry flow with the same scan-cancel
+     * invariant as [onSelected]: stops discovery before connection setup so the manual connect does not race an
+     * in-progress BLE/network scan for radio resources.
      */
     fun connectToManualAddress(fullAddress: String) {
-        val displayAddress = fullAddress.removePrefix(TCP_DEVICE_PREFIX)
+        if (!networkSupported) return
+        val displayAddress = fullAddress.drop(1)
         stopAllScans()
         uiPrefs.setSelectedConnectionTransport(DeviceType.TCP)
         addRecentAddress(fullAddress, displayAddress)
         changeDeviceAddress(fullAddress)
+    }
+
+    /**
+     * Connects to an [address] named by a confirmed deep link. A BLE address with a [pin] pairs first and answers the
+     * pairing request with [pin] (see [blePairingPinFor]); every other address connects directly.
+     */
+    fun connectToLinkedAddress(address: String, pin: String?) {
+        if (!networkSupported && isTcpAddress(address)) return
+        val linkPin = blePairingPinFor(address, pin)
+        if (linkPin == null) {
+            changeDeviceAddress(canonicalDeviceAddress(address))
+            return
+        }
+        stopAllScans()
+        recordSelectedTransport(address)
+        val device = addressOnlyBleDevice(address.removePrefix(BLE_DEVICE_PREFIX))
+        requestBonding(DeviceListEntry.Ble(device, bonded = false), linkPin)
     }
 
     /**
@@ -714,6 +785,7 @@ open class ScannerViewModel(
      * @return `true` if the connection has been initiated; `false` if bonding/permission is pending.
      */
     fun onSelected(entry: DeviceListEntry): Boolean {
+        if (entry is DeviceListEntry.Tcp && !networkSupported) return false
         // Stop discovery the moment the user picks a device, before any connection setup runs. The connect
         // attempt (BLE GATT or TCP) contends with an active BLE scan for the same radio resources during the
         // handshake; cancelling here keeps the lifecycle ordered: scan → stop → connect.
@@ -763,15 +835,20 @@ open class ScannerViewModel(
      * Initiates the bonding process and connects to the device upon success.
      *
      * The default implementation connects directly without explicit bonding, which is correct for Desktop/JVM where the
-     * OS Bluetooth stack handles pairing during the GATT connection. Android overrides this to call `createBond()`
-     * first.
+     * OS Bluetooth stack handles pairing during the GATT connection (and asks for any [pin] itself). Android overrides
+     * this to call `createBond()` first, answering the pairing request with [pin] when one is given.
      */
-    protected open fun requestBonding(entry: DeviceListEntry.Ble) {
+    protected open fun requestBonding(entry: DeviceListEntry.Ble, pin: String? = null) {
         changeDeviceAddress(entry.fullAddress)
     }
 
     /** Platform hook for requesting USB permission before connecting; default is a no-op. */
     protected open fun requestPermission(entry: DeviceListEntry.Usb) = Unit
+
+    /** Connects the selected device again after its client stopped trying. */
+    fun connect() {
+        radioInterfaceService.connect()
+    }
 
     /** Clears the persisted device name and tells the radio controller to disconnect. */
     fun disconnect() {
@@ -783,10 +860,50 @@ open class ScannerViewModel(
      * Manually retire the pending recovery record (user dismissed the banner). Needed for a device whose bootloader
      * can't be re-flashed over BLE at all — e.g. a stock nRF Legacy-DFU bootloader that never answers its control point
      * — where recovery persistently fails and would otherwise nag forever (it only auto-clears on a successful
-     * reconnect or re-flash). The record is re-created next time a DFU update is triggered.
+     * reconnect or re-flash). A new record comes from the next DFU update, or from a bootloader seen at a node
+     * connected since.
      */
     fun dismissRecovery() {
-        safeLaunch(tag = "dismissRecovery") { firmwareRecoveryDataSource.clear() }
+        safeLaunch(tag = "dismissRecovery") { firmwareRecoveryDataSource.dismiss() }
+    }
+
+    /**
+     * Looks once for the last BLE node's bootloader, which advertises the legacy DFU service at the node's MAC + 1
+     * while it waits for a BLE OTA, and offers recovery when it is there. This covers a node stranded by a flash this
+     * app did not start, which leaves no pending record. The address is matched here rather than passed to the scanner:
+     * an address filter would skip the service check, and an ESP32 in OTA mode also advertises at MAC + 1.
+     */
+    private fun lookForStrandedBootloader() {
+        val scanner = bleScanner?.takeIf { bluetoothSupported && strandedScanMayStart() } ?: return
+        strandedScanJob?.cancel()
+        strandedScanJob =
+            safeLaunch(tag = "strandedBootloaderScan") {
+                if (firmwareRecoveryDataSource.pending.first() != null) return@safeLaunch
+                val node = firmwareRecoveryDataSource.lastBleNode.first() ?: return@safeLaunch
+                val bootloaderAddress = NordicDfu.bootloaderAddress(node.fullAddress.drop(1))
+                lastStrandedScan = TimeSource.Monotonic.markNow()
+                val seen = safeCatchingAll {
+                    scanner
+                        .scan(timeout = STRANDED_BOOTLOADER_SCAN_TIMEOUT, serviceUuid = NordicDfu.LEGACY_SERVICE_UUID)
+                        .flowOn(dispatchers.io)
+                        .firstOrNull { it.address.equals(bootloaderAddress, ignoreCase = true) }
+                }
+                    .onFailure { Logger.d { "Stranded-bootloader scan did not run (${it::class.simpleName})" } }
+                    .getOrNull()
+                if (seen != null) {
+                    Logger.i { "Last BLE node's bootloader is advertising; offering recovery" }
+                    firmwareRecoveryDataSource.promoteLastBleNode(node.fullAddress)
+                }
+            }
+    }
+
+    /**
+     * Scan starts share one process-wide Android quota, so the bootloader scan never competes with the user's own scan
+     * and runs at most once per cooldown however often the link flaps.
+     */
+    private fun strandedScanMayStart(): Boolean {
+        val coolingDown = lastStrandedScan?.let { it.elapsedNow() < STRANDED_BOOTLOADER_SCAN_COOLDOWN } == true
+        return !isBleScanning.value && !scanStartFailureCooldownActive.value && !coolingDown
     }
 
     /**
@@ -803,12 +920,13 @@ open class ScannerViewModel(
     }
 
     private fun resolveActiveTransport(preferred: DeviceType?, selectedAddress: String?): DeviceType {
-        // A persisted pane or a restored address can still name a transport this hardware lacks; Network always works.
+        // A persisted pane or a restored address can still name a transport this platform lacks. Network is the
+        // fallback where it exists; with no transport at all the screen shows no pane, so the value is moot.
         val resolved = preferred ?: selectedAddress?.let(DeviceType::fromAddress) ?: DeviceType.BLE
         return when {
-            resolved == DeviceType.BLE && !bluetoothSupported -> DeviceType.TCP
-            resolved == DeviceType.USB && !usbSupported -> DeviceType.TCP
-            else -> resolved
+            resolved in availableTransports -> resolved
+            DeviceType.TCP in availableTransports -> DeviceType.TCP
+            else -> availableTransports.firstOrNull() ?: resolved
         }
     }
 

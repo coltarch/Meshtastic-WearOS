@@ -16,7 +16,7 @@
  */
 package org.meshtastic.core.model
 
-import org.meshtastic.core.model.util.isDebug
+import org.meshtastic.core.model.util.IS_DEBUG
 import org.meshtastic.proto.FieldMetadata
 import org.meshtastic.proto.ModuleConfig
 import org.meshtastic.proto.mesh_beacon
@@ -31,7 +31,7 @@ import org.meshtastic.proto.tak
  *
  * Note: Properties are calculated once during initialization for efficiency.
  */
-data class Capabilities(val firmwareVersion: String?, internal val forceEnableAll: Boolean = isDebug) {
+data class Capabilities(val firmwareVersion: String?, internal val forceEnableAll: Boolean = IS_DEBUG) {
     private val version = firmwareVersion?.let { DeviceVersion(it) }
 
     private fun atLeast(min: DeviceVersion): Boolean = forceEnableAll || (version != null && version >= min)
@@ -55,8 +55,14 @@ data class Capabilities(val firmwareVersion: String?, internal val forceEnableAl
     /** Ability to mute notifications from specific nodes via admin messages. */
     val canMuteNode = atLeast(V2_7_18)
 
-    /** Ability to request neighbor information from other nodes. Gated to [UNRELEASED] until working reliably. */
-    val canRequestNeighborInfo = atLeast(UNRELEASED)
+    /**
+     * Ability to play the saved ringtone on the node via `AdminMessage.play_ringtone_request`. Gated to [UNRELEASED]
+     * until a release carries the handler (meshtastic/firmware#12351); firmware without it ignores the request.
+     */
+    val canPlayRingtone = atLeast(UNRELEASED)
+
+    /** Codec2 700C and 450 bitrates; gated to [UNRELEASED] until firmware#12522 ships the library that has them. */
+    val supportsCodec2Modes700cAnd450 = atLeast(UNRELEASED)
 
     /** Ability to send verified shared contacts. Supported since firmware v2.7.12. */
     val canSendVerifiedContacts = atLeast(V2_7_12)
@@ -99,6 +105,9 @@ data class Capabilities(val firmwareVersion: String?, internal val forceEnableAl
     /** Support for ESP32 Unified OTA. Supported since firmware v2.7.18. */
     val supportsEsp32Ota = atLeast(V2_7_18)
 
+    /** Whether a LoRa config write applies without a reboot: v2.8.0 applies it live, older firmware restarts. */
+    val appliesLoraConfigLive = atLeast(V2_8_0)
+
     /**
      * Whether a `coding_rate` above the modem preset's own raises it while `use_preset` is on. Supported since firmware
      * v2.7.18 (meshtastic/firmware#9155); older firmware uses the preset's rate whatever is stored. `coding_rate` is
@@ -133,6 +142,12 @@ data class Capabilities(val firmwareVersion: String?, internal val forceEnableAl
     val supportsMeshBeacon = offers(ModuleConfig.mesh_beacon)
 
     /**
+     * Ability to pin a Mesh Beacon broadcast target to a frequency slot. Supported since firmware v2.8.2
+     * (`meshtastic/firmware#12126`); older firmware drops `BroadcastTarget.frequency_slot` on decode.
+     */
+    val supportsBeaconTargetFrequencySlot = atLeast(V2_8_2)
+
+    /**
      * Whether the node reports [NodeInfo.heard_on_current_lora] - whether it has heard each node over RF on the LoRa
      * configuration it is using now, from 2.8.1. Older firmware never sends the field, and a proto3 bool defaults to
      * false, so an ungated read marks every node as unheard.
@@ -149,10 +164,15 @@ data class Capabilities(val firmwareVersion: String?, internal val forceEnableAl
     fun supportsRegion(region: RegionInfo): Boolean = region.minFirmware?.let { atLeast(it) } ?: true
 
     /**
-     * Whether this firmware's preset table contains [preset] ([ChannelOption.minFirmware]); older firmware silently
-     * falls back to LONG_FAST when sent an unknown preset, so the picker hides it.
+     * Whether this firmware's preset table contains [preset], from [ChannelOption.minFirmware] and
+     * [ChannelOption.removedInFirmware]. Firmware silently falls back to LONG_FAST when sent a preset its table lacks,
+     * so the picker hides it.
      */
-    fun supportsPreset(preset: ChannelOption): Boolean = preset.minFirmware?.let { atLeast(it) } ?: true
+    fun supportsPreset(preset: ChannelOption): Boolean {
+        val arrived = preset.minFirmware?.let { atLeast(it) } ?: true
+        val removed = preset.removedInFirmware?.let { !forceEnableAll && version != null && version >= it } ?: false
+        return arrived && !removed
+    }
 
     companion object {
         private val V2_6_8 = DeviceVersion("2.6.8")

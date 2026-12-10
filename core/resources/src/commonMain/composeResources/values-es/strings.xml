@@ -65,7 +65,6 @@
     <string name="available_pins">Pines disponibles</string>
     <string name="bad">Mal</string>
     <string name="battery">Batería</string>
-    <string name="battery_ina_2xx_i2c_address">Dirección I2C del INA_2xx para la batería</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Bluetooth</string>
     <string name="bluetooth_config">Configuración Bluetooth</string>
@@ -81,6 +80,7 @@
     <string name="canned_message_enabled">Mensaje predefinidos activados</string>
     <string name="cant_change_no_radio">No se puede cambiar de canal porque la radio aún no está conectada. Por favor inténtelo de nuevo.</string>
     <string name="cant_shutdown">Apagado no compatible con este dispositivo</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Utilización del canal actual, incluyendo TX, RX bien formado y RX mal formado (ruido similar).</string>
     <!-- CHANNEL -->
     <string name="channel_1">Canal 1</string>
@@ -109,6 +109,8 @@
     <string name="clear_selection">Limpiar selección</string>
     <string name="close">Cerrar</string>
     <string name="close_selection">Cerrar selección</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Bien</string>
     <!-- COMPASS -->
     <string name="compass_distance">Distancia: %1$s</string>
     <string name="compass_no_magnetometer">Este dispositivo no tiene un sensor de brújula. El rumbo no está disponible.</string>
@@ -133,6 +135,7 @@
     <string name="connected_device">Dispositivo conectado</string>
     <string name="connected_sleeping">Conectado a la radio, pero está en reposo</string>
     <string name="connecting">Conectando</string>
+    <!-- CONNECTION -->
     <string name="connection_status">Conexiones actuales:</string>
     <string name="connections">Conexión</string>
     <string name="conversations">Conversaciones</string>
@@ -155,13 +158,13 @@
     <string name="debug_export_success">%1$d bitácoras exportadas</string>
     <string name="debug_filter_add">Añadir filtro</string>
     <string name="debug_filter_clear">Borrar todos los filtros</string>
-    <string name="debug_filter_included">Filtro incluido</string>
     <string name="debug_filters">Filtros</string>
     <string name="debug_logs_export">Exportar registros</string>
     <string name="debug_panel">Panel de depuración</string>
     <string name="debug_search_clear">Borrar búsqueda</string>
     <string name="debug_search_next">Siguiente coincidencia</string>
     <string name="debug_search_prev">Coincidencia anterior</string>
+    <!-- DEEP -->
     <string name="default_">Por defecto</string>
     <!-- DELETE -->
     <string name="delete">Eliminar</string>
@@ -199,7 +202,6 @@
     <string name="discovery_stat_date">Fecha</string>
     <string name="discovery_stat_direct">Directo</string>
     <string name="discovery_stat_messages">Mensajes</string>
-    <string name="discovery_stat_selected">Seleccionados</string>
     <string name="disk_free_indexed">Disco libre %1$d</string>
     <string name="display">Pantalla</string>
     <!-- DISTANCE -->
@@ -217,6 +219,8 @@
     <string name="done">Hecho</string>
     <string name="download">Descarga</string>
     <!-- DURATION -->
+    <string name="duration_value_label_milliseconds">Milisegundos</string>
+    <string name="duration_value_label_seconds">Segundos</string>
     <string name="dynamic">Dinámico</string>
     <string name="edit">Editar</string>
     <string name="eight_hours">8 Horas</string>
@@ -252,27 +256,23 @@
     <string name="firmware_old">El firmware de radio es demasiado viejo para comunicar con esta aplicación. Para obtener más información sobre esto consulte <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">nuestra guía de instalación de Firmware</a>.</string>
     <string name="firmware_too_old">El software es demasiado antiguo, por favor actualícelo.</string>
     <string name="firmware_update_checking">Buscando actualizaciones...</string>
-    <string name="firmware_update_currently_installed">Actualmente instalado: %1$s</string>
+    <string name="firmware_update_details">Detalles</string>
     <string name="firmware_update_device">Dispositivo: %1$s</string>
-    <string name="firmware_update_do_not_close">No cierres la aplicación.</string>
     <string name="firmware_update_done">Hecho</string>
     <string name="firmware_update_downloading_percent">Descargando firmware... %1$d%</string>
     <string name="firmware_update_failed">Actualización fallida</string>
-    <string name="firmware_update_keep_device_close">Mantenga su dispositivo cerca del teléfono.</string>
     <string name="firmware_update_method_usb">Transferencia de archivo USB</string>
     <string name="firmware_update_no_device">No hay dispositivos conectados</string>
-    <string name="firmware_update_rebooting">Reiniciando en DFU...</string>
-    <string name="firmware_update_retry">Volver a intentar</string>
     <string name="firmware_update_stable">Estable</string>
     <string name="firmware_update_starting_dfu">Iniciando DFU...</string>
-    <string name="firmware_update_success">¡Actualización exitosa!</string>
     <string name="firmware_update_title">Actualización de firmware</string>
     <string name="firmware_update_unknown_hardware">Modelo de hardware desconocido: %1$d</string>
+    <string name="firmware_update_update">Actualizar</string>
+    <string name="firmware_usb_step_done">Hecho</string>
     <string name="firmware_version">Versión del firmware: %1$s</string>
     <string name="fixed_position">Posición Fijada</string>
     <string name="for_more_information_see_our_privacy_policy">Para más información, consulte nuestra política de privacidad.</string>
     <!-- FORMAT -->
-    <string name="free_memory">Memoria disponible</string>
     <string name="freq">Frecuencia</string>
     <string name="gas_resistance">Resistencia del Gas</string>
     <!-- GEOFENCE -->
@@ -291,9 +291,11 @@
     <string name="i_agree">Estoy de acuerdo.</string>
     <string name="i_agree_to_share_my_location">He leído y entiendo lo anterior. Doy mi consentimiento voluntario para la transmisión no cifrada de los datos de mi nodo a través de MQTT.</string>
     <string name="i_know_what_i_m_doing">Sé lo que estoy haciendo</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Calidad de Aire interior) escala relativa del valor IAQ como mediciones del sensor Bosch BME680.
 Rango de Valores 0 - 500.</string>
+    <string name="iaq_level_good">Bien</string>
     <string name="icon_meanings">Significado de los iconos</string>
     <string name="ignore">Ignorar</string>
     <string name="ignore_add">¿Añadir '%1$s' para ignorar la lista? Tu radio se reiniciará después de hacer este cambio.</string>
@@ -315,8 +317,9 @@ Rango de Valores 0 - 500.</string>
     <string name="ip">IP</string>
     <string name="ip_address">Dirección IP:</string>
     <string name="ip_port">Puerto:</string>
-    <string name="json_output_enabled">Salida JSON activada</string>
     <!-- KEY -->
+    <!-- LABEL -->
+    <string name="label_print_print">Imprimir</string>
     <string name="last_heard_filter_label">Filtrar por tiempo de la última escucha: %1$s</string>
     <string name="last_position_update">Última actualización</string>
     <string name="latest_alpha_firmware">Última alfa</string>
@@ -327,6 +330,8 @@ Rango de Valores 0 - 500.</string>
     <string name="legacy_admin_channel">Canal de administración antiguo</string>
     <!-- LICENSED -->
     <string name="licensed_amateur_radio_text">Activando esta opción se desactiva la encriptación y deja de ser compatible con la red de Meshtastic normal.</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">Directo</string>
     <!-- LOAD -->
     <string name="load">Carga</string>
     <string name="load_indexed">Carga %1$d</string>
@@ -352,6 +357,9 @@ Rango de Valores 0 - 500.</string>
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_field_frequency_offset">Desplazamiento de frecuencia</string>
+    <string name="lora_field_modem_preset">Modem predefinido</string>
+    <string name="lora_value_none">Ninguna</string>
     <string name="low_battery">Batería baja</string>
     <string name="low_battery_message">El nodo %1$s tiene poca batería (%2$d%)</string>
     <string name="low_battery_title">Batería baja: %1$s</string>
@@ -396,6 +404,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="mesh_beacon_region_label">Región</string>
     <string name="mesh_beacon_target_channel_index">Canal</string>
     <string name="mesh_beacon_target_default">Por defecto</string>
+    <string name="mesh_beacon_target_frequency_slot">Canal de Frecuencia</string>
     <string name="mesh_map_location_description">Habilita el punto de posición azul para tu teléfono en el mapa de la malla.</string>
     <!-- MESHTASTIC -->
     <string name="meshtastic">Meshtastic</string>
@@ -415,6 +424,8 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="message_status_queued">En cola para enviar</string>
     <string name="message_status_unknown">Desconocido</string>
     <string name="messages">Mensajes</string>
+    <!-- MIRROR -->
+    <string name="mirror_key_ok">Vale</string>
     <string name="modem_preset">Predefinidos</string>
     <string name="module_settings">Configuración de módulo</string>
     <string name="modules_already_unlocked">Módulos ya desbloqueados</string>
@@ -424,6 +435,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="mqtt_config">Configuración MQTT</string>
     <string name="mqtt_status_connected">Conectado</string>
     <string name="mqtt_status_disconnected">Desconectado</string>
+    <string name="mqtt_topic_finder_level_region">Región</string>
     <string name="must_set_region">¡Debe establecer una región!</string>
     <string name="must_update">Debe actualizar esta aplicación en la tienda de aplicaciones (o en Github). Es demasiado vieja para comunicarse con este firmware de radio. Por favor, lea nuestra <a href="https://meshtastic.org/docs/software/android/installation">documentación</a> sobre este tema.</string>
     <!-- MUTE -->
@@ -439,10 +451,10 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="name_cannot_be_empty">Nombre no puede estar vacío.</string>
     <string name="navigate_back">Ir atrás</string>
     <string name="navigate_into_label">Navegar hacia</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Información de Vecinos</string>
     <string name="neighbor_info_config">Configuración de Información de Vecinos</string>
     <string name="network">Conexión Red</string>
-    <string name="new_channel_rcvd">Nueva URL de canal recibida</string>
     <string name="new_messages_below">Nuevos mensajes abajo</string>
     <string name="new_node_seen">Visto nuevo nodo: %1$s</string>
     <string name="new_nodes">Nuevos nodos</string>
@@ -504,7 +516,6 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="open_settings">Abrir ajustes</string>
     <string name="options">Opciones</string>
     <string name="orient_north">Orientación norte</string>
-    <string name="override_console_serial_port">Sobreescribir el puerto serie de la consola</string>
     <!-- PACKET -->
     <string name="password">Contraseña</string>
     <!-- PAX -->
@@ -555,7 +566,9 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="quick_chat_new">Nuevo chat rápido</string>
     <string name="quick_chat_show">Mostrar menú rápido de chat</string>
     <string name="radiation">Radiación</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Configuración de radio</string>
+    <string name="radio_setup_name_headline">Mote</string>
     <string name="range_test">Test de Alcance</string>
     <string name="range_test_config">Configuración del test de alcance</string>
     <string name="react">Reaccionar</string>
@@ -563,9 +576,12 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="recent_network_devices">Dispositivos de red recientes</string>
     <string name="regenerate_keys_confirmation">¿Estás seguro de querer regenerar tu clave privada?\n\nLos nodos que hayan intercambiado previamente las claves con este nodo tendrán que quitar ese nodo y volver a intercambiar las claves para poder reanudar la comunicación segura.</string>
     <string name="regenerate_private_key">Regenerar clave privada</string>
+    <string name="reload">Recargar</string>
     <!-- REMOTE -->
     <string name="remote">Remoto</string>
     <string name="remote_admin">Administración remota</string>
+    <string name="remote_contacts_ignore">Ignorar</string>
+    <string name="remote_contacts_remove">Quitar</string>
     <string name="remote_hardware">Hardware Remoto</string>
     <string name="remote_hardware_config">Configuración del hardware remotamente</string>
     <string name="remote_hardware_enabled">Hardware remoto activado</string>
@@ -591,12 +607,14 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="request_host_metrics">Métricas del anfitrión</string>
     <string name="request_local_stats">Estadísticas Locales</string>
     <string name="request_metadata">Metadatos</string>
+    <string name="request_position">Solicitar ubicación</string>
     <string name="request_power_metrics">Métricas de Energía</string>
     <string name="request_telemetry">Solicitar Telemetría</string>
     <string name="resend">Reenviar</string>
     <string name="reset">Reiniciar</string>
     <string name="reset_to_defaults">Restablecer los valores predeterminados</string>
     <string name="retry">Volver a intentar</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Tono de notificación</string>
     <!-- ROLE -->
     <string name="role">Rol del dispositivo</string>
@@ -615,7 +633,6 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Recibido un reconocimiento negativo</string>
     <string name="routing_error_no_route">Sin ruta</string>
-    <string name="routing_error_none">Reconocido</string>
     <string name="routing_error_timeout">Tiempo agotado</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Indicador de Fuerza de Señal Recibida (RSSI en inglés), una medida utilizada para determinar el nivel de potencia que está siendo recibido por la antena. Un valor de RSSI más alto generalmente indica una conexión más fuerte y estable.</string>
@@ -644,8 +661,8 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="security_icon_warning_precise_mqtt">Advertencia: insegura, ubicación precisa &amp; MQTT Uplink</string>
     <string name="select_all">Seleccionar todo</string>
     <string name="selected">Seleccionados</string>
-    <string name="selected_map_type">Tipo de mapa seleccionado</string>
     <string name="send">Enviar</string>
+    <!-- SERIAL -->
     <string name="serial">Conexión Serial</string>
     <string name="serial_config">Configuración serial</string>
     <string name="set_your_region">Introduzca su región</string>
@@ -665,6 +682,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="shutdown">Apagar</string>
     <string name="shutdown_node_name">Nodo: %1$s</string>
     <string name="shutdown_warning">⚠️ Esto APAGARÁ el nodo. Se necesitará interacción física para volver a encenderlo.</string>
+    <!-- SIGNAL -->
     <string name="signal">Señal</string>
     <string name="signal_quality">Calidad de señal</string>
     <!-- SITE -->
@@ -675,7 +693,6 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="snr_definition">SNR: Ratio de señal a ruido, una medida utilizada en las comunicaciones para cuantificar el nivel de una señal deseada respecto al nivel del ruido de fondo. En Meshtastic y otros sistemas inalámbricos, un mayor SNR indica una señal más clara que puede mejorar la fiabilidad y la calidad de la transmisión de datos.</string>
     <string name="speed">Velocidad</string>
     <string name="stay_connected_anywhere">Manténgase conectado en cualquier lugar</string>
-    <string name="super_deep_sleep_duration_seconds">Duración del sueño súper profundo</string>
     <string name="supported">Soportado nativamente</string>
     <string name="supported_by_community">Apoyado por la comunidad Meshtastic</string>
     <string name="swipe_action_delete">Eliminar</string>
@@ -683,6 +700,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="swipe_action_unmute">Desilenciar</string>
     <string name="system_settings">Ajustes del sistema</string>
     <!-- TAK -->
+    <string name="tak_server_regenerate_certs_confirm">Regenerar</string>
     <string name="tak_server_section">Servidor</string>
     <string name="telemetry">Telemetría</string>
     <string name="telemetry_config">Configuración de la telemetría</string>
@@ -710,6 +728,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="track_and_share_locations">Rastrear y comparte ubicaciones</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_ble">BLE</string>
     <string name="transport_lora">LoRa</string>
@@ -756,7 +775,12 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <string name="waypoint_edit">Editar punto de referencia</string>
     <string name="waypoint_new">Nuevo punto de referencia</string>
     <string name="waypoint_received">Punto de referencia recibido: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Peso</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Mal</string>
+    <string name="widget_telemetry_title">Telemetría</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_done">Hecho</string>
     <string name="wifi_provision_success_ip_address">Dirección IP</string>
@@ -764,5 +788,7 @@ Estos datos de ubicación pueden ser utilizados para fines como aparecer en un m
     <!-- WIND -->
     <string name="wind">Viento</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Limpiar</string>
     <string name="you">Usted</string>
 </resources>

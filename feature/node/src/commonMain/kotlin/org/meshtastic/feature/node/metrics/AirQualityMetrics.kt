@@ -43,19 +43,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.patrykandpatrick.vico.compose.cartesian.VicoScrollState
 import com.patrykandpatrick.vico.compose.cartesian.axis.Axis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.common.util.NumberFormatter
 import org.meshtastic.core.model.TelemetryType
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.util.AirQualityIndex
 import org.meshtastic.core.model.util.TimeConstants.MS_PER_SEC
 import org.meshtastic.core.model.util.UnitConversions.toTempString
@@ -119,7 +122,38 @@ internal enum class AirQuality(val labelRes: StringResource, val unit: String, v
     }
 
     fun getValue(sample: AirQualitySample): Float? = getValue(sample.telemetry, sample.aqi)
+
+    /** CO2 (ppm) is on its own axis so it cannot flatten the µg/m³ series. */
+    val axisPosition: Axis.Position.Vertical
+        get() = if (this == CO2) Axis.Position.Vertical.End else Axis.Position.Vertical.Start
 }
+
+private const val PARTICULATE_OFFSET_FRACTION = 0.05
+private const val PARTICULATE_MIN_OFFSET = 1.0
+
+/**
+ * Y bounds for the particulate axis: zero-based, with a small offset below so a zero reading is not drawn on the bottom
+ * edge.
+ */
+internal fun particulateAxisRange(dataMax: Double): Pair<Double, Double> {
+    val top = maxOf(dataMax, PARTICULATE_MIN_OFFSET)
+    return -maxOf(top * PARTICULATE_OFFSET_FRACTION, PARTICULATE_MIN_OFFSET) to top
+}
+
+/** Axis label for a particulate tick. The offset tick below zero reads "0", and Vico rejects a blank label. */
+internal fun particulateAxisLabel(value: Double, unit: String): String =
+    "${NumberFormatter.format(value.coerceAtLeast(0.0).toFloat(), 0)} $unit".trimEnd()
+
+/** Unit for the start axis: the one unit its series share, or "" when they mix, as µg/m³ and the unitless AQI do. */
+internal fun startAxisUnit(plotted: Collection<AirQuality>): String =
+    plotted.filter { it != AirQuality.CO2 }.map { it.unit }.distinct().singleOrNull().orEmpty()
+
+private val particulateRangeProvider =
+    object : CartesianLayerRangeProvider {
+        override fun getMinY(minY: Double, maxY: Double, extraStore: ExtraStore) = particulateAxisRange(maxY).first
+
+        override fun getMaxY(minY: Double, maxY: Double, extraStore: ExtraStore) = particulateAxisRange(maxY).second
+    }
 
 /** An air quality [telemetry] reading paired with the NowCast [aqi] as of its own timestamp (null if unavailable). */
 internal data class AirQualitySample(val telemetry: Telemetry, val aqi: Int?)
@@ -136,12 +170,11 @@ internal fun withNowCastAqi(telemetries: List<Telemetry>): List<AirQualitySample
     val ascending = telemetries.sortedBy { it.time }
     // Keep each PM2.5 reading tied to its position in `ascending` so the returned AQI series can be mapped back onto
     // the full sample list, gaps included.
-    val pm25Readings =
-        ascending.mapIndexedNotNull { index, telemetry ->
-            telemetry.air_quality_metrics?.pm25_standard?.let { pm25 ->
-                index to (telemetry.time.toLong() to pm25.toDouble())
-            }
+    val pm25Readings = ascending.mapIndexedNotNull { index, telemetry ->
+        telemetry.air_quality_metrics?.pm25_standard?.let { pm25 ->
+            index to (telemetry.time.toLong() to pm25.toDouble())
         }
+    }
     val aqiSeries = AirQualityIndex.nowCastAqiSeries(pm25Readings.map { it.second })
     val aqiByIndex = pm25Readings.mapIndexed { position, (index, _) -> index to aqiSeries[position] }.toMap()
     return ascending.mapIndexed { index, telemetry -> AirQualitySample(telemetry, aqiByIndex[index]) }
@@ -153,7 +186,9 @@ internal fun withNowCastAqi(telemetries: List<Telemetry>): List<AirQualitySample
  * on nodes that never report it (issue #5873). Internal so it can be unit-tested.
  */
 internal fun metricsWithData(candidates: List<AirQuality>, samples: List<AirQualitySample>): List<AirQuality> =
-    candidates.filter { metric -> samples.any { metric.getValue(it) != null } }
+    candidates.filter { metric ->
+        samples.any { metric.getValue(it) != null }
+    }
 
 private val LEGEND_DATA =
     AirQuality.entries.map { metric -> LegendData(nameRes = metric.labelRes, color = metric.color, isLine = true) }
@@ -179,10 +214,11 @@ fun AirQualityMetricsScreen(viewModel: MetricsViewModel, onNavigateUp: () -> Uni
     var selectedMetrics by rememberSaveable { mutableStateOf(setOf(AirQuality.PM2_5, AirQuality.CO2)) }
 
     BaseMetricScreen(
+        modifier = modifier,
         onNavigateUp = onNavigateUp,
         telemetryType = TelemetryType.AIR_QUALITY,
         titleRes = Res.string.air_quality_metrics_log,
-        nodeName = state.node?.user?.long_name ?: "",
+        nodeName = state.node?.effectiveLongName.orEmpty(),
         data = data,
         timeProvider = { it.time.toDouble() },
         onRequestTelemetry = { viewModel.requestTelemetry(TelemetryType.AIR_QUALITY) },
@@ -312,25 +348,51 @@ private fun AirQualityChart(
                 }
             }
 
-        val chartLayers =
-            layers.map { (metric, _) ->
-                rememberConditionalLayer(
-                    hasData = true,
-                    lineProvider =
-                    LineCartesianLayer.LineProvider.series(
-                        ChartStyling.createStyledLine(metric.color, ChartStyling.THIN_LINE_WIDTH_DP),
-                    ),
-                    verticalAxisPosition = Axis.Position.Vertical.Start,
-                )
-            }
+        val chartLayers = layers.map { (metric, _) ->
+            rememberConditionalLayer(
+                hasData = true,
+                lineProvider =
+                LineCartesianLayer.LineProvider.series(
+                    ChartStyling.createStyledLine(metric.color, ChartStyling.THIN_LINE_WIDTH_DP),
+                ),
+                verticalAxisPosition = metric.axisPosition,
+                rangeProvider = if (metric == AirQuality.CO2) null else particulateRangeProvider,
+            )
+        }
 
         val nonNullLayers = remember(chartLayers) { chartLayers.filterNotNull() }
+        val hasParticulateAxis = layers.any { (metric, _) -> metric != AirQuality.CO2 }
+        val hasCo2Axis = layers.any { (metric, _) -> metric == AirQuality.CO2 }
+        val startAxisUnit = startAxisUnit(layers.map { (metric, _) -> metric })
 
         if (nonNullLayers.isNotEmpty()) {
             GenericMetricChart(
                 modelProducer = modelProducer,
                 modifier = chartModifier,
                 layers = nonNullLayers,
+                startAxis =
+                if (hasParticulateAxis) {
+                    VerticalAxis.rememberStart(
+                        label = ChartStyling.rememberAxisLabel(),
+                        valueFormatter = { _, value, _ ->
+                            particulateAxisLabel(value, startAxisUnit)
+                        },
+                    )
+                } else {
+                    null
+                },
+                endAxis =
+                if (hasCo2Axis) {
+                    VerticalAxis.rememberEnd(
+                        label = ChartStyling.rememberAxisLabel(color = AirQuality.CO2.color),
+                        valueFormatter = { _, value, _ ->
+                            "${NumberFormatter.format(value.toFloat(), 0)} ${AirQuality.CO2.unit}"
+                        },
+                    )
+                } else {
+                    null
+                },
+                bottomAxis = CommonCharts.rememberBottomTimeAxis(),
                 marker = marker,
                 selectedX = selectedX,
                 onPointSelected = onSelectPoint,
@@ -354,8 +416,7 @@ private fun AqiText(aqi: Int) {
             ?: aqi.toString()
     Text(
         text = "${stringResource(Res.string.aqi)}: $value",
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.Medium,
+        style = MaterialTheme.typography.bodySmallEmphasized,
         color = severity?.color() ?: MaterialTheme.colorScheme.onSurface,
     )
 }
@@ -375,8 +436,7 @@ private fun PmStatusText(flags: Int) {
     val isFault = faults.any { !it.isWarning }
     Text(
         text = "${stringResource(Res.string.pm_sensor_status)}: ${parts.joinToString()}",
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = FontWeight.Medium,
+        style = MaterialTheme.typography.bodySmallEmphasized,
         color = if (isFault) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -423,8 +483,7 @@ private fun AirQualityMetricsCard(
                         val severity = Co2Severity.fromPpm(co2)
                         Text(
                             text = "${stringResource(Res.string.co2)}: $co2 $ppmUnit",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodySmallEmphasized,
                             color = severity?.color ?: MaterialTheme.colorScheme.onSurface,
                         )
                     }

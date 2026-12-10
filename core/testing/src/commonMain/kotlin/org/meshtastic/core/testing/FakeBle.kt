@@ -32,6 +32,7 @@ import org.meshtastic.core.ble.BleConnectionState
 import org.meshtastic.core.ble.BleDevice
 import org.meshtastic.core.ble.BleScanner
 import org.meshtastic.core.ble.BleService
+import org.meshtastic.core.ble.BleServiceInfo
 import org.meshtastic.core.ble.BleWriteType
 import org.meshtastic.core.ble.BluetoothRepository
 import org.meshtastic.core.ble.BluetoothState
@@ -72,16 +73,11 @@ class FakeBleScanner :
     BleScanner {
     private val foundDevices = mutableSharedFlow<BleDevice>(replay = 10)
 
-    var lastScanServiceUuid: Uuid? = null
-        private set
+    /** Set false to stand in for a platform whose device identifier is not a MAC. */
+    override var addressIsHardware: Boolean = true
 
-    var lastScanAddress: String? = null
-        private set
-
-    override fun scan(timeout: Duration, serviceUuid: Uuid?, address: String?): Flow<BleDevice> {
-        lastScanServiceUuid = serviceUuid
-        lastScanAddress = address
-        return flow { emitAll(foundDevices) }
+    override fun scan(timeout: Duration, serviceUuid: Uuid?, address: String?): Flow<BleDevice> = flow {
+        emitAll(foundDevices)
     }
 
     fun emitDevice(device: BleDevice) {
@@ -95,8 +91,6 @@ class FakeBleConnection :
     private val _device = mutableStateFlow<BleDevice?>(null)
     override val device: BleDevice?
         get() = _device.value
-
-    override val deviceFlow: StateFlow<BleDevice?> = _device.asStateFlow()
 
     private val _connectionState = mutableStateFlow<BleConnectionState>(BleConnectionState.Disconnected())
     override val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
@@ -127,6 +121,9 @@ class FakeBleConnection :
 
     /** Number of times [profile] has been invoked. */
     var profileCalls: Int = 0
+
+    /** What the transport reads as the absorbed platform failure; tests set it to stand in for one. */
+    override var lastFailureCause: Throwable? = null
 
     /** Externally simulate a remote disconnect (e.g. node power-cycle) for tests that exercise reconnect. */
     fun simulateRemoteDisconnect(reason: DisconnectReason = DisconnectReason.Timeout) {
@@ -198,6 +195,11 @@ class FakeBleConnection :
     }
 
     override fun maximumWriteValueLength(writeType: BleWriteType): Int? = maxWriteValueLength
+
+    /** What [discoveredServices] reports. */
+    var discoveredServices: List<BleServiceInfo> = emptyList()
+
+    override suspend fun discoveredServices(timeout: Duration): List<BleServiceInfo> = discoveredServices
 
     override fun invalidateServiceCache(): Boolean {
         invalidateServiceCacheCalls++
@@ -338,7 +340,15 @@ class FakeBleService : BleService {
 
 class FakeBleConnectionFactory(private val fakeConnection: FakeBleConnection = FakeBleConnection()) :
     BleConnectionFactory {
+    /** Tags of the connections asked for through [createAuxiliary]. */
+    val auxiliaryTags = mutableListOf<String>()
+
     override fun create(scope: CoroutineScope, tag: String): BleConnection = fakeConnection
+
+    override fun createAuxiliary(scope: CoroutineScope, tag: String): BleConnection {
+        auxiliaryTags += tag
+        return fakeConnection
+    }
 }
 
 @Suppress("EmptyFunctionBlock")
@@ -359,6 +369,9 @@ class FakeBluetoothRepository :
     /** Every device passed to [bond], in call order — lets tests assert that bonding was (or was not) attempted. */
     val bondCalls = mutableListOf<BleDevice>()
 
+    /** The PIN passed with each [bond] call, index-aligned with [bondCalls]. */
+    val bondPins = mutableListOf<String?>()
+
     /** Set false to model hardware with no Bluetooth LE, such as an Android XR headset. */
     override var isSupported: Boolean = true
 
@@ -366,6 +379,7 @@ class FakeBluetoothRepository :
         registerResetAction {
             bondOutcome = BondOutcome.Success
             bondCalls.clear()
+            bondPins.clear()
             isSupported = true
         }
     }
@@ -376,8 +390,9 @@ class FakeBluetoothRepository :
 
     override fun isBonded(address: String): Boolean = _state.value.bondedDevices.any { it.address == address }
 
-    override suspend fun bond(device: BleDevice) {
+    override suspend fun bond(device: BleDevice, pin: String?) {
         bondCalls += device
+        bondPins += pin
         val error =
             when (val outcome = bondOutcome) {
                 is BondOutcome.Security -> outcome.error
@@ -408,8 +423,9 @@ class FakeBluetoothRepository :
         _state.value = _state.value.copy(enabled = enabled)
     }
 
-    fun setHasPermissions(hasPermissions: Boolean) {
-        _state.value = _state.value.copy(hasPermissions = hasPermissions)
+    /** Replaces the devices the OS reports as already paired, in the order the platform returns them. */
+    fun setBondedDevices(devices: List<BleDevice>) {
+        _state.value = _state.value.copy(bondedDevices = devices)
     }
 
     /**

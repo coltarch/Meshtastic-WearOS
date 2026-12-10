@@ -25,7 +25,6 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verify
-import dev.mokkery.verify.VerifyMode.Companion.atLeast
 import dev.mokkery.verify.VerifyMode.Companion.exactly
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,32 +32,20 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import okio.ByteString.Companion.toByteString
 import org.meshtastic.core.common.database.DatabaseManager
 import org.meshtastic.core.common.util.safeCatchingAll
 import org.meshtastic.core.di.CoroutineDispatchers
-import org.meshtastic.core.model.ConnectionState
-import org.meshtastic.core.repository.CommandSender
-import org.meshtastic.core.repository.MeshConfigHandler
 import org.meshtastic.core.repository.MeshConnectionManager
-import org.meshtastic.core.repository.MeshMessageProcessor
 import org.meshtastic.core.repository.MeshNotificationManager
 import org.meshtastic.core.repository.NodeManager
-import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.RadioSessionContext
-import org.meshtastic.core.repository.ReceivedRadioFrame
 import org.meshtastic.core.repository.ServiceRepository
 import org.meshtastic.core.repository.TakPrefs
+import org.meshtastic.core.repository.TakServerIntegration
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.local_network_permission_denied_hint
-import org.meshtastic.core.takserver.MeshToCotBroadcaster
-import org.meshtastic.core.takserver.TAKMeshIntegration
-import org.meshtastic.core.takserver.TAKServerManager
-import org.meshtastic.proto.FromRadio
-import org.meshtastic.proto.LocalModuleConfig
-import org.meshtastic.proto.MyNodeInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -74,13 +61,9 @@ class MeshServiceOrchestratorTest {
     private val serviceRepository: ServiceRepository = mock(MockMode.autofill)
     private val nodeManager: NodeManager = mock(MockMode.autofill)
 
-    private val messageProcessor: MeshMessageProcessor = mock(MockMode.autofill)
-    private val commandSender: CommandSender = mock(MockMode.autofill)
-    private val meshConfigHandler: MeshConfigHandler = mock(MockMode.autofill)
     private val serviceNotifications: MeshNotificationManager = mock(MockMode.autofill)
-    private val takServerManager: TAKServerManager = mock(MockMode.autofill)
+    private val takServerIntegration: TakServerIntegration = mock(MockMode.autofill)
     private val takPrefs: TakPrefs = mock(MockMode.autofill)
-    private val nodeRepository: NodeRepository = mock(MockMode.autofill)
     private val databaseManager: DatabaseManager = mock(MockMode.autofill)
     private val connectionManager: MeshConnectionManager = mock(MockMode.autofill)
 
@@ -93,9 +76,7 @@ class MeshServiceOrchestratorTest {
     /** Stubs the shared flow dependencies used by every test and returns an orchestrator. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun createOrchestrator(
-        receivedData: MutableSharedFlow<ReceivedRadioFrame> = MutableSharedFlow(),
         connectionError: MutableSharedFlow<String> = MutableSharedFlow(),
-        connectionState: MutableStateFlow<ConnectionState> = MutableStateFlow(ConnectionState.Disconnected),
         // A valid default address lets every start() proceed through the new
         // wait-for-valid-address -> DB switch -> connect ordering without per-test boilerplate.
         // Tests that need a different initial address (or no address) override it explicitly.
@@ -110,9 +91,7 @@ class MeshServiceOrchestratorTest {
         // anyway, but the cold-start ordering test deliberately uses a TCP address.
         localNetworkAccess: LocalNetworkAccess = LocalNetworkAccess { true },
     ): MeshServiceOrchestrator {
-        every { radioInterfaceService.receivedData } returns receivedData
         every { radioInterfaceService.connectionError } returns connectionError
-        every { radioInterfaceService.connectionState } returns connectionState
         every { radioInterfaceService.currentDeviceAddressFlow } returns currentDeviceAddressFlow
         every { radioInterfaceService.sessionGeneration } returns sessionGeneration
         every { radioInterfaceService.activeSession } returns activeSession
@@ -120,61 +99,23 @@ class MeshServiceOrchestratorTest {
             {
                 isSessionActive(it.args[0] as RadioSessionContext)
             }
-        every { serviceRepository.meshPacketFlow } returns MutableSharedFlow()
-        every { meshConfigHandler.moduleConfig } returns MutableStateFlow(LocalModuleConfig.Builder().build())
         every { takPrefs.isTakServerEnabled } returns takEnabledFlow
-        every { takPrefs.isMeshToCotEnabled } returns MutableStateFlow(false)
-        every { takPrefs.takServerChannel } returns MutableStateFlow(0)
-        every { takServerManager.isRunning } returns takRunningFlow
-        every { takServerManager.inboundMessages } returns MutableSharedFlow()
-        every { nodeRepository.myNodeInfo } returns MutableStateFlow(null)
-
-        // Deliberately its own dispatcher, not the class-level testDispatcher: the broadcaster's
-        // scheduler doesn't need to be the same one driving this test, and a distinct name keeps
-        // that from reading as though the two are linked.
-        val broadcasterTestDispatcher = UnconfinedTestDispatcher()
-        val takMeshIntegration =
-            TAKMeshIntegration(
-                takServerManager = takServerManager,
-                commandSender = commandSender,
-                serviceRepository = serviceRepository,
-                meshConfigHandler = meshConfigHandler,
-                nodeRepository = nodeRepository,
-                takPrefs = takPrefs,
-                meshToCotBroadcaster =
-                MeshToCotBroadcaster(
-                    takServerManager = takServerManager,
-                    nodeRepository = nodeRepository,
-                    takPrefs = takPrefs,
-                    dispatchers =
-                    CoroutineDispatchers(
-                        io = broadcasterTestDispatcher,
-                        main = broadcasterTestDispatcher,
-                        default = broadcasterTestDispatcher,
-                    ),
-                ),
-            )
+        every { takServerIntegration.isRunning } returns takRunningFlow
 
         return MeshServiceOrchestrator(
             radioInterfaceService = radioInterfaceService,
             serviceStateWriter = serviceRepository,
             nodeManager = nodeManager,
-            messageProcessor = messageProcessor,
             serviceNotifications = serviceNotifications,
-            takServerManager = takServerManager,
-            takMeshIntegration = takMeshIntegration,
+            takServerIntegration = takServerIntegration,
             takPrefs = takPrefs,
             databaseManager = databaseManager,
             connectionManager = connectionManager,
             dispatchers = dispatchers,
             localNetworkAccess = localNetworkAccess,
+            lastBleNodeRecorder = {},
         )
     }
-
-    private fun frame(
-        bytes: ByteArray,
-        session: RadioSessionContext = RadioSessionContext(generation = 0L, address = DEFAULT_ADDRESS),
-    ) = ReceivedRadioFrame(bytes.toByteString(), session)
 
     @Test
     fun testStartWiresComponents() {
@@ -202,14 +143,23 @@ class MeshServiceOrchestratorTest {
 
         // Toggle on
         takEnabledFlow.value = true
-        verify { takServerManager.start(any()) }
+        // Exactly 1, not just "at least 1": nothing before this point could have called start() — the
+        // orchestrator's collector's only prior emission (isTakServerEnabled's initial `false`) takes the
+        // stop() branch instead — so this genuinely proves the toggle drove it.
+        verify(exactly(1)) { takServerIntegration.start(any()) }
 
         // Update mock state to reflect it's running
         takRunningFlow.value = true
 
         // Toggle off
         takEnabledFlow.value = false
-        verify { takServerManager.stop() }
+        // Exactly 2, not 1: the real TAKMeshIntegration this mock replaces has its own start()/stop()
+        // re-entrancy latch, so its initial no-op stop() (from isTakServerEnabled's starting `false`
+        // value, before "Toggle on" above) never reached the wrapped TAKServerManager it forwards to. A
+        // bare interface mock has no such latch — the orchestrator really does call stop() twice here
+        // (once at that initial emission, once for this toggle) — so asserting exactly(1) would fail,
+        // and a bare `verify { stop() }` would pass without proving *this* toggle caused a call.
+        verify(exactly(2)) { takServerIntegration.stop() }
 
         orchestrator.stop()
     }
@@ -219,8 +169,26 @@ class MeshServiceOrchestratorTest {
         val takEnabledFlow = MutableStateFlow(false)
         val takRunningFlow = MutableStateFlow(false)
         val lifecycleEvents = mutableListOf<String>()
-        every { takServerManager.start(any()) } calls { lifecycleEvents += "start" }
-        every { takServerManager.stop() } calls { lifecycleEvents += "stop" }
+        // The real TAKMeshIntegration this mock replaces has its own start()/stop() re-entrancy latch
+        // (a CAS'd AtomicBoolean) so a redundant stop() while already stopped — or a redundant start()
+        // while already started — is a silent no-op instead of forwarding to TAKServerManager. A bare
+        // autofill mock has no such state, so replicate the latch here to keep asserting the real
+        // lifecycle sequence rather than every call the orchestrator happens to make.
+        var started = false
+        every { takServerIntegration.start(any()) } calls
+            {
+                if (!started) {
+                    started = true
+                    lifecycleEvents += "start"
+                }
+            }
+        every { takServerIntegration.stop() } calls
+            {
+                if (started) {
+                    started = false
+                    lifecycleEvents += "stop"
+                }
+            }
         val orchestrator = createOrchestrator(takEnabledFlow = takEnabledFlow, takRunningFlow = takRunningFlow)
 
         orchestrator.start()
@@ -240,8 +208,23 @@ class MeshServiceOrchestratorTest {
         val takEnabledFlow = MutableStateFlow(true)
         val takRunningFlow = MutableStateFlow(false)
         val lifecycleEvents = mutableListOf<String>()
-        every { takServerManager.start(any()) } calls { lifecycleEvents += "start" }
-        every { takServerManager.stop() } calls { lifecycleEvents += "stop" }
+        // See testTakServerCanRetryAfterFailedStart for why this latch replicates the real
+        // TAKMeshIntegration's own start()/stop() re-entrancy guard.
+        var started = false
+        every { takServerIntegration.start(any()) } calls
+            {
+                if (!started) {
+                    started = true
+                    lifecycleEvents += "start"
+                }
+            }
+        every { takServerIntegration.stop() } calls
+            {
+                if (started) {
+                    started = false
+                    lifecycleEvents += "stop"
+                }
+            }
         val orchestrator = createOrchestrator(takEnabledFlow = takEnabledFlow, takRunningFlow = takRunningFlow)
 
         orchestrator.start()
@@ -266,8 +249,8 @@ class MeshServiceOrchestratorTest {
         // Event recorder: locks the cold-start ordering (DB switch -> load cached NodeDB ->
         // connect) without depending on Mokkery's global call-order semantics. The global
         // order verifier (verifySuspend(order) { ... }) fails because start() also drives
-        // other calls on the same mocks (resetReceivedBuffer, currentDeviceAddressFlow
-        // collectors, the mid-session DB switch replay, etc.) that interleave with the
+        // other calls on the same mocks (currentDeviceAddressFlow collectors, the mid-session DB switch replay, etc.)
+        // that interleave with the
         // three calls we care about and break the global sequence. Recording only the
         // three calls under test sidesteps the global check entirely.
         val events = mutableListOf<String>()
@@ -329,140 +312,6 @@ class MeshServiceOrchestratorTest {
     }
 
     /**
-     * Regression test for a bug where `stop()` did not actually tear down the FromRadio collectors. Collectors were
-     * attached to an injected process-wide ServiceScope rather than a per-start scope, so `start() -> stop() ->
-     * start()` caused duplicate collectors and every FromRadio packet was handled 2x (then 3x, etc.).
-     */
-    @Test
-    fun testFromRadioCollectorsTornDownOnStopAndRestartedCleanlyOnStart() {
-        val receivedData = MutableSharedFlow<ReceivedRadioFrame>(extraBufferCapacity = 8)
-        val orchestrator = createOrchestrator(receivedData = receivedData)
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-
-        orchestrator.start()
-        val packet1 = frame(byteArrayOf(1, 2, 3))
-        receivedData.tryEmit(packet1)
-        verifySuspend(exactly(1)) { messageProcessor.handleFromRadio(packet1, null) }
-
-        orchestrator.stop()
-        val packet2 = frame(byteArrayOf(4, 5, 6))
-        receivedData.tryEmit(packet2)
-        // After stop(), the collector must be gone - the handler should not be invoked for packet2.
-        verifySuspend(exactly(0)) { messageProcessor.handleFromRadio(packet2, null) }
-
-        orchestrator.start()
-        val packet3 = frame(byteArrayOf(7, 8, 9))
-        receivedData.tryEmit(packet3)
-        // After restart, a single fresh collector must process packet3 exactly once (not twice).
-        verifySuspend(exactly(1)) { messageProcessor.handleFromRadio(packet3, null) }
-
-        orchestrator.stop()
-    }
-
-    @Test
-    fun frameIsDiscardedAfterAdmissionClosesEvenWhileLifecycleTokenIsDraining() {
-        val receivedData = MutableSharedFlow<ReceivedRadioFrame>(extraBufferCapacity = 1)
-        val session = RadioSessionContext(generation = 1L, address = DEFAULT_ADDRESS)
-        val activeSession = MutableStateFlow<RadioSessionContext?>(session)
-        var admissionOpen = true
-        val orchestrator =
-            createOrchestrator(
-                receivedData = receivedData,
-                sessionGeneration = MutableStateFlow(1L),
-                activeSession = activeSession,
-                isSessionActive = { admissionOpen && activeSession.value == it },
-            )
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-        val frame = frame(byteArrayOf(1, 2, 3), session)
-
-        orchestrator.start()
-        admissionOpen = false
-        receivedData.tryEmit(frame)
-
-        verifySuspend(exactly(0)) { messageProcessor.handleFromRadio(frame, null) }
-        assertEquals(session, activeSession.value, "the lifecycle token may remain published while leases drain")
-
-        orchestrator.stop()
-    }
-
-    @Test
-    fun queuedMyNodeInfoFromOldSessionIsDiscardedAfterSameAddressReconnect() {
-        val receivedData = MutableSharedFlow<ReceivedRadioFrame>(extraBufferCapacity = 2)
-        val activeGeneration = MutableStateFlow(1L)
-        val activeSession =
-            MutableStateFlow<RadioSessionContext?>(RadioSessionContext(generation = 1L, address = DEFAULT_ADDRESS))
-        val orchestrator =
-            createOrchestrator(
-                receivedData = receivedData,
-                sessionGeneration = activeGeneration,
-                activeSession = activeSession,
-            )
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-        val payload =
-            FromRadio.Builder()
-                .also { wb -> wb.my_info = MyNodeInfo.Builder().also { wb -> wb.my_node_num = 42 }.build() }
-                .build()
-                .encode()
-        val staleFrame = frame(payload, RadioSessionContext(generation = 1L, address = DEFAULT_ADDRESS))
-        val freshFrame = frame(payload, RadioSessionContext(generation = 2L, address = DEFAULT_ADDRESS))
-
-        orchestrator.start()
-        activeGeneration.value = 2L
-        activeSession.value = RadioSessionContext(generation = 2L, address = DEFAULT_ADDRESS)
-        receivedData.tryEmit(staleFrame)
-        verifySuspend(exactly(0)) { messageProcessor.handleFromRadio(staleFrame, null) }
-
-        receivedData.tryEmit(freshFrame)
-        verifySuspend(exactly(1)) { messageProcessor.handleFromRadio(freshFrame, null) }
-
-        orchestrator.stop()
-    }
-
-    /**
-     * Regression test for a channel-buffer-replay bug: the production [RadioInterfaceService] buffers inbound bytes in
-     * a process-lifetime `Channel(UNLIMITED)`. Between `stop()` and the next `start()`, any bytes that arrive sit in
-     * the channel and would be replayed to the fresh collector — prepending stale packets to the next session's
-     * firmware handshake. `start()` must call [RadioInterfaceService.resetReceivedBuffer] before attaching the
-     * collector.
-     */
-    @Test
-    fun testStartDrainsReceivedBufferBeforeAttachingCollector() {
-        val orchestrator = createOrchestrator()
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-
-        orchestrator.start()
-        orchestrator.stop()
-        orchestrator.start()
-
-        // resetReceivedBuffer must be invoked at least once per start() (twice total for two starts).
-        verify(atLeast(2)) { radioInterfaceService.resetReceivedBuffer() }
-
-        orchestrator.stop()
-    }
-
-    /** Additional regression: after many start/stop cycles, collectors must not accumulate. */
-    @Test
-    fun testRepeatedStartStopDoesNotAccumulateCollectors() {
-        val receivedData = MutableSharedFlow<ReceivedRadioFrame>(extraBufferCapacity = 8)
-        val orchestrator = createOrchestrator(receivedData = receivedData)
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-
-        repeat(5) {
-            orchestrator.start()
-            orchestrator.stop()
-        }
-
-        orchestrator.start()
-        val packet = frame(byteArrayOf(42))
-        receivedData.tryEmit(packet)
-
-        // Despite six total start() calls, only the most recent collector is live.
-        verifySuspend(exactly(1)) { messageProcessor.handleFromRadio(packet, null) }
-
-        orchestrator.stop()
-    }
-
-    /**
      * Regression: when [RadioInterfaceService.currentDeviceAddressFlow] emits a new address mid-session (e.g. a late
      * process-lifecycle address resolution on Android), the orchestrator must propagate it to [DatabaseManager] so Room
      * writes land in the right per-device DB. Previously start() only switched the DB once via getDeviceAddress() and
@@ -489,44 +338,6 @@ class MeshServiceOrchestratorTest {
         orchestrator.stop()
     }
 
-    /**
-     * Lifecycle invariant: when the transport reports [ConnectionState.Connected] while the orchestrator is stopped
-     * (e.g. a late BLE liveness reconnect, or an emission that arrives after [MeshService.onDestroy]), the orchestrator
-     * MUST NOT auto-restart. The orchestrator is a Koin `@Single` whose lifetime exceeds the Android `Service`, so an
-     * unguarded observer launched in `init {}` would resurrect the orchestrator after a deliberate stop — collecting
-     * from [RadioInterfaceService.receivedData] in the background with no foreground service, no wake lock, and no UI.
-     *
-     * This also preserves the documented invariant that [MeshConnectionManagerImpl] is the only consumer of
-     * [RadioInterfaceService.connectionState]. Recovery after stop is the host's responsibility: it must call `start()`
-     * explicitly (e.g. via a fresh `MeshService.onCreate()`).
-     *
-     * Replaces the previous "orphan-Connected recovery" behavior that was removed for violating both invariants.
-     */
-    @Test
-    fun testConnectedWhileStoppedDoesNotRestartWithoutExplicitStart() {
-        val receivedData = MutableSharedFlow<ReceivedRadioFrame>(extraBufferCapacity = 8)
-        val connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
-        val orchestrator = createOrchestrator(receivedData = receivedData, connectionState = connectionState)
-        every { nodeManager.myNodeNum } returns MutableStateFlow(null)
-
-        // Stopped; never call start() explicitly.
-        assertFalse(orchestrator.isRunning)
-
-        // Transport reaches Connected — orchestrator must stay stopped.
-        connectionState.value = ConnectionState.Connected
-        assertFalse(orchestrator.isRunning)
-
-        // No collector may have been attached: a packet emitted now is unhandled.
-        val packet = frame(byteArrayOf(7, 7, 7))
-        receivedData.tryEmit(packet)
-        verifySuspend(exactly(0)) { messageProcessor.handleFromRadio(packet, null) }
-
-        // Likewise, subsequent transport state cycles must not restart the orchestrator.
-        connectionState.value = ConnectionState.Disconnected
-        connectionState.value = ConnectionState.Connected
-        assertFalse(orchestrator.isRunning)
-    }
-
     @Test
     fun tcpReconnectWarnsAndStillConnectsWhenLocalNetworkAccessIsMissing() = runTest {
         // Android 17 gates the socket: without ACCESS_LOCAL_NETWORK a local TCP connect times out silently. The
@@ -537,9 +348,10 @@ class MeshServiceOrchestratorTest {
         // Pre-warm the resource: the first read completes on compose-resources' own Dispatchers.Default scope, so an
         // un-warmed lookup lands after the assertions (see ScannerViewModelTest's warmScanFailureStrings). The same
         // safeCatchingAll-with-fallback shape as production keeps the expected text identical either way.
-        val expectedMessage =
-            safeCatchingAll { getStringSuspend(Res.string.local_network_permission_denied_hint) }
-                .getOrDefault(UNTRANSLATED_LOCAL_NETWORK_PERMISSION_DENIED_HINT)
+        val expectedMessage = safeCatchingAll {
+            getStringSuspend(Res.string.local_network_permission_denied_hint)
+        }
+            .getOrDefault(UNTRANSLATED_LOCAL_NETWORK_PERMISSION_DENIED_HINT)
         val orchestrator =
             createOrchestrator(
                 currentDeviceAddressFlow = MutableStateFlow<String?>("t192.168.1.100"),

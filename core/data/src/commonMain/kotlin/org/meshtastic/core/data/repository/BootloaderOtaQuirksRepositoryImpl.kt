@@ -17,10 +17,12 @@
 package org.meshtastic.core.data.repository
 
 import co.touchlab.kermit.Logger
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.data.datasource.BootloaderOtaQuirksLocalDataSource
 import org.meshtastic.core.data.datasource.BundledAssetReader
@@ -39,7 +41,8 @@ import org.meshtastic.core.repository.BootloaderOtaQuirksRepository
  * [DeviceHardwareRepositoryImpl]'s own refresher calls it on the same cadence as its catalog refresh, so the two caches
  * age together instead of drifting on separate schedules.
  */
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class BootloaderOtaQuirksRepositoryImpl(
     private val remoteDataSource: BootloaderOtaQuirksRemoteDataSource,
     private val localDataSource: BootloaderOtaQuirksLocalDataSource,
@@ -80,12 +83,11 @@ class BootloaderOtaQuirksRepositoryImpl(
     }
 
     /**
-     * Not locked itself — every caller already holds [writeMutex] for the duration of a write. An entirely empty
-     * response (no devices AND no softDeviceVariants) is ignored rather than stored, so a bad or transient response can
-     * never wipe an existing seed/cache back to nothing.
+     * Not locked itself — every caller already holds [writeMutex] for the duration of a write. An empty response is
+     * ignored rather than stored, so a bad or transient response can never wipe an existing seed/cache back to nothing.
      */
     private suspend fun store(response: BootloaderOtaQuirksResponse) {
-        if (response.devices.isEmpty() && response.softDeviceVariants.isEmpty()) {
+        if (response.devices.isEmpty()) {
             Logger.w { "BootloaderOtaQuirksRepository: empty response; leaving cache untouched" }
             return
         }

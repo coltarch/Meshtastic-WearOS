@@ -41,9 +41,10 @@ class CapabilitiesTest {
     }
 
     @Test
-    fun canRequestNeighborInfo_is_currently_disabled() {
-        assertFalse(caps("2.7.14").canRequestNeighborInfo)
-        assertFalse(caps("3.0.0").canRequestNeighborInfo)
+    fun canPlayRingtone_waits_for_a_firmware_release() {
+        assertFalse(caps("2.8.2").canPlayRingtone)
+        assertFalse(caps("3.0.0").canPlayRingtone)
+        assertTrue(Capabilities("2.8.2", forceEnableAll = true).canPlayRingtone)
     }
 
     @Test
@@ -150,6 +151,13 @@ class CapabilitiesTest {
     }
 
     @Test
+    fun supportsBeaconTargetFrequencySlot_requires_V2_8_2() {
+        assertFalse(caps("2.8.1").supportsBeaconTargetFrequencySlot)
+        assertTrue(caps("2.8.2").supportsBeaconTargetFrequencySlot)
+        assertTrue(caps("2.8.2.4c89b69").supportsBeaconTargetFrequencySlot)
+    }
+
+    @Test
     fun supportsEsp32Ota_requires_V2_7_18() {
         assertFalse(caps("2.7.17").supportsEsp32Ota)
         assertTrue(caps("2.7.18").supportsEsp32Ota)
@@ -221,10 +229,25 @@ class CapabilitiesTest {
     }
 
     @Test
+    fun supportsPreset_hides_VeryLongSlow_from_2_6_5_where_firmware_dropped_it() {
+        // firmware#6486 removed its modemPresetToParams case; 2.6.5 and later run LONG_FAST when sent it.
+        assertTrue(caps("2.6.4").supportsPreset(ChannelOption.VERY_LONG_SLOW))
+        assertFalse(caps("2.6.5").supportsPreset(ChannelOption.VERY_LONG_SLOW))
+        assertFalse(caps("2.8.0").supportsPreset(ChannelOption.VERY_LONG_SLOW))
+        assertEquals(
+            setOf(ChannelOption.VERY_LONG_SLOW),
+            ChannelOption.entries.filter { it.removedInFirmware != null }.toSet(),
+        )
+        assertTrue(
+            Capabilities(firmwareVersion = "2.8.0", forceEnableAll = true).supportsPreset(ChannelOption.VERY_LONG_SLOW),
+        )
+    }
+
+    @Test
     fun nullFirmware_returns_all_false() {
         val c = caps(null)
         assertFalse(c.canMuteNode)
-        assertFalse(c.canRequestNeighborInfo)
+        assertFalse(c.canPlayRingtone)
         assertFalse(c.canSendVerifiedContacts)
         assertFalse(c.canToggleUnmessageable)
         assertFalse(c.supportsQrCodeSharing)
@@ -233,6 +256,7 @@ class CapabilitiesTest {
         assertFalse(c.supportsTakConfig)
         assertFalse(c.supportsRemoteShell)
         assertFalse(c.supportsEsp32Ota)
+        assertFalse(c.supportsBeaconTargetFrequencySlot)
     }
 
     @Test
@@ -243,5 +267,6 @@ class CapabilitiesTest {
         assertTrue(c.supportsStatusMessage)
         assertTrue(c.supportsTakConfig)
         assertTrue(c.supportsRemoteShell)
+        assertTrue(c.supportsBeaconTargetFrequencySlot)
     }
 }

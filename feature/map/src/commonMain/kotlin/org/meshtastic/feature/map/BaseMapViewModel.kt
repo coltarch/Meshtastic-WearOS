@@ -30,10 +30,13 @@ import org.meshtastic.core.model.ContactKey
 import org.meshtastic.core.model.DataPacket
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.model.NodeMapFilter
 import org.meshtastic.core.model.TracerouteOverlay
+import org.meshtastic.core.model.decodeExcludedRoles
 import org.meshtastic.core.model.geofence.activeWaypointPackets
 import org.meshtastic.core.model.isFromLocal
 import org.meshtastic.core.network.repository.NetworkRepository
+import org.meshtastic.core.repository.MapCameraPosition
 import org.meshtastic.core.repository.MapFilterPrefs
 import org.meshtastic.core.repository.MapPrefs
 import org.meshtastic.core.repository.NodeRepository
@@ -66,7 +69,7 @@ open class BaseMapViewModel(
     protected val nodeRepository: NodeRepository,
     private val packetRepository: PacketRepository,
     private val radioController: RadioController,
-    private val radioConfigRepository: RadioConfigRepository,
+    radioConfigRepository: RadioConfigRepository,
     private val notificationPrefs: NotificationPrefs,
     localeUnitsProvider: LocaleUnitsProvider,
     networkRepository: NetworkRepository,
@@ -99,11 +102,16 @@ open class BaseMapViewModel(
     val myNodeNum
         get() = myNodeInfo.value?.myNodeNum
 
+    /** The camera the user left the map on, once the stored value has loaded; null when nothing was stored. */
+    suspend fun awaitCameraPosition(): MapCameraPosition? = mapPrefs.awaitCameraPosition()
+
+    fun saveCameraPosition(position: MapCameraPosition) = mapPrefs.setCameraPosition(position)
+
     val myId = nodeRepository.myId
 
     val isConnected =
         radioController.connectionState
-            .map { it is org.meshtastic.core.model.ConnectionState.Connected }
+            .map { it is org.meshtastic.sdk.ConnectionState.Connected }
             .stateInWhileSubscribed(initialValue = false)
 
     val nodes: StateFlow<List<Node>> =
@@ -264,6 +272,19 @@ open class BaseMapViewModel(
                     excludeMqtt ||
                     !includeUnknown ||
                     lastHeardFilter != LastHeardFilter.Any
+
+        fun toNodeMapFilter() = NodeMapFilter(
+            onlyFavorites = onlyFavorites,
+            showIgnored = showIgnored,
+            excludedRoles = excludedRoles,
+            includeUnknown = includeUnknown,
+            onlyOnline = onlyOnline,
+            onlyDirect = onlyDirect,
+            excludeMqtt = excludeMqtt,
+            lastHeardSeconds = lastHeardFilter.seconds,
+            onlySigned = onlySigned,
+            onlyEncrypted = onlyEncrypted,
+        )
     }
 
     // One flow, one map: the store hands every filter back as a single value, so there is nothing to recombine.

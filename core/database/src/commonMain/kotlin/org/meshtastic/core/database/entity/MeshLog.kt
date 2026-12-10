@@ -19,6 +19,7 @@ package org.meshtastic.core.database.entity
 import androidx.room3.ColumnInfo
 import androidx.room3.Embedded
 import androidx.room3.Entity
+import androidx.room3.Ignore
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
 import co.touchlab.kermit.Logger
@@ -46,7 +47,14 @@ import org.meshtastic.core.model.MeshLog as ExternalMeshLog
 @Suppress("EmptyCatchBlock", "SwallowedException", "ConstructorParameterNaming")
 @Entity(
     tableName = "log",
-    indices = [Index(value = ["from_num"]), Index(value = ["port_num"]), Index(value = ["received_date"])],
+    indices =
+    [
+        Index(value = ["from_num"]),
+        Index(value = ["port_num"]),
+        Index(value = ["received_date"]),
+        Index(value = ["from_num", "port_num", "received_date"]),
+        Index(value = ["type", "received_date"]),
+    ],
 )
 data class MeshLog(
     @PrimaryKey val uuid: String,
@@ -59,15 +67,19 @@ data class MeshLog(
     val fromRadio: FromRadio = FromRadio.Builder().build(),
 ) {
 
+    @Ignore
     val meshPacket: MeshPacket?
         get() = fromRadio.packet
 
+    @Ignore
     val nodeInfo: NodeInfo?
         get() = fromRadio.node_info
 
+    @Ignore
     val myNodeInfo: MyNodeInfo?
         get() = fromRadio.my_info
 
+    @Ignore
     val position: Position?
         get() =
             fromRadio.packet?.decoded?.payload?.let {

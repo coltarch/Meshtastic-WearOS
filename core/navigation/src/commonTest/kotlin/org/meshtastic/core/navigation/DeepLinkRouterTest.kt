@@ -141,6 +141,41 @@ class DeepLinkRouterTest {
         assertEquals(listOf(ConnectionsRoute.Connections("n")), route("/connections?address=n"))
     }
 
+    @Test
+    fun `connections with a BLE address and pin carries both`() {
+        assertEquals(
+            listOf(ConnectionsRoute.Connections(address = "xAA:BB:CC:DD:EE:FF", pin = "123456")),
+            route("/connections?address=xAA:BB:CC:DD:EE:FF&pin=123456"),
+        )
+    }
+
+    @Test
+    fun `connections pin matches in either query order`() {
+        assertEquals(
+            listOf(ConnectionsRoute.Connections(address = "xAA:BB:CC:DD:EE:FF", pin = "123456")),
+            route("/connections?pin=123456&address=xAA:BB:CC:DD:EE:FF"),
+        )
+    }
+
+    @Test
+    fun `connections https link with a pin routes like the custom scheme`() {
+        // The manufacturer QR code form: a verified meshtastic.org app link.
+        assertEquals(
+            listOf(ConnectionsRoute.Connections(address = "xAA:BB:CC:DD:EE:FF", pin = "123456")),
+            DeepLinkRouter.route(
+                CommonUri.parse("https://meshtastic.org/connections?address=xAA:BB:CC:DD:EE:FF&pin=123456"),
+            ),
+        )
+    }
+
+    @Test
+    fun `connections without a pin leaves it null`() {
+        assertEquals(
+            listOf(ConnectionsRoute.Connections(address = "xAA:BB:CC:DD:EE:FF", pin = null)),
+            route("/connections?address=xAA:BB:CC:DD:EE:FF"),
+        )
+    }
+
     // endregion
 
     // region map
@@ -163,6 +198,11 @@ class DeepLinkRouterTest {
     @Test
     fun `map with invalid waypointId falls back to null`() {
         assertEquals(listOf(MapRoute.Map(waypointId = null)), route("/map/not-a-number"))
+    }
+
+    @Test
+    fun `map mesh-view opens the mesh view over the map`() {
+        assertEquals(listOf(MapRoute.Map(waypointId = null), MapRoute.MeshHud()), route("/map/mesh-view"))
     }
 
     // endregion
@@ -209,6 +249,32 @@ class DeepLinkRouterTest {
             listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = 100), NodeDetailRoute.PositionLog(destNum = 100)),
             route("/nodes/100/position"),
         )
+    }
+
+    @Test
+    fun `nodes mesh-view finds the node over its detail`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = 100), MapRoute.MeshHud(focusNodeNum = 100)),
+            route("/nodes/100/mesh-view"),
+        )
+    }
+
+    @Test
+    fun `nodes position mesh-view shows the track over its position log`() {
+        assertEquals(
+            listOf(
+                NodesRoute.Nodes,
+                NodesRoute.NodeDetail(destNum = 100),
+                NodeDetailRoute.PositionLog(destNum = 100),
+                MapRoute.MeshHud(focusNodeNum = 100, trackNodeNum = 100),
+            ),
+            route("/nodes/100/position/mesh-view"),
+        )
+    }
+
+    @Test
+    fun `nodes position mesh-view with a bad destNum opens the node list`() {
+        assertEquals(listOf(NodesRoute.Nodes), route("/nodes/abc/position/mesh-view"))
     }
 
     @Test
@@ -300,6 +366,106 @@ class DeepLinkRouterTest {
     @Test
     fun `nodes with destNum query param`() {
         assertEquals(listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = 9999)), route("/nodes?destNum=9999"))
+    }
+
+    // endregion
+
+    // region unsigned and hex node numbers
+
+    @Test
+    fun `settings with unsigned destNum routes like its signed form`() {
+        val expected = listOf(SettingsRoute.Settings(destNum = -1375580201), SettingsRoute.LoRa)
+        assertEquals(expected, route("/settings/-1375580201/lora"))
+        assertEquals(expected, route("/settings/2919387095/lora"))
+    }
+
+    @Test
+    fun `nodes with unsigned destNum and sub-route routes like its signed form`() {
+        val expected =
+            listOf(
+                NodesRoute.Nodes,
+                NodesRoute.NodeDetail(destNum = -1027009674),
+                NodeDetailRoute.SignalMetrics(destNum = -1027009674),
+            )
+        assertEquals(expected, route("/nodes/-1027009674/signal"))
+        assertEquals(expected, route("/nodes/3267957622/signal"))
+    }
+
+    @Test
+    fun `nodes with bang hex destNum resolves to the signed node number`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = -1027009674)),
+            route("/nodes/!c2c91376"),
+        )
+    }
+
+    @Test
+    fun `nodes with unsigned destNum query param resolves to the signed node number`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = -1027009674)),
+            route("/nodes?destNum=3267957622"),
+        )
+    }
+
+    @Test
+    fun `nodes with bang hex destNum query param resolves to the signed node number`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = -1027009674)),
+            route("/nodes?destNum=!c2c91376"),
+        )
+    }
+
+    @Test
+    fun `nodes with bare hex destNum is not accepted`() {
+        assertEquals(listOf(NodesRoute.Nodes), route("/nodes/c2c91376"))
+    }
+
+    @Test
+    fun `nodes with destNum above uint32 max returns Nodes only`() {
+        assertEquals(listOf(NodesRoute.Nodes), route("/nodes/4294967296"))
+    }
+
+    @Test
+    fun `settings with bang hex destNum resolves to the signed node number`() {
+        assertEquals(
+            listOf(SettingsRoute.Settings(destNum = -1375580201), SettingsRoute.LoRa),
+            route("/settings/!ae024fd7/lora"),
+        )
+    }
+
+    @Test
+    fun `nodes with percent-encoded bang hex destNum resolves to the signed node number`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = -1027009674)),
+            route("/nodes/%21c2c91376"),
+        )
+    }
+
+    @Test
+    fun `nodes with uppercase bang hex destNum resolves like lowercase`() {
+        assertEquals(
+            listOf(NodesRoute.Nodes, NodesRoute.NodeDetail(destNum = -1027009674)),
+            route("/nodes/!C2C91376"),
+        )
+    }
+
+    @Test
+    fun `nodes with bang and nine hex digits returns Nodes only`() {
+        assertEquals(listOf(NodesRoute.Nodes), route("/nodes/!1c2c91376"))
+    }
+
+    @Test
+    fun `settings with unsigned destNum and no page opens remote settings`() {
+        assertEquals(
+            listOf(SettingsRoute.Settings(destNum = -1375580201)),
+            route("/settings/2919387095"),
+        )
+    }
+
+    @Test
+    fun `map with waypointId above Int max resolves to the signed id`() {
+        assertEquals(listOf(MapRoute.Map(waypointId = -1027009674)), route("/map/3267957622"))
+        assertEquals(listOf(MapRoute.Map(waypointId = -1027009674)), route("/map?waypointId=3267957622"))
     }
 
     // endregion

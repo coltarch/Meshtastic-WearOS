@@ -28,6 +28,8 @@ import org.meshtastic.core.database.entity.MyNodeEntity
 import org.meshtastic.core.database.entity.NodeEntity
 import org.meshtastic.core.database.entity.Packet
 import org.meshtastic.core.database.entity.ReactionEntity
+import org.meshtastic.core.database.entity.SignalSampleEntity
+import org.meshtastic.core.database.entity.SignalSurveySessionEntity
 import org.meshtastic.core.database.entity.TracerouteNodePositionEntity
 import org.meshtastic.core.model.DataPacket
 import org.meshtastic.core.model.NodeAddress
@@ -69,12 +71,7 @@ class DatabaseMergerTest {
         myNodeNum = nodeNum,
         model = "TBEAM",
         firmwareVersion = "2.5.0",
-        couldUpdate = false,
-        shouldUpdate = false,
-        currentPacketId = 1L,
-        messageTimeoutMsec = 300_000,
         minAppVersion = 1,
-        maxChannels = 8,
         hasWifi = false,
     )
 
@@ -94,7 +91,7 @@ class DatabaseMergerTest {
         messageText = text, // FTS indexes this column
     )
 
-    private fun node(num: Int, notes: String = "") = NodeEntity(
+    private fun node(num: Int, notes: String = "", displayName: String = "") = NodeEntity(
         num = num,
         user =
         User.Builder()
@@ -105,6 +102,7 @@ class DatabaseMergerTest {
             }
             .build(),
         notes = notes,
+        displayName = displayName,
     )
 
     private fun logEntry(uuid: String, portNum: Int, time: Long) = MeshLog(
@@ -123,6 +121,8 @@ class DatabaseMergerTest {
         dest.packetDao().insert(textPacket("0!broadcast", "destmsg", time = 100))
         dest.nodeInfoDao().upsert(node(10, notes = "keep me"))
         dest.nodeInfoDao().upsert(node(20)) // no notes yet
+        dest.nodeInfoDao().upsert(node(50, displayName = "dest name"))
+        dest.nodeInfoDao().upsert(node(60))
         dest.packetDao().upsertContactSettings(listOf(ContactSettings(contact_key = "0!broadcast", muteUntil = 999)))
         dest
             .packetDao()
@@ -141,6 +141,8 @@ class DatabaseMergerTest {
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgtwo", time = 300))
         source.nodeInfoDao().upsert(node(20, notes = "src note"))
         source.nodeInfoDao().upsert(node(30, notes = "src-only note"))
+        source.nodeInfoDao().upsert(node(50, displayName = "src name"))
+        source.nodeInfoDao().upsert(node(60, displayName = "src name"))
         source.packetDao().upsertContactSettings(listOf(ContactSettings(contact_key = "0!broadcast", muteUntil = 1)))
         source
             .packetDao()
@@ -187,8 +189,31 @@ class DatabaseMergerTest {
         source
             .discoveryDao()
             .insertDiscoveredNodes(listOf(DiscoveredNodeEntity(presetResultId = srcPreset, nodeNum = 30L)))
+        // Both sides hold a survey session with the same id, so the source's is re-keyed and its reading follows it.
+        val srcSurvey =
+            source.signalSampleDao().insertSession(SignalSurveySessionEntity(startedAt = 5, modemPreset = "LONG_FAST"))
+        val dstSurvey = dest.signalSampleDao().insertSession(SignalSurveySessionEntity(startedAt = 6))
+        val reading =
+            SignalSampleEntity(
+                sessionId = srcSurvey,
+                time = 5,
+                latitude = 1.0,
+                longitude = 2.0,
+                fromNum = 30,
+                rssi = -90,
+                direct = true,
+            )
+        source.signalSampleDao().insert(reading)
+        dest.signalSampleDao().insert(reading.copy(sessionId = dstSurvey, time = 6, rssi = -100))
 
         DatabaseMerger.merge(source, dest, sourceName)
+
+        // Survey sessions from both transports are kept, each still holding its own reading.
+        val surveys = dest.signalSampleDao().getAllSessions().sortedBy { it.startedAt }
+        assertEquals(listOf<String?>("LONG_FAST", null), surveys.map { it.modemPreset })
+        assertEquals(2, surveys.map { it.id }.toSet().size)
+        assertEquals(listOf(-90), dest.signalSampleDao().getSamples(surveys[0].id).map { it.rssi })
+        assertEquals(listOf(-100), dest.signalSampleDao().getSamples(surveys[1].id).map { it.rssi })
 
         // Packets: 1 + 2, with fresh distinct non-zero uuids (no collision with dest's existing uuid).
         val packets = dest.packetDao().getAllPacketsSnapshot()
@@ -203,6 +228,10 @@ class DatabaseMergerTest {
         assertEquals("keep me", dest.nodeInfoDao().getNodeByNum(10)?.node?.notes)
         assertEquals("src note", dest.nodeInfoDao().getNodeByNum(20)?.node?.notes)
         assertNotNull(dest.nodeInfoDao().getNodeByNum(30), "source-only noted node inserted")
+
+        // Display names follow the same rule: dest's kept, blank filled from source.
+        assertEquals("dest name", dest.nodeInfoDao().getNodeByNum(50)?.node?.displayName)
+        assertEquals("src name", dest.nodeInfoDao().getNodeByNum(60)?.node?.displayName)
 
         // Reactions dedupe on composite PK: R1 (already in dest) + R2 (new) = 2.
         assertEquals(2, dest.packetDao().getAllReactionsSnapshot().size)

@@ -23,27 +23,24 @@ import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okio.ByteString.Companion.toByteString
 import org.meshtastic.core.model.Capabilities
 import org.meshtastic.core.model.DataPacket
 import org.meshtastic.core.model.NodeAddress
-import org.meshtastic.core.repository.CommandSender
-import org.meshtastic.core.repository.MeshConfigHandler
 import org.meshtastic.core.repository.NodeRepository
+import org.meshtastic.core.repository.PacketHandler
 import org.meshtastic.core.repository.ServiceRepository
 import org.meshtastic.core.repository.TakPrefs
+import org.meshtastic.core.repository.TakServerIntegration
 import org.meshtastic.core.takserver.TAKPacketConversion.toCoTMessage
 import org.meshtastic.core.takserver.TAKPacketConversion.toTAKPacket
 import org.meshtastic.core.takserver.TAKPacketV2Conversion.toTAKPacketV2
-import org.meshtastic.proto.MemberRole
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.PortNum
 import org.meshtastic.proto.TAKPacket
-import org.meshtastic.proto.Team
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -55,7 +52,7 @@ import kotlin.time.Duration.Companion.minutes
  * reporting both as the same opaque "failed".
  */
 internal sealed interface TakSendOutcome {
-    /** The CoT was successfully handed to [CommandSender.sendData] as [wireBytes] bytes. */
+    /** The CoT was successfully handed to [PacketHandler.sendData] as [wireBytes] bytes. */
     data class Sent(val wireBytes: Int) : TakSendOutcome
 
     /**
@@ -91,31 +88,31 @@ internal sealed interface TakSendOutcome {
 @Suppress("TooManyFunctions")
 class TAKMeshIntegration(
     private val takServerManager: TAKServerManager,
-    private val commandSender: CommandSender,
+    private val packetHandler: PacketHandler,
     private val serviceRepository: ServiceRepository,
-    private val meshConfigHandler: MeshConfigHandler,
     private val nodeRepository: NodeRepository,
     private val meshToCotBroadcaster: MeshToCotBroadcaster,
     private val takPrefs: TakPrefs,
-) {
-    private val isRunning = atomic(false)
+) : TakServerIntegration {
+    // This class's own start()/stop() re-entrancy latch (below) — distinct from isRunning, which reports
+    // the underlying TAK server's actual running state via TAKServerManager.
+    private val isRunningState = atomic(false)
+
+    override val isRunning: StateFlow<Boolean>
+        get() = takServerManager.isRunning
 
     // Immutable list reference replaced atomically in start()/stop(); never mutated in-place.
     // @Volatile only guarantees visibility of the reference itself — any in-place mutation
     // would bypass the visibility guarantee and must not be added.
     @Volatile private var jobs: List<Job> = emptyList()
 
-    @Volatile private var currentTeam: Team = Team.Unspecifed_Color
-
-    @Volatile private var currentRole: MemberRole = MemberRole.Unspecifed
-
     // Drops CoT the bridge has already injected within a short window — guards against the
     // same mesh message arriving via multiple LoRa relay paths or a retransmit. Touched only
     // from the single meshPacketFlow collector coroutine (handleMeshPacket), so no locking.
     private val deliveryDedup = CotDeliveryDedup()
 
-    fun start(scope: CoroutineScope) {
-        if (!isRunning.compareAndSet(expect = false, update = true)) return
+    override fun start(scope: CoroutineScope) {
+        if (!isRunningState.compareAndSet(expect = false, update = true)) return
 
         takServerManager.start(scope)
 
@@ -155,17 +152,6 @@ class TAKMeshIntegration(
                         }
                         .collect { packet -> handleMeshPacket(packet) }
                 },
-
-                // Track TAK config changes
-                scope.launch {
-                    meshConfigHandler.moduleConfig
-                        .map { it.tak }
-                        .distinctUntilChanged()
-                        .collect { takConfig ->
-                            currentTeam = takConfig?.team ?: Team.Unspecifed_Color
-                            currentRole = takConfig?.role ?: MemberRole.Unspecifed
-                        }
-                },
             )
 
         jobs = newJobs
@@ -177,8 +163,8 @@ class TAKMeshIntegration(
         Logger.i { "TAK Mesh Integration started — firmware=$fw, outbound=$proto" }
     }
 
-    fun stop() {
-        if (!isRunning.compareAndSet(expect = true, update = false)) return
+    override fun stop() {
+        if (!isRunningState.compareAndSet(expect = true, update = false)) return
         val toCancel = jobs
         jobs = emptyList()
         toCancel.forEach(Job::cancel)
@@ -302,7 +288,7 @@ class TAKMeshIntegration(
                     dataType = PortNum.ATAK_PLUGIN_V2.value,
                     channel = takPrefs.takServerChannel.value,
                 )
-            commandSender.sendData(dataPacket)
+            packetHandler.sendData(dataPacket)
             Logger.d { "Sent V2 to mesh: ${cotMessage.type} (${wirePayload.size} bytes)" }
             TakSendOutcome.Sent(wirePayload.size)
         } catch (e: CancellationException) {
@@ -353,7 +339,7 @@ class TAKMeshIntegration(
                     dataType = PortNum.ATAK_PLUGIN.value,
                     channel = takPrefs.takServerChannel.value,
                 )
-            commandSender.sendData(dataPacket)
+            packetHandler.sendData(dataPacket)
             Logger.d { "Sent V1 to mesh: ${cotMessage.type} (${wirePayload.size} bytes)" }
             TakSendOutcome.Sent(wirePayload.size)
         } catch (e: CancellationException) {
@@ -391,6 +377,12 @@ class TAKMeshIntegration(
     }
 
     private fun handleV2Packet(wirePayload: ByteArray) {
+        // Drop a payload the mesh delivered more than once (multi-path relay or retransmit) so ATAK doesn't surface
+        // doubled chat / TAK-Talk messages; see CotDeliveryDedup for why the key is the wire bytes.
+        if (!deliveryDedup.admit(wirePayload.toHexString())) {
+            Logger.d { "Dropped duplicate CoT from mesh (already delivered within dedup window)" }
+            return
+        }
         try {
             // Decompress to CoT XML via the SDK's CotXmlBuilder, which handles
             // ALL typed payloads (DrawnShape, Marker, Route, etc.) and preserves
@@ -402,13 +394,6 @@ class TAKMeshIntegration(
             // and collapse inter-tag whitespace so ATAK's streaming parser sees
             // bare <event>...</event> on a single line. Centralized in the SDK.
             val xml = CotSanitizer.normalizeCotXml(rawXml)
-            // Drop exact duplicates the mesh delivered more than once (multi-path relay or
-            // retransmit) so ATAK doesn't surface doubled chat / TAK-Talk messages. Genuine
-            // updates (new PLI position, moved marker, …) differ in content and pass through.
-            if (!deliveryDedup.admit(xml)) {
-                Logger.d { "Dropped duplicate CoT from mesh (already delivered within dedup window)" }
-                return
-            }
             // Logger.d { "RAW CoT IN (mesh): $xml" }
             // Routes: ATAK ignores b-m-r CoT events over TCP streaming.
             // Convert to a KML data package and save it to Downloads for import into ATAK.

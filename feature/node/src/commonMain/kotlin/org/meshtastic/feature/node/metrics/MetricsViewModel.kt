@@ -25,6 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModel
 import co.touchlab.kermit.Logger
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -38,8 +45,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import okio.ByteString.Companion.decodeBase64
 import org.jetbrains.compose.resources.StringResource
-import org.koin.core.annotation.InjectedParam
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.common.util.CommonUri
 import org.meshtastic.core.common.util.NumberFormatter
 import org.meshtastic.core.common.util.nowSeconds
@@ -48,6 +53,7 @@ import org.meshtastic.core.model.MeshLog
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.TelemetryType
 import org.meshtastic.core.model.TracerouteOverlay
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.evaluateTracerouteMapAvailability
 import org.meshtastic.core.model.fixOrNull
 import org.meshtastic.core.model.noiseFloorOrNull
@@ -85,10 +91,10 @@ import org.meshtastic.proto.Paxcount as ProtoPaxcount
 /**
  * ViewModel responsible for managing and graphing metrics (telemetry, signal strength, paxcount) for a specific node.
  */
-@KoinViewModel
+@AssistedInject
 @Suppress("LongParameterList", "TooManyFunctions")
 open class MetricsViewModel(
-    @InjectedParam val destNum: Int,
+    @Assisted val destNum: Int,
     protected val dispatchers: CoroutineDispatchers,
     private val meshLogRepository: MeshLogRepository,
     private val tracerouteResponseProvider: TracerouteResponseProvider,
@@ -96,9 +102,15 @@ open class MetricsViewModel(
     private val tracerouteSnapshotRepository: TracerouteSnapshotRepository,
     private val nodeRequestActions: NodeRequestActions,
     private val alertManager: AlertManager,
-    private val getNodeDetailsUseCase: GetNodeDetailsUseCase,
+    getNodeDetailsUseCase: GetNodeDetailsUseCase,
     private val fileService: FileService,
 ) : ViewModel() {
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    fun interface Factory : ManualViewModelAssistedFactory {
+        fun create(destNum: Int): MetricsViewModel
+    }
 
     private val nodeIdFromRoute: Int?
         get() = destNum
@@ -194,11 +206,17 @@ open class MetricsViewModel(
 
     val lastTraceRouteTime: StateFlow<Long?> = nodeRequestActions.lastTracerouteTime
 
+    val tracerouteNaks: StateFlow<Map<Int, Int>> = nodeRequestActions.tracerouteNaks
+
     val lastRequestNeighborsTime: StateFlow<Long?> =
         combine(nodeRequestActions.lastRequestNeighborTimes, activeNodeId) { map, id -> id?.let { map[it] } }
             .stateInWhileSubscribed(null)
 
     fun getUser(nodeNum: Int) = nodeRepository.getUser(nodeNum)
+
+    fun getDisplayName(nodeNum: Int): String = nodeRepository.nodeDBbyNum.value[nodeNum]?.displayName.orEmpty()
+
+    fun isViaMqtt(nodeNum: Int): Boolean = nodeRepository.nodeDBbyNum.value[nodeNum]?.viaMqtt == true
 
     /** Persists a user-editable label (e.g. "Solar", "Battery") for a power-metrics channel (0-based index). */
     fun setPowerChannelLabel(nodeNum: Int, channelIndex: Int, label: String) =
@@ -270,10 +288,14 @@ open class MetricsViewModel(
         (manualNodeId.value ?: nodeIdFromRoute)?.let { meshLogRepository.deleteLocalStatsLogs(it) }
     }
 
+    fun deleteTelemetry(telemetry: Telemetry) = safeLaunch(context = dispatchers.io, tag = "deleteTelemetry") {
+        (manualNodeId.value ?: nodeIdFromRoute)?.let { meshLogRepository.deleteTelemetryLog(it, telemetry) }
+    }
+
     fun requestPosition() {
         (manualNodeId.value ?: nodeIdFromRoute)?.let {
             safeLaunch(tag = "requestPosition") {
-                nodeRequestActions.requestPosition(it, state.value.node?.user?.long_name ?: "")
+                nodeRequestActions.requestPosition(it, state.value.node?.effectiveLongName.orEmpty())
             }
         }
     }
@@ -281,7 +303,7 @@ open class MetricsViewModel(
     fun requestTelemetry(type: TelemetryType) {
         (manualNodeId.value ?: nodeIdFromRoute)?.let {
             safeLaunch(tag = "requestTelemetry") {
-                nodeRequestActions.requestTelemetry(it, state.value.node?.user?.long_name ?: "", type)
+                nodeRequestActions.requestTelemetry(it, state.value.node?.effectiveLongName.orEmpty(), type)
             }
         }
     }
@@ -289,7 +311,7 @@ open class MetricsViewModel(
     fun requestTraceroute() {
         (manualNodeId.value ?: nodeIdFromRoute)?.let {
             safeLaunch(tag = "requestTraceroute") {
-                nodeRequestActions.requestTraceroute(it, state.value.node?.user?.long_name ?: "")
+                nodeRequestActions.requestTraceroute(it, state.value.node?.effectiveLongName.orEmpty())
             }
         }
     }
@@ -297,7 +319,7 @@ open class MetricsViewModel(
     fun requestNeighborInfo() {
         (manualNodeId.value ?: nodeIdFromRoute)?.let {
             safeLaunch(tag = "requestNeighborInfo") {
-                nodeRequestActions.requestNeighborInfo(it, state.value.node?.user?.long_name ?: "")
+                nodeRequestActions.requestNeighborInfo(it, state.value.node?.effectiveLongName.orEmpty())
             }
         }
     }
@@ -609,6 +631,9 @@ internal fun positionCsvRow(pos: org.meshtastic.proto.Position): String {
         pos.ground_track?.let { NumberFormatter.formatInvariant(it * GeoConstants.HEADING_DEG, HEADING_DECIMALS) }
     return "\"$lat\",\"$lon\",\"$altitude\",\"${pos.sats_in_view}\",\"$speed\",\"${heading.orEmpty()}\""
 }
+
+/** The exported file leaves the device, so it carries the broadcast name, never the local display name. */
+internal fun gpxTrackName(node: Node?): String = node?.user?.long_name.orEmpty()
 
 /**
  * Coordinates are formatted invariantly: GPX is XML another program parses, and a comma decimal makes

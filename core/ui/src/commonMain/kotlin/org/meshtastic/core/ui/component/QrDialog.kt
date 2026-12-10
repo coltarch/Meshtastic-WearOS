@@ -19,11 +19,14 @@
 package org.meshtastic.core.ui.component
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +59,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.cancel
 import org.meshtastic.core.resources.copy
+import org.meshtastic.core.resources.label_print_action
 import org.meshtastic.core.resources.okay
 import org.meshtastic.core.resources.qr_code
 import org.meshtastic.core.resources.share_action
@@ -69,7 +73,11 @@ import org.meshtastic.core.resources.write_nfc_text
 import org.meshtastic.core.ui.icon.Copy
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Nfc
+import org.meshtastic.core.ui.icon.Print
 import org.meshtastic.core.ui.icon.Share
+import org.meshtastic.core.ui.label.LabelPrintSheet
+import org.meshtastic.core.ui.label.LabelSpec
+import org.meshtastic.core.ui.label.isLabelPrintSupported
 import org.meshtastic.core.ui.theme.SemanticColors
 import org.meshtastic.core.ui.util.LocalNfcEmulationSupported
 import org.meshtastic.core.ui.util.LocalNfcEmulatorProvider
@@ -90,7 +98,16 @@ fun QrDialog(
     onDismiss: () -> Unit,
     subtitle: String? = null,
     shareSubject: String = title,
+    options: (@Composable () -> Unit)? = null,
+    label: LabelSpec? = null,
+    printSupported: Boolean = isLabelPrintSupported(),
 ) {
+    val printable = label?.takeIf { printSupported }
+    var showPrint by rememberSaveable { mutableStateOf(false) }
+    if (showPrint && printable != null) {
+        LabelPrintSheet(spec = printable, onDismiss = { showPrint = false })
+    }
+
     val clipboardManager = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
     // Render at the actual on-screen pixel size so low-density devices don't over-allocate bitmap memory.
@@ -156,7 +173,10 @@ fun QrDialog(
         confirmText = stringResource(Res.string.okay),
         onConfirm = onDismiss,
         text = {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 subtitle?.let {
                     Text(
                         text = it,
@@ -165,6 +185,8 @@ fun QrDialog(
                         textAlign = TextAlign.Center,
                     )
                 }
+
+                options?.let { Box(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) { it() } }
 
                 Image(
                     painter = qrPainter,
@@ -220,6 +242,19 @@ fun QrDialog(
                 ) {
                     Icon(imageVector = MeshtasticIcons.Share, contentDescription = null)
                     Text(text = stringResource(Res.string.share_action), modifier = Modifier.padding(start = 8.dp))
+                }
+
+                if (printable != null) {
+                    OutlinedButton(
+                        onClick = { showPrint = true },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Icon(imageVector = MeshtasticIcons.Print, contentDescription = null)
+                        Text(
+                            text = stringResource(Res.string.label_print_action),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
 
                 if (nfcSupported) {

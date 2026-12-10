@@ -18,8 +18,6 @@ package org.meshtastic.feature.messaging.component
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,10 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.model.MessageStatus
@@ -65,11 +61,14 @@ import org.meshtastic.core.model.isAckProofForged
 import org.meshtastic.core.model.isMessageStatusRetryable
 import org.meshtastic.core.model.util.getShortDateTime
 import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.ack_relayed_by
 import org.meshtastic.core.resources.react
+import org.meshtastic.core.resources.relayed_by
 import org.meshtastic.core.resources.security_signed_verified
 import org.meshtastic.core.resources.you
 import org.meshtastic.core.ui.component.Rssi
 import org.meshtastic.core.ui.component.Snr
+import org.meshtastic.core.ui.component.TransportIcon
 import org.meshtastic.core.ui.emoji.EmojiPickerDialog
 import org.meshtastic.core.ui.icon.AddReaction
 import org.meshtastic.core.ui.icon.HopCount
@@ -78,6 +77,7 @@ import org.meshtastic.core.ui.icon.ShieldCheck
 import org.meshtastic.core.ui.theme.StatusColors.StatusGreen
 import org.meshtastic.core.ui.theme.StatusColors.StatusYellow
 import org.meshtastic.feature.messaging.DeliveryInfo
+import org.meshtastic.feature.messaging.receivedRelayNode
 
 @Composable
 internal fun ReactionItem(
@@ -126,8 +126,7 @@ internal fun ReactionItem(
             if (emojiCount > 1) {
                 Text(
                     text = emojiCount.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -205,6 +204,10 @@ internal fun ReactionDialog(
     reactions: List<Reaction>,
     onDismiss: () -> Unit = {},
     myId: String? = null,
+    /** Reactor id to local display name, for reactors the user has renamed. */
+    reactorNames: Map<String, String> = emptyMap(),
+    /** Names the node behind a relay byte. */
+    resolveRelay: (Int?) -> String? = { null },
     /** False for an archived conversation: a failed reaction cannot be retried there. */
     canReact: Boolean = true,
     onResend: (Reaction) -> Unit = {},
@@ -243,6 +246,10 @@ internal fun ReactionDialog(
             },
             onDismiss = { showStatusDialog = null },
             relays = reaction.relays,
+            relay =
+            resolveRelay(reaction.relayNode)?.let {
+                stringResource(if (isDirectMessage) Res.string.ack_relayed_by else Res.string.relayed_by, it)
+            },
         )
     }
 
@@ -253,21 +260,11 @@ internal fun ReactionDialog(
             val localReaction = reactions.find { it.user.id == NodeAddress.ID_LOCAL || it.user.id == myId }
             val isSending =
                 localReaction?.status == MessageStatus.QUEUED || localReaction?.status == MessageStatus.ENROUTE
-            Text(
-                text = "$emoji${reactions.size}",
-                modifier =
-                Modifier.clip(CircleShape)
-                    .background(
-                        if (selectedEmoji == emoji) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            Color.Transparent
-                        },
-                    )
-                    .then(if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier)
-                    .padding(8.dp)
-                    .clickable { selectedEmoji = if (selectedEmoji == emoji) null else emoji },
-                style = MaterialTheme.typography.bodyMedium,
+            FilterChip(
+                selected = selectedEmoji == emoji,
+                onClick = { selectedEmoji = if (selectedEmoji == emoji) null else emoji },
+                label = { Text(text = "$emoji${reactions.size}", style = MaterialTheme.typography.bodyMedium) },
+                modifier = if (isSending) Modifier.graphicsLayer(alpha = 0.5f) else Modifier,
             )
         }
     }
@@ -283,11 +280,12 @@ internal fun ReactionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val isLocal = reaction.user.id == myId || reaction.user.id == NodeAddress.ID_LOCAL
+                    val name = reactorNames[reaction.user.id] ?: reaction.user.long_name
                     val displayName =
                         if (isLocal) {
-                            "${reaction.user.long_name} (${stringResource(Res.string.you)})"
+                            "$name (${stringResource(Res.string.you)})"
                         } else {
-                            reaction.user.long_name
+                            name
                         }
                     Row(
                         modifier = Modifier.weight(1f, fill = false),
@@ -329,8 +327,16 @@ internal fun ReactionDialog(
                     // Local reactions now carry a null rssi; pre-schema-51 rows stored 0, so a legacy
                     // 0 dBm reading stays indistinguishable from "no reading" and remains hidden.
                     val isLocalOrPreDbUpdateReaction = reaction.rssi == null || reaction.rssi == 0
+                    reaction.transportMechanism?.let { transport ->
+                        TransportIcon(
+                            transport = transport,
+                            viaMqtt = reaction.viaMqtt,
+                            modifier = Modifier.padding(end = 6.dp).size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (!isLocalOrPreDbUpdateReaction) {
-                        if (reaction.hopsAway == 0) {
+                        if (reaction.hopsAway == 0 && !reaction.viaMqtt) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Snr(reaction.snr)
                                 Rssi(reaction.rssi)
@@ -344,7 +350,7 @@ internal fun ReactionDialog(
                                     imageVector = MeshtasticIcons.HopCount,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = reaction.hopsAway.toString(),
@@ -355,6 +361,28 @@ internal fun ReactionDialog(
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     Text(text = getShortDateTime(reaction.timestamp), style = MaterialTheme.typography.labelSmall)
+                }
+                // A sent reaction's relay is the ack's, shown in its status dialog instead.
+                val receivedRelay =
+                    if (reaction.user.id == myId || reaction.user.id == NodeAddress.ID_LOCAL) {
+                        null
+                    } else {
+                        resolveRelay(
+                            receivedRelayNode(
+                                reaction.relayNode,
+                                reaction.hopsAway,
+                                reaction.viaMqtt,
+                                reaction.transportMechanism,
+                            ),
+                        )
+                    }
+                receivedRelay?.let {
+                    Text(
+                        text = stringResource(Res.string.relayed_by, it),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

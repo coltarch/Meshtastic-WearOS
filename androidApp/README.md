@@ -6,18 +6,28 @@ The `:androidApp` module is the entry point for the Meshtastic Android applicati
 ## Key Components
 
 ### 1. `MainActivity` & `Main.kt`
-The single Activity of the application. It hosts the shared `MeshtasticNavDisplay` navigation shell and manages the root UI structure (Navigation Bar, Rail, etc.).
+The single Activity of the application. `Main.kt` runs the app version check and shows the shared `MeshtasticMainScreen` from `:appShell`, which holds the navigation shell (bar, rail and `MeshtasticNavDisplay`).
 
 ### 2. `MeshService`
 The core background service that manages long-running communication with the mesh radio. While it is declared in the `:androidApp` manifest for system visibility, its implementation resides in the `:core:service` module. It runs as a **Foreground Service** to ensure reliable communication even when the app is in the background.
 
-### 3. Koin Application
-`MeshUtilApplication` is the Koin entry point, providing the global dependency injection container.
+### 3. Application Graph
+`MeshUtilApplication` creates `AndroidAppGraph`, the Metro dependency graph, and stores it in `AppGraphHolder` so services, receivers and composables reach it through `graphAccessor<T>()`.
 
 ## Architecture
 The module primarily serves as a "glue" layer, connecting:
 - `core:*` modules for shared logic.
 - `feature:*` modules for specific user-facing screens.
+
+## Flavors
+The `marketplace` dimension has two flavors, which share the application ID `com.geeksville.mesh`:
+
+| Flavor | Map | Flavor-only dependencies |
+|---|---|---|
+| `google` | Google Maps, with offline vector regions (`src/google/.../map/offline/pmtiles/`) and terrain (`.../offline/terrain/`) | Play services location, Firebase Analytics and Crashlytics, Datadog, Firebase AI and ML Kit, AndroidX App Functions, ARCore for the device model viewer, Jetpack XR (`:feature:xr`) for the spatial shell |
+| `fdroid` | MapLibre, from `:feature:map-maplibre` | only `:feature:map-maplibre` |
+
+Debug builds take the application ID `com.geeksville.mesh.<flavor>.debug`, so they install beside a release build. A release build is signed only when `keystore.properties` names a keystore; without one it is unsigned. ABI splits produce per-ABI APKs plus a universal one, and `-Pmeshtastic.disableAbiSplits=true` turns them off, as the Play bundle build does.
 
 ## Module dependency graph
 
@@ -26,6 +36,7 @@ The module primarily serves as a "glue" layer, connecting:
 graph TB
   :androidApp[androidApp]:::android-application
   :androidApp -.-> :feature:map-maplibre
+  :androidApp -.-> :feature:xr
   :androidApp -.-> :feature:map-terrain
   :androidApp -.-> :core:ble
   :androidApp -.-> :core:common
@@ -39,11 +50,13 @@ graph TB
   :androidApp -.-> :core:network
   :androidApp -.-> :core:nfc
   :androidApp -.-> :core:prefs
+  :androidApp -.-> :core:repository
   :androidApp -.-> :core:service
   :androidApp -.-> :core:resources
   :androidApp -.-> :core:ui
   :androidApp -.-> :core:barcode
   :androidApp -.-> :core:takserver
+  :androidApp -.-> :appShell
   :androidApp -.-> :feature:intro
   :androidApp -.-> :feature:messaging
   :androidApp -.-> :feature:connections

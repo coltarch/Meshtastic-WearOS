@@ -44,15 +44,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.air_quality_icon
 import org.meshtastic.core.resources.close
+import org.meshtastic.core.resources.iaq_level_excellent
+import org.meshtastic.core.resources.iaq_level_extremely_polluted
+import org.meshtastic.core.resources.iaq_level_good
+import org.meshtastic.core.resources.iaq_level_heavily_polluted
+import org.meshtastic.core.resources.iaq_level_lightly_polluted
+import org.meshtastic.core.resources.iaq_level_moderately_polluted
+import org.meshtastic.core.resources.iaq_level_range
+import org.meshtastic.core.resources.iaq_level_range_open
+import org.meshtastic.core.resources.iaq_level_severely_polluted
 import org.meshtastic.core.resources.iaq_value
 import org.meshtastic.core.resources.indoor_air_quality_iaq
 import org.meshtastic.core.resources.preview_dot
@@ -65,7 +75,8 @@ import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.ThumbUp
 import org.meshtastic.core.ui.icon.Warning
 import org.meshtastic.core.ui.theme.AppTheme
-import org.meshtastic.core.ui.theme.IAQColors.IAQDangerouslyPolluted
+import org.meshtastic.core.ui.theme.AqiSeverityColors
+import org.meshtastic.core.ui.theme.IAQColors
 import org.meshtastic.core.ui.theme.IAQColors.IAQExcellent
 import org.meshtastic.core.ui.theme.IAQColors.IAQExtremelyPolluted
 import org.meshtastic.core.ui.theme.IAQColors.IAQGood
@@ -74,16 +85,50 @@ import org.meshtastic.core.ui.theme.IAQColors.IAQLightlyPolluted
 import org.meshtastic.core.ui.theme.IAQColors.IAQModeratelyPolluted
 import org.meshtastic.core.ui.theme.IAQColors.IAQSeverelyPolluted
 
+private const val DARK_SURFACE_LUMINANCE = 0.5f
+
 @Suppress("MagicNumber")
-enum class Iaq(val color: Color, val description: String, val range: IntRange) {
-    Excellent(IAQExcellent, "Excellent", 0..50),
-    Good(IAQGood, "Good", 51..100),
-    LightlyPolluted(IAQLightlyPolluted, "Lightly Polluted", 101..150),
-    ModeratelyPolluted(IAQModeratelyPolluted, "Moderately Polluted", 151..200),
-    HeavilyPolluted(IAQHeavilyPolluted, "Heavily Polluted", 201..300),
-    SeverelyPolluted(IAQSeverelyPolluted, "Severely Polluted", 301..400),
-    ExtremelyPolluted(IAQExtremelyPolluted, "Extremely Polluted", 401..500),
-    DangerouslyPolluted(IAQDangerouslyPolluted, "Dangerously Polluted", 501..Int.MAX_VALUE),
+enum class Iaq(val color: Color, val tones: AqiSeverityColors.Tones, val label: StringResource, val range: IntRange) {
+    Excellent(IAQExcellent, IAQColors.Text.Excellent, Res.string.iaq_level_excellent, 0..50),
+    Good(IAQGood, IAQColors.Text.Good, Res.string.iaq_level_good, 51..100),
+    LightlyPolluted(
+        IAQLightlyPolluted,
+        IAQColors.Text.LightlyPolluted,
+        Res.string.iaq_level_lightly_polluted,
+        101..150,
+    ),
+    ModeratelyPolluted(
+        IAQModeratelyPolluted,
+        IAQColors.Text.ModeratelyPolluted,
+        Res.string.iaq_level_moderately_polluted,
+        151..200,
+    ),
+    HeavilyPolluted(
+        IAQHeavilyPolluted,
+        IAQColors.Text.HeavilyPolluted,
+        Res.string.iaq_level_heavily_polluted,
+        201..250,
+    ),
+    SeverelyPolluted(
+        IAQSeverelyPolluted,
+        IAQColors.Text.SeverelyPolluted,
+        Res.string.iaq_level_severely_polluted,
+        251..350,
+    ),
+    ExtremelyPolluted(
+        IAQExtremelyPolluted,
+        IAQColors.Text.ExtremelyPolluted,
+        Res.string.iaq_level_extremely_polluted,
+        351..Int.MAX_VALUE,
+    ),
+    ;
+
+    /** The text tone for [darkTheme], legible on `surface` and `surfaceVariant`; [color] is the pill and dot fill. */
+    fun textColorFor(darkTheme: Boolean): Color = if (darkTheme) tones.dark else tones.light
+
+    /** The text tone for the applied theme, resolved from the surface in use as `PmAqiSeverity.color` does. */
+    @Composable
+    fun textColor(): Color = textColorFor(MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE)
 }
 
 fun getIaq(iaq: Int): Iaq? = when {
@@ -94,14 +139,19 @@ fun getIaq(iaq: Int): Iaq? = when {
     iaq in Iaq.ModeratelyPolluted.range -> Iaq.ModeratelyPolluted
     iaq in Iaq.HeavilyPolluted.range -> Iaq.HeavilyPolluted
     iaq in Iaq.SeverelyPolluted.range -> Iaq.SeverelyPolluted
-    iaq in Iaq.ExtremelyPolluted.range -> Iaq.ExtremelyPolluted
-    else -> Iaq.DangerouslyPolluted
+    else -> Iaq.ExtremelyPolluted
 }
 
-private fun getIaqDescriptionWithRange(iaqEnum: Iaq): String = if (iaqEnum.range.last == Int.MAX_VALUE) {
-    "${iaqEnum.description} (${iaqEnum.range.first}+)"
+@Composable
+private fun iaqDescriptionWithRange(iaqEnum: Iaq): String = if (iaqEnum.range.last == Int.MAX_VALUE) {
+    stringResource(Res.string.iaq_level_range_open, stringResource(iaqEnum.label), iaqEnum.range.first)
 } else {
-    "${iaqEnum.description} (${iaqEnum.range.first}-${iaqEnum.range.last})"
+    stringResource(
+        Res.string.iaq_level_range,
+        stringResource(iaqEnum.label),
+        iaqEnum.range.first,
+        iaqEnum.range.last,
+    )
 }
 
 enum class IaqDisplayMode {
@@ -177,8 +227,8 @@ fun IndoorAirQuality(iaq: Int?, displayMode: IaqDisplayMode = IaqDisplayMode.Pil
                 IaqDisplayMode.Text -> {
                     val legendLabel = stringResource(Res.string.show_iaq_legend)
                     Text(
-                        text = getIaqDescriptionWithRange(iaqEnum),
-                        fontSize = 12.sp,
+                        text = iaqDescriptionWithRange(iaqEnum),
+                        style = MaterialTheme.typography.bodySmall,
                         modifier =
                         Modifier.clickable(
                             onClickLabel = legendLabel,
@@ -202,7 +252,7 @@ fun IndoorAirQuality(iaq: Int?, displayMode: IaqDisplayMode = IaqDisplayMode.Pil
                         strokeWidth = 8.dp,
                         color = iaqEnum.color,
                     )
-                    Text(text = iaqEnum.description)
+                    Text(text = stringResource(iaqEnum.label))
                 }
 
                 IaqDisplayMode.Gradient -> {
@@ -222,7 +272,7 @@ fun IndoorAirQuality(iaq: Int?, displayMode: IaqDisplayMode = IaqDisplayMode.Pil
                             color = iaqEnum.color,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = iaqEnum.description, fontSize = 12.sp)
+                        Text(text = stringResource(iaqEnum.label), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -238,10 +288,6 @@ fun IndoorAirQuality(iaq: Int?, displayMode: IaqDisplayMode = IaqDisplayMode.Pil
     }
 }
 
-// Assuming Iaq is an enum class with color and description properties
-// and that it conforms to CaseIterable.
-// Replace with your actual implementation
-
 @Composable
 fun IAQScale(modifier: Modifier = Modifier) {
     Column(modifier = modifier.padding(16.dp), horizontalAlignment = Alignment.Start) {
@@ -250,7 +296,7 @@ fun IAQScale(modifier: Modifier = Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(20.dp, 15.dp).clip(RoundedCornerShape(5.dp)).background(iaq.color))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(getIaqDescriptionWithRange(iaq), style = MaterialTheme.typography.bodyMedium)
+                Text(iaqDescriptionWithRange(iaq), style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(modifier = Modifier.height(4.dp))
         }

@@ -19,7 +19,6 @@
 package org.meshtastic.feature.node.component
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,12 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isSensitiveData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -61,6 +58,7 @@ import org.meshtastic.core.model.DeviceHardware
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.NodeSecurityIndicator
+import org.meshtastic.core.model.hiddenLongName
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.a11y_label_value
 import org.meshtastic.core.resources.copy
@@ -70,6 +68,7 @@ import org.meshtastic.core.resources.encryption_error_text
 import org.meshtastic.core.resources.error
 import org.meshtastic.core.resources.formatDuration
 import org.meshtastic.core.resources.hops_away
+import org.meshtastic.core.resources.long_name
 import org.meshtastic.core.resources.no_public_key
 import org.meshtastic.core.resources.no_public_key_text
 import org.meshtastic.core.resources.node_id
@@ -106,8 +105,8 @@ import org.meshtastic.core.ui.icon.Rssi
 import org.meshtastic.core.ui.icon.Snr
 import org.meshtastic.core.ui.icon.role
 import org.meshtastic.core.ui.theme.StatusColors.StatusYellow
-import org.meshtastic.core.ui.util.LocalModemPreset
 import org.meshtastic.core.ui.util.LocalNoiseFloor
+import org.meshtastic.core.ui.util.LocalSnrLimit
 import org.meshtastic.core.ui.util.createClipEntry
 import org.meshtastic.core.ui.util.formatAgo
 import org.meshtastic.proto.MeshPacket.TransportMechanism
@@ -121,6 +120,8 @@ fun NodeDetailsSection(
     reportedTarget: String? = null,
     isLocal: Boolean = false,
     onRequestUserInfo: (() -> Unit)? = null,
+    hasDeviceModel: Boolean = false,
+    onOpenDeviceModel: ((DeviceHardware) -> Unit)? = null,
 ) {
     SectionCard(title = Res.string.details, modifier = modifier) {
         Column(modifier = Modifier.animateContentSize()) {
@@ -133,6 +134,8 @@ fun NodeDetailsSection(
                     bgColor = node.colors.second.toLong(),
                     deviceHardware = deviceHardware,
                     reportedTarget = reportedTarget,
+                    onOpenDeviceModel =
+                    onOpenDeviceModel?.takeIf { hasDeviceModel }?.let { open -> { open(deviceHardware) } },
                 )
                 SectionDivider()
             }
@@ -177,6 +180,15 @@ private fun MismatchKeyWarning(modifier: Modifier = Modifier) {
 private fun MainNodeDetails(node: Node, isLocal: Boolean, onRequestUserInfo: (() -> Unit)?) {
     Column {
         NameAndRoleRow(node)
+        node.hiddenLongName?.let { broadcastName ->
+            SectionDivider()
+            InfoItem(
+                label = stringResource(Res.string.long_name),
+                value = broadcastName,
+                icon = MeshtasticIcons.Person,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         node.nodeStatus?.let { status ->
             SectionDivider()
             StatusMessageRow(status)
@@ -306,7 +318,7 @@ private fun SignalRow(node: Node) {
         val snr = node.snrOrNull
         val rssi = node.rssiOrNull
         if (snr != null) {
-            val quality = determineSignalQuality(snr, LocalModemPreset.current, rssi, LocalNoiseFloor.current)
+            val quality = determineSignalQuality(snr, LocalSnrLimit.current, rssi, LocalNoiseFloor.current)
             // Value-before-quality with " · " matches the node-list signal pill in SignalInfo.kt.
             InfoItem(
                 label = stringResource(Res.string.snr),
@@ -375,7 +387,6 @@ private fun SecurityRow(node: Node, isLocal: Boolean) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Suppress("LongMethod", "MagicNumber")
 @Composable
 private fun PublicKeyItem(publicKeyBytes: ByteArray) {
@@ -404,7 +415,6 @@ private fun PublicKeyItem(publicKeyBytes: ByteArray) {
                 },
                 onLongClickLabel = copyLabel,
                 onClick = {},
-                role = Role.Button,
             )
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) {
@@ -427,9 +437,8 @@ private fun PublicKeyItem(publicKeyBytes: ByteArray) {
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmallEmphasized,
                 color = if (isMismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -469,9 +478,8 @@ private fun NoPublicKeyItem(onRequestUserInfo: (() -> Unit)?) {
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
             )
         }
         Spacer(Modifier.height(4.dp))

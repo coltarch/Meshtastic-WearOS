@@ -16,15 +16,18 @@
  */
 package org.meshtastic.feature.node.domain.usecase
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
-import org.koin.core.annotation.Single
+import kotlinx.coroutines.flow.transformLatest
 import org.meshtastic.core.common.util.LocaleUnitsProvider
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.common.util.TemperatureUnit
@@ -34,10 +37,14 @@ import org.meshtastic.core.model.FirmwareRelease
 import org.meshtastic.core.model.MeshLog
 import org.meshtastic.core.model.MyNodeInfo
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
+import org.meshtastic.core.model.heroImageFile
 import org.meshtastic.core.model.util.hasValidEnvironmentMetrics
 import org.meshtastic.core.model.util.isDirectSignal
 import org.meshtastic.core.repository.DeviceHardwareRepository
 import org.meshtastic.core.repository.DeviceLinkRepository
+import org.meshtastic.core.repository.DeviceModelRepository
+import org.meshtastic.core.repository.EventFirmwareRepository
 import org.meshtastic.core.repository.FirmwareReleaseRepository
 import org.meshtastic.core.repository.MeshLogRepository
 import org.meshtastic.core.repository.NodeRepository
@@ -59,17 +66,19 @@ import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.PortNum
 import org.meshtastic.proto.Telemetry
 
-@Single(binds = [GetNodeDetailsUseCase::class])
-class CommonGetNodeDetailsUseCase
-constructor(
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class CommonGetNodeDetailsUseCase(
     private val nodeRepository: NodeRepository,
     private val meshLogRepository: MeshLogRepository,
     private val radioConfigRepository: RadioConfigRepository,
     private val deviceHardwareRepository: DeviceHardwareRepository,
     private val deviceLinkRepository: DeviceLinkRepository,
+    private val deviceModelRepository: DeviceModelRepository,
     private val firmwareReleaseRepository: FirmwareReleaseRepository,
     private val nodeRequestActions: NodeRequestActions,
     private val localeUnitsProvider: LocaleUnitsProvider,
+    private val eventFirmwareRepository: EventFirmwareRepository,
 ) : GetNodeDetailsUseCase {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -101,6 +110,12 @@ constructor(
                 meshLogRepository.getLogsFrom(effectiveNodeId, PortNum.NEIGHBORINFO_APP.value).onStart {
                     emit(emptyList())
                 },
+                // Traceroutes other nodes ran to us are logged under each tracer, so our own page gathers them all.
+                if (effectiveNodeId == MeshLog.NODE_NUM_LOCAL) {
+                    meshLogRepository.getInboundRequestLogs(PortNum.TRACEROUTE_APP).onStart { emit(emptyList()) }
+                } else {
+                    flowOf(emptyList())
+                },
             ) { args: Array<List<Any?>> ->
                 @Suppress("UNCHECKED_CAST")
                 LogsGroup(
@@ -110,6 +125,7 @@ constructor(
                     pax = args[3] as List<MeshLog>,
                     trRes = args[4] as List<MeshLog>,
                     niRes = args[5] as List<MeshLog>,
+                    trInbound = args[6] as List<MeshLog>,
                 )
             }
 
@@ -123,8 +139,8 @@ constructor(
                 IdentityGroup(ourNode, myInfo, profile)
             }
 
-        // 3. Device Hardware (+ msh.to links) — non-blocking Flow derived from stable (hwModel, pioEnv) key.
-        val hardwareAndLinksFlow: Flow<Pair<DeviceHardware?, List<DeviceLink>>> =
+        // 3. Device Hardware (+ msh.to links, 3D model) — non-blocking Flow derived from stable (hwModel, pioEnv) key.
+        val hardwareAndLinksFlow: Flow<HardwareGroup> =
             combine(nodeFlow, identityFlow) { node, identity ->
                 val isLocal = node.num == identity.ourNode?.num
                 val pioEnv = if (isLocal) identity.myInfo?.pioEnv else null
@@ -133,12 +149,16 @@ constructor(
                 .distinctUntilChanged()
                 .flatMapLatest { key -> deviceHardwareRepository.observeDeviceHardware(key.hwModel, key.target) }
                 .onStart { emit(null) }
-                .mapLatest { hw ->
+                .transformLatest { hw ->
                     val links =
                         hw?.platformioTarget
                             ?.takeIf { it.isNotBlank() }
                             ?.let { deviceLinkRepository.getLinksForTarget(it) } ?: emptyList()
-                    hw to links
+                    // The model check is a network round trip, so the hardware card never waits on it.
+                    emit(HardwareGroup(hw, links, hasModel = false))
+                    if (hw?.heroImageFile?.let { deviceModelRepository.hasModel(it) } == true) {
+                        emit(HardwareGroup(hw, links, hasModel = true))
+                    }
                 }
 
         // 4. Metadata & Request Timestamps
@@ -148,6 +168,16 @@ constructor(
                     .getMyNodeInfo()
                     .map { it?.firmware_edition }
                     .distinctUntilChanged()
+                    .flatMapLatest { edition ->
+                        if (edition == null) {
+                            flowOf(null)
+                        } else {
+                            eventFirmwareRepository
+                                .observeEdition(edition.name)
+                                .onStart { emit(null) }
+                                .map { EditionGroup(edition, it?.displayName ?: edition.name) }
+                        }
+                    }
                     .onStart { emit(null) },
                 // Placeholders keep the first UI emission from waiting on the firmware cache/refresh pipeline —
                 // real values land via re-emission once the repository produces them.
@@ -156,7 +186,14 @@ constructor(
                 nodeRequestActions.lastTracerouteTime,
                 nodeRequestActions.lastRequestNeighborTimes.map { it[nodeId] },
             ) { edition, stable, alpha, trTime, niTime ->
-                MetadataGroup(edition = edition, stable = stable, alpha = alpha, trTime = trTime, niTime = niTime)
+                MetadataGroup(
+                    edition = edition?.edition,
+                    editionName = edition?.displayName,
+                    stable = stable,
+                    alpha = alpha,
+                    trTime = trTime,
+                    niTime = niTime,
+                )
             }
 
         // 5. Requests History (we still query request logs by the target nodeId)
@@ -194,9 +231,7 @@ constructor(
             @Suppress("UNCHECKED_CAST")
             val requests = args[REQUESTS_INDEX] as Pair<List<MeshLog>, List<MeshLog>>
 
-            @Suppress("UNCHECKED_CAST")
-            val hardwareAndLinks = args[HARDWARE_INDEX] as Pair<DeviceHardware?, List<DeviceLink>>
-            val (hw, deviceLinks) = hardwareAndLinks
+            val (hw, deviceLinks, hasDeviceModel) = args[HARDWARE_INDEX] as HardwareGroup
 
             val (trReqs, niReqs) = requests
             val isLocal = node.num == identity.ourNode?.num
@@ -212,8 +247,10 @@ constructor(
                     isLocal = isLocal,
                     deviceHardware = hw,
                     deviceLinks = deviceLinks,
+                    hasDeviceModel = hasDeviceModel,
                     reportedTarget = pioEnv,
                     isManaged = identity.profile.config?.security?.is_managed ?: false,
+                    canRequestNeighborInfo = identity.profile.module_config?.neighbor_info?.enabled == true,
                     isFahrenheit = temperatureUnit == TemperatureUnit.FAHRENHEIT,
                     displayUnits = displayUnits,
                     deviceMetrics = logs.telemetry.filter { it.device_metrics != null },
@@ -227,10 +264,12 @@ constructor(
                     tracerouteRequests = trReqs,
                     tracerouteResults = logs.trRes,
                     tracerouteObserved = observedTracerouteResponses(trReqs, logs.trRes),
-                    tracerouteTracedBy = tracedByTracerouteRequests(logs.trRes, identity.ourNode?.num),
+                    tracerouteTracedBy =
+                    tracedByTracerouteRequests(if (isLocal) logs.trInbound else logs.trRes, identity.ourNode?.num),
                     neighborInfoRequests = niReqs,
                     neighborInfoResults = logs.niRes,
                     firmwareEdition = metadata.edition,
+                    firmwareEditionDisplayName = metadata.editionName,
                     latestStableFirmware = metadata.stable ?: FirmwareRelease(),
                     latestAlphaFirmware = metadata.alpha ?: FirmwareRelease(),
                 )
@@ -255,7 +294,7 @@ constructor(
 
             @Suppress("MagicNumber")
             val nodeName =
-                node.user.long_name.takeIf { it.isNotBlank() }?.let { UiText.DynamicString(it) }
+                node.effectiveLongName.takeIf { it.isNotBlank() }?.let { UiText.DynamicString(it) }
                     ?: UiText.Resource(Res.string.fallback_node_name, node.user.id.takeLast(4))
 
             NodeDetailUiState(
@@ -273,6 +312,8 @@ constructor(
 
     private data class HardwareKey(val hwModel: Int, val target: String?)
 
+    private data class HardwareGroup(val hardware: DeviceHardware?, val links: List<DeviceLink>, val hasModel: Boolean)
+
     private data class LogsGroup(
         val telemetry: List<Telemetry>,
         val packets: List<MeshPacket>,
@@ -280,12 +321,16 @@ constructor(
         val pax: List<MeshLog>,
         val trRes: List<MeshLog>,
         val niRes: List<MeshLog>,
+        val trInbound: List<MeshLog>,
     )
 
     private data class IdentityGroup(val ourNode: Node?, val myInfo: MyNodeInfo?, val profile: DeviceProfile)
 
+    private data class EditionGroup(val edition: FirmwareEdition, val displayName: String)
+
     private data class MetadataGroup(
         val edition: FirmwareEdition?,
+        val editionName: String?,
         val stable: FirmwareRelease?,
         val alpha: FirmwareRelease?,
         val trTime: Long?,

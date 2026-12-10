@@ -18,6 +18,9 @@ package org.meshtastic.core.service
 
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +30,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.database.DatabaseManager
 import org.meshtastic.core.common.util.handledLaunch
 import org.meshtastic.core.common.util.isValidDeviceAddress
@@ -35,19 +37,16 @@ import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.common.util.safeCatchingAll
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.DeviceAddress
-import org.meshtastic.core.model.InterfaceId
 import org.meshtastic.core.repository.MeshConnectionManager
-import org.meshtastic.core.repository.MeshMessageProcessor
 import org.meshtastic.core.repository.MeshNotificationManager
 import org.meshtastic.core.repository.NodeManager
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.ServiceStateWriter
 import org.meshtastic.core.repository.TakPrefs
+import org.meshtastic.core.repository.TakServerIntegration
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.local_network_permission_denied_hint
-import org.meshtastic.core.takserver.TAKMeshIntegration
-import org.meshtastic.core.takserver.TAKServerManager
 
 // English fallback for local_network_permission_denied_hint when resource lookup is unavailable. Kept above the
 // class KDoc so that KDoc still binds to the class. Internal so tests can assert the exact surfaced text.
@@ -64,20 +63,20 @@ internal const val UNTRANSLATED_LOCAL_NETWORK_PERMISSION_DENIED_HINT =
  * All injected dependencies are `commonMain` interfaces with real implementations in `core:data`.
  */
 @Suppress("LongParameterList")
-@Single
+@SingleIn(AppScope::class)
+@Inject
 class MeshServiceOrchestrator(
     private val radioInterfaceService: RadioInterfaceService,
     private val serviceStateWriter: ServiceStateWriter,
     private val nodeManager: NodeManager,
-    private val messageProcessor: MeshMessageProcessor,
     private val serviceNotifications: MeshNotificationManager,
-    private val takServerManager: TAKServerManager,
-    private val takMeshIntegration: TAKMeshIntegration,
+    private val takServerIntegration: TakServerIntegration,
     private val takPrefs: TakPrefs,
     private val databaseManager: DatabaseManager,
     private val connectionManager: MeshConnectionManager,
     private val dispatchers: CoroutineDispatchers,
     private val localNetworkAccess: LocalNetworkAccess,
+    private val lastBleNodeRecorder: LastBleNodeRecorder,
 ) {
     // Per-start coroutine scope. A fresh scope is created on each start() and cancelled on stop(), so all collectors
     // launched from start() are torn down cleanly and do not accumulate across start/stop/start cycles.
@@ -113,7 +112,7 @@ class MeshServiceOrchestrator(
         // later successful manual connect with no recovery layer for the life of the process. The OS enforces the
         // permission at the socket, so a genuinely local connect fails exactly as it would have; the difference is
         // the user now has an explanation and the fix in hand.
-        if (DeviceAddress.parse(address)?.interfaceId == InterfaceId.TCP && !localNetworkAccess.isGranted()) {
+        if (DeviceAddress.parse(address)?.interfaceId?.isNetwork == true && !localNetworkAccess.isGranted()) {
             Logger.w { "Local network access not granted; the persisted TCP reconnect may time out" }
             serviceStateWriter.setErrorMessage(
                 // Same shape as ScannerViewModel's scan-failure messages: resource lookup can fail outside a
@@ -135,8 +134,8 @@ class MeshServiceOrchestrator(
     /**
      * Starts the mesh service components and wires up data flows.
      *
-     * This is the KMP equivalent of `MeshService.onCreate()`. It connects to the radio and wires incoming radio data to
-     * the message processor.
+     * This is the KMP equivalent of `MeshService.onCreate()`. It connects to the radio once the selected device's
+     * database is active; each radio session projects its own receive stream.
      */
     fun start() {
         val newScope = CoroutineScope(SupervisorJob() + dispatchers.default)
@@ -157,28 +156,25 @@ class MeshServiceOrchestrator(
 
         Logger.i { "Starting mesh service orchestrator" }
 
-        // Drop any bytes that piled up in the service's receivedData channel since the last stop(). The channel
-        // outlives the orchestrator's per-start scope, so without this drain a stop/start cycle would replay stale
-        // packets ahead of the fresh session's firmware handshake.
-        radioInterfaceService.resetReceivedBuffer()
-
         serviceNotifications.initChannels()
         connectionManager.updateStatusNotification()
 
         // Observe TAK server pref to start/stop
         takPrefs.isTakServerEnabled
             .onEach { isEnabled ->
-                if (isEnabled && !takServerManager.isRunning.value) {
+                if (isEnabled && !takServerIntegration.isRunning.value) {
                     Logger.i { "TAK Server enabled by preference, starting integration" }
-                    takMeshIntegration.start(newScope)
+                    takServerIntegration.start(newScope)
                 } else if (!isEnabled) {
                     Logger.i { "TAK Server disabled by preference, stopping integration" }
-                    takMeshIntegration.stop()
+                    takServerIntegration.stop()
                 }
             }
             .launchIn(newScope)
 
         newScope.handledLaunch { coldStartConnect() }
+
+        lastBleNodeRecorder.start(newScope)
 
         // Mid-session device-address transitions (late process-lifecycle devAddr propagation,
         // user-initiated device switch, etc.): keep the active DB in sync with the selected
@@ -198,20 +194,6 @@ class MeshServiceOrchestrator(
             }
             .launchIn(newScope)
 
-        radioInterfaceService.receivedData
-            // This loop is the single lifeline for every inbound packet. handleFromRadio is already total, but guard
-            // here too so nothing — now or later — can cancel the collection and leave the radio permanently deaf.
-            .onEach { frame ->
-                val session = frame.session
-                if (!radioInterfaceService.isSessionActive(session)) {
-                    Logger.d { "Dropping queued frame from stale transport session gen=${session.generation}" }
-                    return@onEach
-                }
-                safeCatching { messageProcessor.handleFromRadio(frame, nodeManager.myNodeNum.value) }
-                    .onFailure { Logger.e(it) { "Dropped inbound frame after a receive-loop error" } }
-            }
-            .launchIn(newScope)
-
         radioInterfaceService.connectionError
             .onEach { errorMessage -> serviceStateWriter.setErrorMessage(errorMessage, Severity.Warn) }
             .launchIn(newScope)
@@ -224,7 +206,7 @@ class MeshServiceOrchestrator(
      */
     fun stop() {
         Logger.i { "Stopping mesh service orchestrator" }
-        takMeshIntegration.stop()
+        takServerIntegration.stop()
         // Best-effort polite goodbye on service teardown (onDestroy / process shutdown). We launch
         // on a fresh detached scope — not the orchestrator's per-start scope — so the subsequent
         // scope.cancel() below doesn't interrupt the short drain delay inside disconnect(). The

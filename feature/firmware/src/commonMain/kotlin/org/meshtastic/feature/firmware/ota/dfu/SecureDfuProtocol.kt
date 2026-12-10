@@ -20,6 +20,8 @@ package org.meshtastic.feature.firmware.ota.dfu
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.meshtastic.feature.firmware.ota.FirmwareUpdateException
+import kotlin.time.Duration
 import kotlin.uuid.Uuid
 
 // ---------------------------------------------------------------------------
@@ -238,18 +240,29 @@ internal object DfuCrc32 {
 // DFU zip package contents
 // ---------------------------------------------------------------------------
 
+/** Which images a DFU package's single `.bin` carries, and so what `START_DFU` announces. */
+sealed interface DfuImage {
+    data object Application : DfuImage
+
+    /** SoftDevice followed by bootloader in one `.bin`, `sdSize + blSize` bytes long. */
+    data class SoftDeviceBootloader(val sdSize: Int, val blSize: Int) : DfuImage
+}
+
 /** Contents extracted from a Nordic DFU .zip package. */
 data class DfuZipPackage(
     val initPacket: ByteArray, // .dat  – signed init packet
-    val firmware: ByteArray, // .bin  – application binary
+    val firmware: ByteArray, // .bin  – the image(s) named by [image]
+    val image: DfuImage = DfuImage.Application,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DfuZipPackage) return false
-        return initPacket.contentEquals(other.initPacket) && firmware.contentEquals(other.firmware)
+        return initPacket.contentEquals(other.initPacket) &&
+            firmware.contentEquals(other.firmware) &&
+            image == other.image
     }
 
-    override fun hashCode() = 31 * initPacket.contentHashCode() + firmware.contentHashCode()
+    override fun hashCode() = 31 * (31 * initPacket.contentHashCode() + firmware.contentHashCode()) + image.hashCode()
 }
 
 // ---------------------------------------------------------------------------
@@ -278,19 +291,39 @@ internal data class DfuManifestContent(
 internal data class DfuManifestEntry(
     @SerialName("bin_file") val binFile: String,
     @SerialName("dat_file") val datFile: String,
+    @SerialName("sd_size") val sdSize: Int? = null,
+    @SerialName("bl_size") val blSize: Int? = null,
 )
 
 // ---------------------------------------------------------------------------
 // Exceptions
 // ---------------------------------------------------------------------------
 
-/** Errors specific to the Nordic Secure DFU protocol. */
-sealed class DfuException(message: String, cause: Throwable? = null) : Exception(message, cause) {
-    /** BLE connection to the DFU target could not be established or was lost. */
-    class ConnectionFailed(message: String, cause: Throwable? = null) : DfuException(message, cause)
+/** Errors from an nRF52 DFU run, Secure or Legacy, including the bootloader swap. */
+sealed class DfuException(message: String, cause: Throwable? = null) : FirmwareUpdateException(message, cause) {
+    /**
+     * BLE connection to the DFU target could not be established or was lost.
+     *
+     * @property deviceFound False only when no scan found the target in DFU mode.
+     */
+    class ConnectionFailed(message: String, cause: Throwable? = null, val deviceFound: Boolean = true) :
+        DfuException(message, cause)
 
     /** The DFU zip package is malformed or missing required entries. */
-    class InvalidPackage(message: String) : DfuException(message)
+    class InvalidPackage(message: String, cause: Throwable? = null) : DfuException(message, cause) {
+        override val nothingWritten: Boolean
+            get() = true
+    }
+
+    /** The bootloader in DFU mode speaks Secure DFU, so the Legacy-only bootloader package was not sent. */
+    class BootloaderNotLegacy :
+        DfuException("Bootloader speaks Secure DFU; only Legacy DFU bootloaders take this package") {
+        override val nothingWritten: Boolean
+            get() = true
+    }
+
+    /** The bootloader did not re-advertise within the swap bound after activating a new SoftDevice and bootloader. */
+    class BootloaderSwapTimeout : DfuException("Bootloader did not re-advertise after the SoftDevice+bootloader swap")
 
     /** The device returned a DFU error response for a given opcode. */
     class ProtocolError(val opcode: Byte, val resultCode: Byte, val extendedError: Byte? = null) :
@@ -313,4 +346,39 @@ sealed class DfuException(message: String, cause: Throwable? = null) : Exception
 
     /** Data transfer to the device failed for a non-protocol reason (e.g. BLE write error). */
     class TransferFailed(message: String, cause: Throwable? = null) : DfuException(message, cause)
+
+    /** START was not accepted within the [PreStartBudget]; retrying longer could outlast the bootloader's idle boot. */
+    class StartTimedOut(budget: Duration) : DfuException("START not accepted within $budget of entering DFU mode")
+
+    /**
+     * The bootloader package was refused before anything was written, and a RESET sent to return the board to its
+     * application. [resetLanded] is false when that RESET write failed, so the board may still be in its bootloader.
+     */
+    sealed class BootloaderRefused(message: String, val resetLanded: Boolean) : DfuException(message) {
+        override val nothingWritten: Boolean
+            get() = resetLanded
+
+        /** This refusal, once its RESET write has failed. */
+        abstract fun afterFailedReset(): BootloaderRefused
+    }
+
+    /** The bootloader in DFU mode is not the board or SoftDevice the package was built for. */
+    class BootloaderMismatch(
+        val reported: BootloaderIdentity,
+        val expectedModel: String,
+        val expectedSoftDevice: String,
+        resetLanded: Boolean = true,
+    ) : BootloaderRefused(
+        "Bootloader reports model '${reported.model}' and '${reported.firmwareRevision}', " +
+            "package is for '$expectedModel' with S140 $expectedSoftDevice",
+        resetLanded,
+    ) {
+        override fun afterFailedReset() = BootloaderMismatch(reported, expectedModel, expectedSoftDevice, false)
+    }
+
+    /** The bootloader already runs the package's own build at its version or newer. */
+    class BootloaderAlreadyCurrent(val installed: String, resetLanded: Boolean = true) :
+        BootloaderRefused("Bootloader already reports $installed", resetLanded) {
+        override fun afterFailedReset() = BootloaderAlreadyCurrent(installed, false)
+    }
 }

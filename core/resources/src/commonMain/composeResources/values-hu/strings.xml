@@ -68,7 +68,6 @@
     <string name="available_pins">Elérhető pinek</string>
     <string name="bad">Rossz</string>
     <string name="battery">Akkumulátor</string>
-    <string name="battery_ina_2xx_i2c_address">Akkumulátor INA_2XX I2C-cím</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Bluetooth</string>
     <string name="bluetooth_config">Bluetooth beállítások</string>
@@ -83,6 +82,7 @@
     <string name="canned_message_enabled">Előre beállított üzenet engedélyezve</string>
     <string name="cant_change_no_radio">Nem lehet csatornát váltani, mert a rádió nincs csatlakoztatva. Kérem próbálja meg újra.</string>
     <string name="cant_shutdown">Leállítás nem támogatott ezen az eszközön</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">A jelenlegi csatorna kihasználtsága, beleértve a megfelelő TX/RX és a hibás RX (zaj) csomagokat.</string>
     <!-- CHANNEL -->
     <string name="channel_1">1. csatorna</string>
@@ -112,6 +112,8 @@
     <string name="client_notification">Kliens értesítés</string>
     <string name="close">Bezárás</string>
     <string name="close_selection">Kijelölés bezárása</string>
+    <!-- CO2 -->
+    <string name="co2_level_good">Jó</string>
     <string name="communicate_off_the_grid">Kommunikálj a barátaiddal és a közösségeddel mobilhálózat nélkül, a hálózaton kívül is.</string>
     <!-- COMPASS -->
     <string name="compass_north_top">Iránytű észak felül</string>
@@ -133,6 +135,7 @@
     <string name="connected_device">Csatlakoztatott eszköz</string>
     <string name="connected_sleeping">Kapcsolódva a rádióhoz, de az alvó üzemmódban van</string>
     <string name="connecting">Csatlakozás…</string>
+    <!-- CONNECTION -->
     <string name="connection_status">Jelenlegi kapcsolatok:</string>
     <string name="connections">Kapcsolat</string>
     <string name="conversations">Beszélgetések</string>
@@ -158,13 +161,13 @@
     <string name="debug_export_success">%1$d napló exportálva</string>
     <string name="debug_filter_add">Szűrő hozzáadása</string>
     <string name="debug_filter_clear">Összes szűrő törlése</string>
-    <string name="debug_filter_included">Szűrő hozzáadva</string>
     <string name="debug_filters">Szűrők</string>
     <string name="debug_logs_export">Naplók exportálása</string>
     <string name="debug_panel">Hibakereső panel</string>
     <string name="debug_search_clear">Keresés törlése</string>
     <string name="debug_search_next">Következő találat</string>
     <string name="debug_search_prev">Előző találat</string>
+    <!-- DEEP -->
     <string name="default_">Alapértelmezett</string>
     <!-- DELETE -->
     <string name="delete">Törlés</string>
@@ -203,7 +206,6 @@
     <string name="discovery_stat_date">Dátum</string>
     <string name="discovery_stat_direct">Közvetlen</string>
     <string name="discovery_stat_messages">Üzenetek</string>
-    <string name="discovery_stat_selected">Kijelölve</string>
     <string name="disk_free_indexed">Szabad lemezterület %1$d</string>
     <string name="display">Kijelző</string>
     <!-- DISTANCE -->
@@ -219,6 +221,8 @@
     <string name="downlink_feature_description">A nyilvános internetes átjáróból érkező üzenetek továbbításra kerülnek a helyi mesh hálózatra. A zéró-ugrási szabály miatt az alapértelmezett MQTT szerver forgalma nem terjed tovább ennél az eszköznél.</string>
     <string name="download">Letöltés</string>
     <!-- DURATION -->
+    <string name="duration_value_label_milliseconds">Milliszekundumok</string>
+    <string name="duration_value_label_seconds">Másodpercek</string>
     <string name="dynamic">Dinamikus</string>
     <string name="easily_set_up_private_mesh_networks">Egyszerűen állíts be privát mesh hálózatokat a biztonságos és megbízható kommunikáció érdekében távoli területeken.</string>
     <string name="edit">Szerkesztés</string>
@@ -254,12 +258,13 @@
     <string name="firmware_gate_title">Firmware frissítés szükséges</string>
     <string name="firmware_old">A rádió firmware túl régi ahhoz, hogy a programmal kommunikálni tudjon. További tudnivalókat a <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">firmware frissítés leírásában</a> talál, a Github-on.</string>
     <string name="firmware_too_old">Firmware frissítés szükséges.</string>
+    <string name="firmware_update_details">Részletek</string>
     <string name="firmware_update_failed">A frissítés sikertelen</string>
+    <string name="firmware_update_update">Frissítés</string>
     <string name="firmware_version">Firmware-verzió: %1$s</string>
     <string name="fixed_position">Rögzített pozíció</string>
     <string name="for_more_information_see_our_privacy_policy">További információért lásd az adatvédelmi irányelveinket.</string>
     <!-- FORMAT -->
-    <string name="free_memory">Szabad memória</string>
     <string name="freq">Frekvencia</string>
     <string name="gas_resistance">Gázellenállás</string>
     <!-- GEOFENCE -->
@@ -277,8 +282,10 @@
     <string name="i_agree">Elfogadom.</string>
     <string name="i_agree_to_share_my_location">Elolvastam és megértettem a fentieket. Önkéntesen hozzájárulok, hogy a csomópontom adatai titkosítatlanul kerüljenek továbbításra MQTT-n keresztül</string>
     <string name="i_know_what_i_m_doing">Tudom, mit csinálok.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">(Beltéri levegőminőség) relatív IAQ érték a Bosch BME680 szenzor alapján. Értéktartomány: 0–500.</string>
+    <string name="iaq_level_good">Jó</string>
     <string name="icon_meanings">Ikonmagyarázatok</string>
     <string name="ignore">Mellőzés</string>
     <string name="ignore_add">Hozzáadod „%1$s”-t a figyelmen kívül hagyási listához?</string>
@@ -299,8 +306,9 @@
     <string name="ip">IP</string>
     <string name="ip_address">IP cím:</string>
     <string name="ip_port">Port:</string>
-    <string name="json_output_enabled">JSON kimenet engedélyezve</string>
     <!-- KEY -->
+    <!-- LABEL -->
+    <string name="label_print_print">Nyomtatás</string>
     <string name="last_heard_filter_label">Szűrés az utolsó észlelés ideje szerint: %1$s</string>
     <string name="last_position_update">Utolsó pozíciófrissítés</string>
     <string name="latest_alpha_firmware">Legújabb alpha</string>
@@ -310,6 +318,8 @@
     <string name="legacy_admin_channel">Régi admin csatorna</string>
     <!-- LICENSED -->
     <string name="licensed_amateur_radio_text">Ennek az opciónak az engedélyezése letiltja a titkosítást, és nem kompatibilis az alapértelmezett Meshtastic hálózattal.</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">Közvetlen</string>
     <!-- LOAD -->
     <string name="load">Terhelés</string>
     <string name="load_indexed">Terhelés %1$d</string>
@@ -338,6 +348,8 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_field_modem_preset">Modem-előbeállítás</string>
+    <string name="lora_value_none">Semmi</string>
     <string name="low_battery">Alacsony töltöttség</string>
     <string name="low_battery_message">A %1$s csomópont akkumulátora alacsony (%2$d%)</string>
     <string name="low_battery_title">Alacsony töltöttség: %1$s</string>
@@ -381,6 +393,7 @@
     <string name="mesh_beacon_region_label">Régió</string>
     <string name="mesh_beacon_target_channel_index">Csatorna</string>
     <string name="mesh_beacon_target_default">Alapértelmezett</string>
+    <string name="mesh_beacon_target_frequency_slot">Frekvenciasáv</string>
     <string name="mesh_map_location">Mesh-térkép helyzet</string>
     <string name="mesh_map_location_description">Engedélyezi a telefon kék helyjelölőjét a mesh térképen.</string>
     <!-- MESHTASTIC -->
@@ -402,7 +415,8 @@
     <string name="message_status_queued">Elküldésre vár</string>
     <string name="message_status_unknown">Ismeretlen</string>
     <string name="messages">Üzenetek</string>
-    <string name="minimum_wake_time_seconds">Minimális ébrenléti idő</string>
+    <!-- MIRROR -->
+    <string name="mirror_key_ok">OK</string>
     <string name="modem_preset">Előbeállítások</string>
     <string name="module_settings">Modul beállítások</string>
     <string name="modules_already_unlocked">A modulok már fel vannak oldva</string>
@@ -412,6 +426,7 @@
     <string name="mqtt_config">MQTT beállítások</string>
     <string name="mqtt_status_connected">Csatlakoztatva</string>
     <string name="mqtt_status_disconnected">Szétkapcsolva</string>
+    <string name="mqtt_topic_finder_level_region">Régió</string>
     <string name="must_set_region">Be kell állítania egy régiót</string>
     <string name="must_update">Frissítenie kell ezt az alkalmazást a Google Play áruházban (vagy a GitHub-ról), mert túl régi, hogy kommunikálni tudjob ezzel a rádió firmware-rel. Kérem olvassa el a tudnivalókat ebből a <a href="https://meshtastic.org/docs/software/android/installation">docs</a>-ből.</string>
     <!-- MUTE -->
@@ -427,10 +442,10 @@
     <string name="name_cannot_be_empty">A név nem lehet üres.</string>
     <string name="navigate_back">Vissza</string>
     <string name="navigate_into_label">Belépés</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Szomszéd-információ</string>
     <string name="neighbor_info_config">Szomszéd-információ beállításai</string>
     <string name="network">Hálózat</string>
-    <string name="new_channel_rcvd">Új csatorna URL érkezett</string>
     <string name="new_messages_below">Új üzenetek lent</string>
     <string name="new_node_seen">Új csomópont észlelve: %1$s</string>
     <string name="new_nodes">Új csomópontok</string>
@@ -493,7 +508,6 @@
     <string name="options">Beállítások</string>
     <string name="orient_north">Északra tájolás</string>
     <string name="overflow_menu">További menü</string>
-    <string name="override_console_serial_port">Konzol soros port felülbírálása</string>
     <!-- PACKET -->
     <string name="password">Jelszó</string>
     <!-- PAX -->
@@ -544,7 +558,9 @@
     <string name="quick_chat_new">Új gyors csevegés</string>
     <string name="quick_chat_show">Gyors csevegés menü megjelenítése</string>
     <string name="radiation">Sugárzás</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Eszköz beállítások</string>
+    <string name="radio_setup_name_headline">Barátságos név</string>
     <string name="range_test">Hatótáv-teszt</string>
     <string name="range_test_config">Hatótáv-teszt beállításai</string>
     <string name="react">Reagálás</string>
@@ -552,9 +568,12 @@
     <string name="recent_network_devices">Legutóbbi hálózati eszközök</string>
     <string name="regenerate_keys_confirmation">Biztosan újragenerálod a privát kulcsot?\n\nAzoknak a csomópontoknak, amelyek korábban kulcsot cseréltek ezzel a csomóponttal, el kell távolítaniuk a csomópontot és újra kell cserélniük a kulcsokat a biztonságos kommunikáció helyreállításához.</string>
     <string name="regenerate_private_key">Privát kulcs újragenerálása</string>
+    <string name="reload">Újratöltés</string>
     <!-- REMOTE -->
     <string name="remote">Távoli</string>
     <string name="remote_admin">Távoli Adminisztráció</string>
+    <string name="remote_contacts_ignore">Mellőzés</string>
+    <string name="remote_contacts_remove">Törlés</string>
     <string name="remote_hardware">Távoli hardver</string>
     <string name="remote_hardware_config">Távoli hardver beállításai</string>
     <string name="remote_hardware_enabled">Távoli hardver engedélyezve</string>
@@ -580,11 +599,13 @@
     <string name="request_environment_metrics">Környezeti metrikák</string>
     <string name="request_local_stats">Helyi statisztikák</string>
     <string name="request_metadata">Metaadatok</string>
+    <string name="request_position">Pozíció kérése</string>
     <string name="request_power_metrics">Tápellátási metrikák</string>
     <string name="request_telemetry">Telemetria kérése</string>
     <string name="resend">Újraküldés</string>
     <string name="reset">Újraindítás</string>
     <string name="reset_to_defaults">Alapértelmezett beállítások visszaállítása</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Csengőhang</string>
     <!-- ROLE -->
     <string name="role">Eszköz szerepköre</string>
@@ -603,7 +624,6 @@
     <!-- ROUTING -->
     <string name="routing_error_got_nak">Negatív visszaigazolás érkezett</string>
     <string name="routing_error_no_route">Nincs út</string>
-    <string name="routing_error_none">Visszaigazolva</string>
     <string name="routing_error_timeout">Időtúllépés</string>
     <string name="rssi">RSSI</string>
     <string name="rssi_definition">Vett jelerősség-mutató (RSSI): az antenna által vett jel teljesítményszintjének mérése. A magasabb RSSI általában erősebb, stabilabb kapcsolatot jelez.</string>
@@ -636,8 +656,8 @@
     <string name="security_icon_warning_precise_mqtt">Figyelmeztetés: Nem biztonságos, pontos helyadatok és MQTT feltöltés</string>
     <string name="select_all">Összes kijelölése</string>
     <string name="selected">Kijelölve</string>
-    <string name="selected_map_type">Kiválasztott térképtípus</string>
     <string name="send">Küldeni</string>
+    <!-- SERIAL -->
     <string name="serial">Soros port</string>
     <string name="serial_config">Soros beállítások</string>
     <string name="set_your_region">Régió beállítása</string>
@@ -658,6 +678,7 @@
     <string name="shutdown">Leállítás</string>
     <string name="shutdown_node_name">Csomópont: %1$s</string>
     <string name="shutdown_warning">⚠️ Ez LEÁLLÍTJA a csomópontot. Újraindításhoz fizikai beavatkozás szükséges.</string>
+    <!-- SIGNAL -->
     <string name="signal">Jel</string>
     <string name="signal_quality">Jelminőség</string>
     <!-- SITE -->
@@ -668,7 +689,6 @@
     <string name="snr_definition">Jel–zaj arány (SNR): a kommunikációban a kívánt jel szintjének és a háttérzaj szintjének aránya. A Meshtastic és más vezeték nélküli rendszerek esetében a magasabb SNR tisztább jelet jelent, ami javítja az adatátvitel megbízhatóságát és minőségét.</string>
     <string name="speed">Sebesség</string>
     <string name="stay_connected_anywhere">Maradj kapcsolatban bárhol</string>
-    <string name="super_deep_sleep_duration_seconds">Szuper mélyalvás időtartama</string>
     <string name="supported">Támogatott</string>
     <string name="supported_by_community">Meshtastic közösség által támogatott</string>
     <string name="swipe_action_delete">Törlés</string>
@@ -676,6 +696,7 @@
     <string name="swipe_action_unmute">Némítás feloldása</string>
     <string name="system_settings">Rendszerbeállítások</string>
     <!-- TAK -->
+    <string name="tak_server_regenerate_certs_confirm">Újragenerálás</string>
     <string name="tak_server_section">Szerver</string>
     <string name="telemetry">Telemetria</string>
     <string name="telemetry_config">Telemetria beállítások</string>
@@ -706,6 +727,7 @@
     <string name="track_point">nyomvonalpont</string>
     <!-- TRAFFIC -->
     <!-- TRANSLATION -->
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport_lora">LoRa</string>
     <string name="transport_mqtt">MQTT</string>
@@ -751,12 +773,19 @@
     <string name="waypoint_edit">Útpont szerkesztés</string>
     <string name="waypoint_new">Új útpont</string>
     <string name="waypoint_received">Útvonalpont érkezett: %1$s</string>
+    <!-- WEB -->
+    <!-- WEBSOCKET -->
     <string name="weight">Súly</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Rossz</string>
+    <string name="widget_telemetry_title">Telemetria</string>
     <!-- WIFI -->
     <string name="wifi_provision_success_ip_address">IP cím</string>
     <string name="wifi_provision_success_username">Felhasználónév</string>
     <!-- WIND -->
     <string name="wind">Szél</string>
     <!-- WRITE -->
+    <!-- XR -->
+    <string name="xr_link_clear">Töröl</string>
     <string name="you">Te</string>
 </resources>

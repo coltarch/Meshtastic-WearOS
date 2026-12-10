@@ -73,7 +73,7 @@ permissions:
 jobs:
   release-google:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,7 +122,8 @@ jobs:
           else
             echo "::warning::DATADOG_API_KEY is not set, so Datadog gets no R8 mapping for this release"
           fi
-          ./gradlew "${tasks[@]}" \
+          # --no-build-cache: a shipped artifact is compiled on this runner, never restored from the shared cache.
+          ./gradlew --no-build-cache "${tasks[@]}" \
             -Pandroid.injected.version.name="$VERSION_NAME" \
             -Pandroid.injected.version.code="$VERSION_CODE" \
             -PaboutLibraries.release=true \
@@ -174,7 +175,7 @@ jobs:
 
   release-fdroid:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +205,7 @@ jobs:
           VERSION_NAME: ${{ inputs.version_name }}
           VERSION_CODE: ${{ inputs.version_code }}
         run: >
-          ./gradlew :androidApp:assembleFdroidRelease
+          ./gradlew --no-build-cache :androidApp:assembleFdroidRelease
           -Pandroid.injected.version.name="$VERSION_NAME"
           -Pandroid.injected.version.code="$VERSION_CODE"
 
@@ -227,7 +228,7 @@ jobs:
 
   release-desktop:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -274,7 +275,7 @@ jobs:
         # Both flags must go together and must be flags, not -D properties (inert on
         # windows-latest) — full rationale on the desktop packaging step in reusable-check.yml.
         run: >
-          ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS
+          ./gradlew --no-build-cache :desktopApp:packageReleaseDistributionForCurrentOS
           ${{ contains(runner.os, 'macOS') && ':desktopApp:packageReleaseUberJarForCurrentOS' || '' }}
           '-PaboutLibraries.release=true' '-Pdesktop.release=true' --no-daemon
           ${{ runner.os == 'Windows' && '--no-isolated-projects --no-configuration-cache' || '' }}
@@ -460,6 +461,78 @@ jobs:
       soft: true
     secrets: inherit
 
+  # The web app's static site, as one zip beside the installers: the production distribution, with a
+  # Brotli copy of each content-hashed module, for a node-headless host or any web server, plus the
+  # same site as a tar of individually gzipped files for the meshtasticd packages. The web
+  # target is opt-in and in Beta, so like the screenshots it runs soft: github-release does not gate
+  # on it, and a failed web build loses neither the release nor its tag.
+  release-web:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gradle Setup
+        uses: ./.github/actions/gradle-setup
+        with:
+          gradle_encryption_key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          develocity_access_key: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
+          cache_read_only: 'false'
+
+      # -Dorg.gradle.isolated-projects=false: KGP's wasm npm resolver configures the root project
+      # from each wasmJs project, which Isolated Projects rejects.
+      - name: Build the web distribution
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: >
+          ./gradlew --no-build-cache :webApp:wasmJsBrowserDistribution
+          -Pmeshtastic.web=true
+          -Dorg.gradle.isolated-projects=false
+          -Pkotlin.incremental.wasm=false
+          -Pandroid.injected.version.name="$VERSION_NAME"
+          -Pandroid.injected.version.code="$VERSION_CODE"
+
+      - name: Package the web distribution
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          dist=webApp/build/dist/wasmJs/productionExecutable
+          test -f "$dist/index.html"
+          test -f "$dist/webApp.js"
+          (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/meshtastic-web-${VERSION_NAME}.zip" .)
+          # The meshtasticd packages' layout (meshtastic/web's build.tar): every file gzipped on its
+          # own, since they unpack it with `gzip -dr`. The Brotli copies would only add size there.
+          gz="$RUNNER_TEMP/web-gz"
+          cp -R "$dist" "$gz"
+          find "$gz" -type f -name '*.br' -delete
+          gzip -9 -n -r "$gz"
+          tar -cf "$GITHUB_WORKSPACE/meshtastic-web-${VERSION_NAME}.tar" -C "$gz" .
+          ls -l meshtastic-web-*.zip meshtastic-web-*.tar
+
+      - name: Upload the web distribution artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-dist
+          path: |
+            meshtastic-web-*.zip
+            meshtastic-web-*.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Attest web distribution provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            meshtastic-web-*.zip
+            meshtastic-web-*.tar
+
   # Play receives the bundle only after every leg has built: a failed leg makes the caller
   # delete the tag, and Play keeps any versionCode it has been sent.
   publish-play:
@@ -479,7 +552,7 @@ jobs:
           path: ${{ runner.temp }}/google-aab
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@e81a8fa391b11a595c1b7ed84177cc0fe02faf83 # v1.328.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           bundler-cache: true
 
@@ -515,8 +588,9 @@ jobs:
           path: ./artifacts
 
       # Raw captures already uploaded stay out: store-screenshots-assets packages and attaches them.
+      # So does the web zip when it is already built: release-web-assets attaches it either way.
       - name: Exclude intermediate artifacts from release
-        run: rm -rf ./artifacts/flatpak-multisrc-* ./artifacts/store-screenshots-*
+        run: rm -rf ./artifacts/flatpak-multisrc-* ./artifacts/store-screenshots-* ./artifacts/web-dist
 
       # Generate the notes ourselves with an explicit previous tag. GitHub's automatic
       # previous-release selection considers any published release, including the rolling
@@ -560,7 +634,7 @@ jobs:
           cat release-notes.md
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ inputs.tag_name }}
           target_commitish: ${{ github.sha }}
@@ -615,6 +689,17 @@ jobs:
             fi
             (cd "$src" && zip -qr "$GITHUB_WORKSPACE/out/store-listing-screenshots-$flavor-${VERSION_CODE}.zip" .)
           done
+          # The Play-only TV set rides in the google zip as its own type: a failed TV capture
+          # leaves the phone shots alone, and the listing then goes up without TV screenshots.
+          src=shots/store-screenshots-google-tv
+          count=$(find "$src" -name '*.png' 2>/dev/null | wc -l)
+          if [ "$count" -eq 5 ]; then
+            (cd "$src" && zip -qr "$GITHUB_WORKSPACE/out/store-listing-screenshots-google-${VERSION_CODE}.zip" tvScreenshots)
+            echo "- google tv: captured from the tag" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::google tv captured $count of 5 shots; the listing goes up without TV screenshots."
+            echo "- google tv: $count of 5 captured, none attached" >> "$GITHUB_STEP_SUMMARY"
+          fi
           src=shots/store-screenshots-desktop
           count=$(find "$src" -name 'meshtastic-desktop-*.png' 2>/dev/null | wc -l)
           if [ "$count" -ne 5 ]; then
@@ -632,3 +717,26 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag_name }}
         run: gh release upload "$TAG" out/* --clobber --repo "$REPO"
+
+  # Attached to the draft github-release created, so the draft never waits on wasm-opt.
+  release-web-assets:
+    if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.release-web.result == 'success' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    continue-on-error: true
+    needs: [release-web, github-release]
+    permissions:
+      contents: write
+    steps:
+      - name: Download the web distribution
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: web-dist
+          path: out
+
+      - name: Attach the web distribution to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag_name }}
+        run: gh release upload "$TAG" out/meshtastic-web-*.zip out/meshtastic-web-*.tar --clobber --repo "$REPO"

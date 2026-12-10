@@ -16,7 +16,6 @@
  */
 package org.meshtastic.feature.firmware.ota
 
-import co.touchlab.kermit.Logger
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -28,20 +27,16 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import org.meshtastic.core.ble.BleConnection
-import org.meshtastic.core.ble.BleConnectionState
-import org.meshtastic.core.ble.BleDevice
-import org.meshtastic.core.ble.BleScanner
+import org.meshtastic.feature.firmware.ota.link.FirmwareLink
+import org.meshtastic.feature.firmware.ota.link.LinkConnection
+import org.meshtastic.feature.firmware.ota.link.LinkPeripheral
+import org.meshtastic.feature.firmware.ota.link.LinkState
+import org.meshtastic.feature.firmware.ota.link.bootloaderAddress
+import org.meshtastic.feature.firmware.ota.link.normalizeAddress
+import org.meshtastic.sdk.LogSink
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
-internal const val DEFAULT_SCAN_RETRY_COUNT = 3
-internal val DEFAULT_SCAN_RETRY_DELAY: Duration = 2.seconds
-internal val DEFAULT_SCAN_TIMEOUT: Duration = 10.seconds
-
-private const val MAC_PARTS_COUNT = 6
-private const val HEX_RADIX = 16
-private const val BYTE_MASK = 0xFF
+private const val TAG = "BleScanSupport"
 
 /**
  * Increment the last byte of a BLE MAC address by one.
@@ -49,14 +44,17 @@ private const val BYTE_MASK = 0xFF
  * Both ESP32 (OTA) and nRF52 (DFU) devices advertise with the original MAC + 1 after rebooting into their respective
  * firmware-update modes.
  */
-@Suppress("ReturnCount")
-internal fun calculateMacPlusOne(macAddress: String): String {
-    val parts = macAddress.split(":")
-    if (parts.size != MAC_PARTS_COUNT) return macAddress
-    val lastByte = parts[MAC_PARTS_COUNT - 1].toIntOrNull(HEX_RADIX) ?: return macAddress
-    val incremented = ((lastByte + 1) and BYTE_MASK).toString(HEX_RADIX).uppercase().padStart(2, '0')
-    return "${parts.take(MAC_PARTS_COUNT - 1).joinToString(":")}:$incremented"
-}
+internal fun calculateMacPlusOne(macAddress: String): String = bootloaderAddress(macAddress)
+
+/**
+ * The normalized addresses a device at [address] can advertise from in update mode: its own and MAC+1. Normalizing
+ * first lets a BlueZ object path or a lower-case MAC match, and lets MAC+1 be computed from it.
+ */
+internal fun updateModeAddresses(address: String): Set<String> =
+    normalizeAddress(address).let { setOf(it, calculateMacPlusOne(it)) }
+
+/** True when this device is at one of [addresses], as [updateModeAddresses] returns them. */
+internal fun LinkPeripheral.isAtAny(addresses: Set<String>): Boolean = normalizeAddress(address) in addresses
 
 /**
  * Scan for a BLE device matching [predicate] with retry logic.
@@ -65,32 +63,32 @@ internal fun calculateMacPlusOne(macAddress: String): String {
  * [SecureDfuTransport][org.meshtastic.feature.firmware.ota.dfu.SecureDfuTransport].
  */
 internal suspend fun scanForBleDevice(
-    scanner: BleScanner,
+    link: FirmwareLink,
+    log: LogSink,
     tag: String,
     serviceUuid: kotlin.uuid.Uuid,
-    retryCount: Int = DEFAULT_SCAN_RETRY_COUNT,
-    retryDelay: Duration = DEFAULT_SCAN_RETRY_DELAY,
-    scanTimeout: Duration = DEFAULT_SCAN_TIMEOUT,
-    predicate: (BleDevice) -> Boolean,
-): BleDevice? {
+    timings: BleScanTimings = BleScanTimings(),
+    predicate: (LinkPeripheral) -> Boolean,
+): LinkPeripheral? {
+    val retryCount = timings.retryCount
     repeat(retryCount) { attempt ->
-        Logger.d { "$tag: Scan attempt ${attempt + 1}/$retryCount" }
+        log.d(TAG) { "$tag: Scan attempt ${attempt + 1}/$retryCount" }
         val foundDevices = mutableSetOf<String>()
         val device =
-            scanner
-                .scan(timeout = scanTimeout, serviceUuid = serviceUuid)
+            link
+                .scan(timeout = timings.timeout, serviceUuid = serviceUuid)
                 .onEach { d ->
                     if (foundDevices.add(d.address)) {
-                        Logger.d { "$tag: Scan found candidate device (name=${d.name})" }
+                        log.d(TAG) { "$tag: Scan found candidate device (name=${d.name})" }
                     }
                 }
                 .firstOrNull(predicate)
         if (device != null) {
-            Logger.i { "$tag: Found target device" }
+            log.i(TAG) { "$tag: Found target device" }
             return device
         }
-        Logger.w { "$tag: Target not in ${foundDevices.size} devices found" }
-        if (attempt < retryCount - 1) delay(retryDelay)
+        log.w(TAG) { "$tag: Target not in ${foundDevices.size} devices found" }
+        if (attempt < retryCount - 1) delay(timings.retryDelay)
     }
     return null
 }
@@ -111,22 +109,25 @@ internal suspend fun <T> Channel<T>.receiveWithin(timeout: Duration, onTimeout: 
 }
 
 /**
- * Runs [block] while a watcher waits for the BLE link to drop. If [connectionState][BleConnection.connectionState]
- * reaches [Disconnected][BleConnectionState.Disconnected] mid-[block], the watcher throws the result of [onDrop],
- * cancelling [block] and surfacing the drop immediately instead of blocking on a write that will never complete.
+ * Runs [block] while a watcher waits for the BLE link to drop. If [connectionState][LinkConnection.connectionState]
+ * reaches [Disconnected][LinkState.Disconnected] mid-[block], the watcher throws the result of [onDrop], cancelling
+ * [block] and surfacing the drop immediately instead of blocking on a write that will never complete.
+ *
+ * A failure [block] throws first, before the state catches up, goes through [onFailure], which can replace it.
  *
  * Shared by the firmware-streaming paths of the Secure and Legacy DFU transports.
  */
-internal suspend fun <T> BleConnection.withDisconnectTripwire(
-    onDrop: (BleConnectionState) -> Throwable,
+internal suspend fun <T> LinkConnection.withDisconnectTripwire(
+    onDrop: (LinkState) -> Throwable,
+    onFailure: (Throwable) -> Throwable = { it },
     block: suspend () -> T,
 ): T = coroutineScope {
     val watcher = launch {
-        val state = connectionState.first { it is BleConnectionState.Disconnected }
+        val state = connectionState.first { it is LinkState.Disconnected }
         throw onDrop(state)
     }
     try {
-        block()
+        otaCatching { block() }.getOrElse { throw onFailure(it) }
     } finally {
         watcher.cancel()
     }

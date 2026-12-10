@@ -31,6 +31,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
+import org.meshtastic.core.common.util.MIN_PLAUSIBLE_EPOCH_SECONDS
+import org.meshtastic.core.common.util.nowSeconds
 import org.meshtastic.core.data.datasource.NodeInfoReadDataSource
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.MeshtasticDatabase
@@ -39,6 +41,7 @@ import org.meshtastic.core.database.entity.asEntity
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.MeshLog
 import org.meshtastic.core.model.util.TELEMETRY_CHANNEL_COUNT
+import org.meshtastic.core.model.util.TimeConstants
 import org.meshtastic.core.model.util.adcVoltage
 import org.meshtastic.core.model.util.oneWireTemperature
 import org.meshtastic.core.repository.MeshLogRetention
@@ -48,6 +51,7 @@ import org.meshtastic.proto.Data
 import org.meshtastic.proto.DeviceMetrics
 import org.meshtastic.proto.EnvironmentMetrics
 import org.meshtastic.proto.FromRadio
+import org.meshtastic.proto.HostMetrics
 import org.meshtastic.proto.LocalStats
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.PortNum
@@ -147,12 +151,7 @@ abstract class CommonMeshLogRepositoryTest {
                 myNodeNum = localNodeNum,
                 model = "model",
                 firmwareVersion = "1.0",
-                couldUpdate = false,
-                shouldUpdate = false,
-                currentPacketId = 0L,
-                messageTimeoutMsec = 0,
                 minAppVersion = 0,
-                maxChannels = 0,
                 hasWifi = false,
             )
         every { nodeInfoReadDataSource.myNodeInfoFlow() } returns MutableStateFlow(myNodeEntity)
@@ -192,6 +191,64 @@ abstract class CommonMeshLogRepositoryTest {
         val logs = repository.getAllLogsUnbounded().first()
         assertTrue(logs.isEmpty())
     }
+
+    @Test
+    fun `deleteTelemetryLog deletes only the local node log behind that telemetry`() = runTest(testDispatcher) {
+        val localNodeNum = 999
+        every { nodeInfoReadDataSource.myNodeInfoFlow() } returns
+            MutableStateFlow(
+                MyNodeEntity(
+                    myNodeNum = localNodeNum,
+                    model = "model",
+                    firmwareVersion = "1.0",
+                    minAppVersion = 0,
+                    hasWifi = false,
+                ),
+            )
+        listOf(
+            hostLog("older", MeshLog.NODE_NUM_LOCAL, uptime = 10, secondsAgo = 120),
+            hostLog("newer", MeshLog.NODE_NUM_LOCAL, uptime = 20, secondsAgo = 60),
+        )
+            .forEach { repository.insert(it) }
+        val shown =
+            repository.getTelemetryFrom(localNodeNum).first().single { it.host_metrics?.uptime_seconds == 10 }
+
+        repository.deleteTelemetryLog(localNodeNum, shown)
+
+        assertEquals(listOf("newer"), repository.getAllLogsUnbounded().first().map { it.uuid })
+    }
+
+    @Test
+    fun `deleteTelemetryLog deletes a remote node log only when one matches`() = runTest(testDispatcher) {
+        val remoteNodeNum = 4321
+        listOf(
+            hostLog("target", remoteNodeNum, uptime = 10, secondsAgo = 120),
+            hostLog("other", remoteNodeNum, uptime = 20, secondsAgo = 60),
+        )
+            .forEach { repository.insert(it) }
+        val shown =
+            repository.getTelemetryFrom(remoteNodeNum).first().single { it.host_metrics?.uptime_seconds == 10 }
+        val unstored = shown.newBuilder().also { wb -> wb.time = shown.time - 1 }.build()
+
+        repository.deleteTelemetryLog(remoteNodeNum, unstored)
+        assertEquals(setOf("target", "other"), repository.getAllLogsUnbounded().first().map { it.uuid }.toSet())
+
+        repository.deleteTelemetryLog(remoteNodeNum, shown)
+        assertEquals(listOf("other"), repository.getAllLogsUnbounded().first().map { it.uuid })
+    }
+
+    private fun hostLog(uuid: String, nodeNum: Int, uptime: Int, secondsAgo: Int) = telemetryLog(
+        uuid = uuid,
+        nodeNum = nodeNum,
+        telemetry =
+        Telemetry.Builder()
+            .also { wb ->
+                wb.time = nowSeconds.toInt() - secondsAgo
+                wb.host_metrics = HostMetrics.Builder().also { it.uptime_seconds = uptime }.build()
+            }
+            .build(),
+        receivedDate = nowMillis - secondsAgo * 1000L,
+    )
 
     @Test
     fun `deleteLocalStatsLogs deletes only local stats telemetry`() = runTest(testDispatcher) {
@@ -429,6 +486,196 @@ abstract class CommonMeshLogRepositoryTest {
 
         assertEquals(0f, metrics.oneWireTemperature(0)!!, 0.01f)
         assertEquals(0f, metrics.adcVoltage(0)!!, 0.01f)
+    }
+
+    @Test
+    fun `parseTelemetryLog preserves valid telemetry timestamp`() = runTest(testDispatcher) {
+        val validTime = nowSeconds.toInt() - 100
+        createAndStoreTelemetry(
+            telemetrySeconds = validTime,
+            packetSeconds = nowSeconds.toInt() - 50,
+            receivedSeconds = nowSeconds.toInt(),
+        )
+
+        val result = repository.getTelemetryFrom(0).first()
+
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(validTime, resultTelemetry.time)
+    }
+
+    @Test
+    fun `parseTelemetryLog skips future telemetry timestamp in favor of packet time`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        val validTime = now - 50
+        val future = now + 1000
+        createAndStoreTelemetry(
+            telemetrySeconds = future,
+            packetSeconds = validTime,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertEquals(validTime, result[0].time)
+    }
+
+    @Test
+    fun `parseTelemetryLog skips invalid telemetry and packet timestamps in favor of received time`() =
+        runTest(testDispatcher) {
+            val now = nowSeconds.toInt()
+            createAndStoreTelemetry(
+                telemetrySeconds = 1000, // invalid
+                packetSeconds = 2000, // invalid
+                receivedSeconds = now,
+            )
+
+            val result = repository.getTelemetryFrom(0).first()
+
+            assertNotNull(result)
+            assertEquals(1, result.size)
+            val resultTelemetry = result[0]
+            assertNotNull(resultTelemetry)
+            assertEquals(now, resultTelemetry.time)
+        }
+
+    @Test
+    fun `parseTelemetryLog skips invalid telemetry and future packet in favor of received time`() =
+        runTest(testDispatcher) {
+            val now = nowSeconds.toInt()
+            val future = now + 1000
+            createAndStoreTelemetry(
+                telemetrySeconds = 1000,
+                packetSeconds = future,
+                receivedSeconds = now,
+            )
+            val result = repository.getTelemetryFrom(0).first()
+            assertNotNull(result)
+            assertEquals(1, result.size)
+            val resultTelemetry = result[0]
+            assertNotNull(resultTelemetry)
+            assertEquals(now, resultTelemetry.time)
+        }
+
+    @Test
+    fun `parseTelemetryLog prefers valid telemetry time over future packet time`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        val validTelemetryTime = now - 100
+        val futurePacketTime = now + 1000
+        createAndStoreTelemetry(
+            telemetrySeconds = validTelemetryTime,
+            packetSeconds = futurePacketTime,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(validTelemetryTime, resultTelemetry.time)
+    }
+
+    @Test
+    fun `parseTelemetryLog rejects empty telemetry timestamp`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        val packetSeconds = now - 50
+        createAndStoreTelemetry(
+            telemetrySeconds = 0,
+            packetSeconds = packetSeconds,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(packetSeconds, resultTelemetry.time)
+    }
+
+    @Test
+    fun `parseTelemetryLog accepts timestamp exactly at minimum plausible epoch`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        val packetSeconds = now - 50
+        createAndStoreTelemetry(
+            telemetrySeconds = MIN_PLAUSIBLE_EPOCH_SECONDS,
+            packetSeconds = packetSeconds,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(MIN_PLAUSIBLE_EPOCH_SECONDS, resultTelemetry.time)
+    }
+
+    @Test
+    fun `parseTelemetryLog rejects timestamp below minimum plausible epoch`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        val packetSeconds = now - 50
+        createAndStoreTelemetry(
+            telemetrySeconds = MIN_PLAUSIBLE_EPOCH_SECONDS - 1,
+            packetSeconds = packetSeconds,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(packetSeconds, resultTelemetry.time)
+    }
+
+    @Test
+    fun `parseTelemetryLog accepts timestamp exactly at received time`() = runTest(testDispatcher) {
+        val now = nowSeconds.toInt()
+        createAndStoreTelemetry(
+            telemetrySeconds = now,
+            packetSeconds = now - 50,
+            receivedSeconds = now,
+        )
+        val result = repository.getTelemetryFrom(0).first()
+        assertNotNull(result)
+        assertEquals(1, result.size)
+        val resultTelemetry = result[0]
+        assertNotNull(resultTelemetry)
+        assertEquals(now, resultTelemetry.time)
+    }
+
+    private suspend fun createAndStoreTelemetry(telemetrySeconds: Int, packetSeconds: Int, receivedSeconds: Int) {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = telemetrySeconds
+                }
+                .build()
+
+        val meshPacket =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.payload = telemetry.encode().toByteString()
+                                wb.portnum = PortNum.TELEMETRY_APP
+                            }
+                            .build()
+                    wb.rx_time = packetSeconds
+                }
+                .build()
+
+        val meshLog =
+            MeshLog(
+                uuid = "123",
+                message_type = "telemetry",
+                received_date = receivedSeconds * TimeConstants.MS_PER_SEC,
+                raw_message = "",
+                fromNum = 0,
+                portNum = PortNum.TELEMETRY_APP.value,
+                fromRadio = FromRadio.Builder().also { wb -> wb.packet = meshPacket }.build(),
+            )
+
+        repository.insert(meshLog)
     }
 
     private fun telemetryLog(

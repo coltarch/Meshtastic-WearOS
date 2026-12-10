@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -48,6 +47,9 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+
+/** No attribute value exceeds 512 bytes, while Android 14+ and BlueZ negotiate an MTU of 517 (a 514-byte payload). */
+internal const val MAX_ATTRIBUTE_LENGTH = 512
 
 /** [BleService] implementation backed by a Kable [Peripheral] for a specific GATT service. */
 class KableBleService(private val peripheral: Peripheral, private val serviceUuid: Uuid) : BleService {
@@ -66,8 +68,9 @@ class KableBleService(private val peripheral: Peripheral, private val serviceUui
     override fun observe(characteristic: BleCharacteristic, onSubscription: suspend () -> Unit) =
         peripheral.observe(characteristicOf(serviceUuid, characteristic.uuid), onSubscription)
 
-    override suspend fun read(characteristic: BleCharacteristic): ByteArray =
+    override suspend fun read(characteristic: BleCharacteristic): ByteArray = asException {
         peripheral.read(characteristicOf(serviceUuid, characteristic.uuid))
+    }
 
     override fun preferredWriteType(characteristic: BleCharacteristic): BleWriteType {
         val service = peripheral.services.value?.find { it.serviceUuid == serviceUuid }
@@ -79,17 +82,47 @@ class KableBleService(private val peripheral: Peripheral, private val serviceUui
         }
     }
 
-    override suspend fun write(characteristic: BleCharacteristic, data: ByteArray, writeType: BleWriteType) {
-        peripheral.write(
-            characteristicOf(serviceUuid, characteristic.uuid),
-            data,
-            when (writeType) {
-                BleWriteType.WITH_RESPONSE -> WriteType.WithResponse
-                BleWriteType.WITHOUT_RESPONSE -> WriteType.WithoutResponse
-            },
-        )
-    }
+    override suspend fun write(characteristic: BleCharacteristic, data: ByteArray, writeType: BleWriteType) =
+        asException {
+            peripheral.write(
+                characteristicOf(serviceUuid, characteristic.uuid),
+                data,
+                when (writeType) {
+                    BleWriteType.WITH_RESPONSE -> WriteType.WithResponse
+                    BleWriteType.WITHOUT_RESPONSE -> WriteType.WithoutResponse
+                },
+            )
+        }
 }
+
+/**
+ * Runs a Kable call, rethrowing a failure that is neither an [Exception] nor an [Error] as one. Kotlin/Wasm surfaces a
+ * rejected Web Bluetooth promise as `JsException`, a bare [Throwable] that every `catch (e: Exception)` on the connect,
+ * read and write paths would miss, so it would escape the reconnect loop and end it.
+ */
+// "Neither Exception nor Error" has no catch clause of its own; separate clauses would only rethrow.
+@Suppress("TooGenericExceptionCaught", "InstanceOfCheckForException")
+internal inline fun <T> asException(block: () -> T): T = try {
+    block()
+} catch (t: Throwable) {
+    throw if (t is Exception || t is Error) t else IllegalStateException(t.message, t)
+}
+
+@Suppress("TooGenericExceptionCaught")
+private suspend fun Peripheral.queryMaxWriteLength(): Int? = try {
+    asException { maximumWriteValueLengthForType(WriteType.WithoutResponse) }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Logger.w(e) { "maximumWriteValueLengthForType failed; callers use their own fallback" }
+    null
+}
+
+/** Builds the Kable peripheral for a connect: from the scan's advertisement when there is one, else by address. */
+internal typealias PeripheralFactory = (MeshtasticBleDevice, PeripheralBuilder.() -> Unit) -> Peripheral
+
+private fun platformPeripheral(device: MeshtasticBleDevice, builder: PeripheralBuilder.() -> Unit): Peripheral =
+    device.advertisement?.let { Peripheral(it, builder) } ?: createPeripheral(device.address, builder)
 
 /**
  * [BleConnection] implementation using Kable for cross-platform BLE communication.
@@ -98,11 +131,22 @@ class KableBleService(private val peripheral: Peripheral, private val serviceUui
  *
  * Connection attempts follow Kable's recommended pattern from the SensorTag sample: use a direct connect when a fresh
  * advertisement is available, then fall back to `autoConnect = true` on failure. Advertisement-less devices start on
- * the `autoConnect` path. At most two attempts are made per [connect] call — the caller ([BleRadioTransport]) owns the
- * macro-level retry/backoff loop.
+ * the `autoConnect` path. At most two attempts are made per [connect] call — the caller owns the macro-level
+ * retry/backoff loop.
  */
-class KableBleConnection(private val scope: CoroutineScope, private val loggingConfig: BleLoggingConfig) :
-    BleConnection {
+class KableBleConnection
+internal constructor(
+    private val scope: CoroutineScope,
+    private val loggingConfig: BleLoggingConfig,
+    /** False for a second device, such as a label printer, which must never stand in for the radio. */
+    internal val tracksActiveConnection: Boolean,
+    private val newPeripheral: PeripheralFactory,
+) : BleConnection {
+    constructor(
+        scope: CoroutineScope,
+        loggingConfig: BleLoggingConfig,
+        tracksActiveConnection: Boolean = true,
+    ) : this(scope, loggingConfig, tracksActiveConnection, ::platformPeripheral)
 
     @Volatile private var peripheral: Peripheral? = null
 
@@ -110,62 +154,68 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
 
     @Volatile private var connectionScope: CoroutineScope? = null
 
+    @Volatile private var connectFailure: Throwable? = null
+
+    @Volatile private var observationFailure: Throwable? = null
+
+    @Volatile private var writeLengthAtConnect: Int? = null
+
+    override val lastFailureCause: Throwable?
+        get() = connectFailure ?: observationFailure ?: peripheral?.preinstalledObservationFailure()
+
     companion object {
         /** Settle delay between a direct connect failure and the autoConnect fallback attempt. */
         private val AUTOCONNECT_FALLBACK_DELAY = 1.seconds
     }
 
-    private val _deviceFlow = MutableStateFlow<BleDevice?>(null)
-    override val deviceFlow: StateFlow<BleDevice?> = _deviceFlow.asStateFlow()
+    @Volatile
+    override var device: BleDevice? = null
+        private set
 
-    override val device: BleDevice?
-        get() = _deviceFlow.value
-
-    private val _connectionState =
-        MutableStateFlow<BleConnectionState>(BleConnectionState.Disconnected(DisconnectReason.Unknown))
-    override val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
+    override val connectionState: StateFlow<BleConnectionState>
+        field: MutableStateFlow<BleConnectionState> =
+        MutableStateFlow(BleConnectionState.Disconnected(DisconnectReason.Unknown))
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount")
     override suspend fun connect(device: BleDevice) {
         val meshtasticDevice = device as? MeshtasticBleDevice ?: error("Unsupported BleDevice type: ${device::class}")
         var autoConnect = meshtasticDevice.advertisement == null
+        connectFailure = null
+        observationFailure = null
 
         /** Applies logging, observation exception handling, and platform config shared by both peripheral types. */
         fun PeripheralBuilder.commonConfig() {
-            logging { applyConfig(loggingConfig, identifier = device.address.anonymize()) }
-            observationExceptionHandler { cause ->
-                Logger.w(cause) { "[${device.address.anonymize()}] Observation failure suppressed" }
-            }
+            meshtasticConfig(loggingConfig, device.address.anonymize()) { observationFailure = it }
             platformConfig(device) { autoConnect }
         }
 
         val p =
             try {
-                meshtasticDevice.advertisement?.let { adv -> Peripheral(adv) { commonConfig() } }
-                    ?: createPeripheral(device.address) { commonConfig() }
+                newPeripheral(meshtasticDevice) { commonConfig() }
             } catch (ex: IllegalStateException) {
                 throw ex.asBluetoothUnsupportedExceptionOrNull() ?: ex
             }
+        p.clearPreinstalledObservationFailure()
 
         // Install ownership of the new peripheral atomically. Cancellation between
         // peripheral construction and field assignment would strand `p` (Kable allocates
         // a per-peripheral scope + Bluetooth-state observer eagerly), so the cleanup,
         // assignment, and ActiveBleConnection update must complete as a single unit.
-        // _deviceFlow.emit() is intentionally outside this block — making it
-        // non-cancellable could hang teardown on a slow collector.
         withContext(NonCancellable) {
             cleanUpPeripheral()
             peripheral = p
-            ActiveBleConnection.active = ActiveConnection(p, device.address)
+            writeLengthAtConnect = null
+            if (tracksActiveConnection) ActiveBleConnection.active = ActiveConnection(p, device.address)
         }
 
-        _deviceFlow.emit(device)
+        this.device = device
 
         stateJob?.cancel()
         var hasStartedConnecting = false
         stateJob =
             p.state
                 .onEach { kableState ->
+                    if (kableState is State.Disconnected) writeLengthAtConnect = null
                     val mappedState = kableState.toBleConnectionState(hasStartedConnecting) ?: return@onEach
                     if (kableState is State.Connecting || kableState is State.Connected) {
                         hasStartedConnecting = true
@@ -173,15 +223,14 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
 
                     meshtasticDevice.updateState(mappedState)
 
-                    _connectionState.emit(mappedState)
+                    connectionState.emit(mappedState)
                 }
                 .launchIn(scope)
 
         // Bounded to at most two attempts: direct connect, then autoConnect fallback when a fresh
         // advertisement was available. Advertisement-less devices start on the autoConnect path.
-        // The outer reconnect loop (BleRadioTransport) owns the macro retry budget — see class kdoc.
         repeat(2) {
-            if (p.state.value is State.Connected) return
+            if (p.state.value is State.Connected) return@repeat
             autoConnect =
                 try {
                     connectionScope?.let { oldScope ->
@@ -190,18 +239,19 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
                         }
                         oldScope.coroutineContext.job.cancel()
                     }
-                    connectionScope = p.connect()
+                    connectionScope = asException { p.connect() }
                     false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception) {
+                    connectFailure = e
                     if (autoConnect) {
                         // Already on the autoConnect path and still failing: surface a clear Disconnected
-                        // and let the outer reconnect loop (BleRadioTransport) own the macro retry budget.
+                        // and let the caller own the macro retry budget.
                         Logger.w {
                             "[${device.address.anonymize()}] autoConnect also failed; deferring to outer reconnect loop"
                         }
-                        _connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.ConnectionFailed))
+                        connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.ConnectionFailed))
                         throw e
                     }
                     Logger.d { "[${device.address.anonymize()}] Direct connect failed, falling back to autoConnect" }
@@ -214,11 +264,12 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
         // would have kept iterating; the bounded loop defers to the outer reconnect policy.
         // Guard against false-positive Connected by verifying state here.
         if (p.state.value !is State.Connected) {
-            _connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.ConnectionFailed))
+            connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.ConnectionFailed))
             throw NotConnectedException(
                 "Failed to establish connection after bounded attempts (state=${p.state.value})",
             )
         }
+        writeLengthAtConnect = p.queryMaxWriteLength()?.coerceAtMost(MAX_ATTRIBUTE_LENGTH)
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
@@ -233,15 +284,16 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
     } catch (e: CancellationException) {
         // External cancellation (scope closed) — must propagate.
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        connectFailure = e
         BleConnectionState.Disconnected(DisconnectReason.ConnectionFailed)
     }
 
     override suspend fun disconnect() = withContext(NonCancellable) {
         // Emit Disconnected before cancelling stateJob so downstream collectors see the
         // state transition. If we cancel stateJob first, the peripheral's state flow
-        // emission of Disconnected is never forwarded to _connectionState.
-        _connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.LocalDisconnect))
+        // emission of Disconnected is never forwarded to connectionState.
+        connectionState.emit(BleConnectionState.Disconnected(DisconnectReason.LocalDisconnect))
 
         stateJob?.cancel()
         stateJob = null
@@ -253,13 +305,14 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
         val owned = peripheral
         safeClosePeripheral("disconnect")
         peripheral = null
+        writeLengthAtConnect = null
         connectionScope = null
 
         if (owned != null && ActiveBleConnection.active?.peripheral === owned) {
             ActiveBleConnection.active = null
         }
 
-        _deviceFlow.emit(null)
+        device = null
     }
 
     // The caller's own cancellation is rethrown by ensureActive(); only a dead connection scope becomes
@@ -303,11 +356,25 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
         }
     }
 
-    override fun maximumWriteValueLength(writeType: BleWriteType): Int? = peripheral?.negotiatedMaxWriteLength()
+    override suspend fun discoveredServices(timeout: Duration): List<BleServiceInfo> {
+        val p = peripheral ?: error("Not connected")
+        return withTimeout(timeout) { p.services.first { it != null } }
+            .orEmpty()
+            .map { service ->
+                BleServiceInfo(
+                    uuid = service.serviceUuid,
+                    characteristics =
+                    service.characteristics.map {
+                        bleCharacteristicInfo(it.characteristicUuid, it.properties.value)
+                    },
+                )
+            }
+    }
+
+    override fun maximumWriteValueLength(writeType: BleWriteType): Int? =
+        peripheral?.negotiatedMaxWriteLength(writeLengthAtConnect)
 
     override fun requestHighConnectionPriority(): Boolean = peripheral?.requestHighConnectionPriority() == true
-
-    override fun requestBalancedConnectionPriority(): Boolean = peripheral?.requestBalancedConnectionPriority() == true
 
     override fun invalidateServiceCache(): Boolean = peripheral?.refreshGattCache() == true
 
@@ -317,12 +384,12 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
     }
 
     /**
-     * Safely disconnects and closes the current [peripheral], logging any failures.
+     * Safely disconnects and releases the current [peripheral], logging any failures.
      *
-     * Kable requires `close()` to release broadcast receivers on Android (Kable issue #359). Separate try/catch blocks
-     * ensure `close()` always runs even if `disconnect()` throws.
+     * [release] closes the peripheral everywhere but web (see its actuals). Separate try/catch blocks ensure it always
+     * runs even if `disconnect()` throws.
      */
-    // Teardown under NonCancellable: close() must run whatever disconnect() throws, cancellation included.
+    // Teardown under NonCancellable: release() must run whatever disconnect() throws, cancellation included.
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
     private suspend fun safeClosePeripheral(tag: String) {
         try {
@@ -334,9 +401,22 @@ class KableBleConnection(private val scope: CoroutineScope, private val loggingC
             Logger.w(e) { "[$tag] Failed to disconnect peripheral" }
         }
         try {
-            peripheral?.close()
+            peripheral?.release()
         } catch (e: Exception) {
-            Logger.w(e) { "[$tag] Failed to close peripheral" }
+            Logger.w(e) { "[$tag] Failed to release peripheral" }
         }
     }
 }
+
+/**
+ * What a characteristic can do, from its GATT Characteristic Properties bits (Bluetooth Core Vol 3 Part G 3.3.1.1),
+ * which Kable's `Characteristic.Properties.value` carries on every platform.
+ */
+internal fun bleCharacteristicInfo(uuid: Uuid, gattProperties: Int) = BleCharacteristicInfo(
+    uuid = uuid,
+    notifies = (gattProperties and GATT_PROPERTY_NOTIFY) != 0,
+    writesWithoutResponse = (gattProperties and GATT_PROPERTY_WRITE_WITHOUT_RESPONSE) != 0,
+)
+
+private const val GATT_PROPERTY_WRITE_WITHOUT_RESPONSE = 0x04
+private const val GATT_PROPERTY_NOTIFY = 0x10

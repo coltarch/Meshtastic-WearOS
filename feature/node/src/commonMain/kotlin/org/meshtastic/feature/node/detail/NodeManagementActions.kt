@@ -16,25 +16,31 @@
  */
 package org.meshtastic.feature.node.detail
 
+import androidx.compose.material3.Text
 import co.touchlab.kermit.Logger
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
-import org.koin.core.annotation.Single
+import org.jetbrains.compose.resources.pluralStringResource
 import org.meshtastic.core.common.util.handledLaunch
 import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
+import org.meshtastic.core.model.normalizeDisplayName
 import org.meshtastic.core.repository.LocalNodeUnavailableException
 import org.meshtastic.core.repository.NodeRepository
-import org.meshtastic.core.repository.PacketQueueRejectedException
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioController
+import org.meshtastic.core.repository.RadioRequestRejectedException
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.UiText
 import org.meshtastic.core.resources.favorite
 import org.meshtastic.core.resources.favorite_add
 import org.meshtastic.core.resources.favorite_remove
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.ignore
 import org.meshtastic.core.resources.ignore_add
 import org.meshtastic.core.resources.ignore_remove
@@ -43,13 +49,15 @@ import org.meshtastic.core.resources.mute_notifications
 import org.meshtastic.core.resources.mute_remove
 import org.meshtastic.core.resources.remove
 import org.meshtastic.core.resources.remove_node_text
+import org.meshtastic.core.resources.remove_nodes_text
 import org.meshtastic.core.resources.unmute
 import org.meshtastic.core.ui.util.AlertManager
 import org.meshtastic.core.ui.util.SnackbarManager
 
-@Single
-open class NodeManagementActions
-constructor(
+@Suppress("TooManyFunctions") // One method per node action.
+@SingleIn(AppScope::class)
+@Inject
+open class NodeManagementActions(
     private val nodeRepository: NodeRepository,
     private val radioController: RadioController,
     private val alertManager: AlertManager,
@@ -67,17 +75,30 @@ constructor(
         )
     }
 
+    /** One alert for the batch: [AlertManager] holds a single alert, so per-node requests replace each other. */
+    open fun requestRemoveNodes(scope: CoroutineScope, nodes: List<Node>) {
+        if (nodes.isEmpty()) return
+        if (nodes.size == 1) return requestRemoveNode(scope, nodes.single())
+        alertManager.showAlert(
+            titleRes = Res.string.remove,
+            composableMessage = { Text(pluralStringResource(Res.plurals.remove_nodes_text, nodes.size, nodes.size)) },
+            onConfirm = { launchRadioMutation(scope, "removeNodes") { nodes.forEach { removeNode(it.num) } } },
+        )
+    }
+
     open suspend fun removeNode(nodeNum: Int) {
         Logger.i { "Removing node '$nodeNum'" }
-        val packetId = radioController.generatePacketId()
-        radioController.removeByNodenum(packetId, nodeNum)
+        radioController.removeByNodenum(nodeNum)
         nodeRepository.deleteNode(nodeNum)
     }
 
     open fun requestIgnoreNode(scope: CoroutineScope, node: Node) {
         scope.launch {
             val message =
-                getString(if (node.isIgnored) Res.string.ignore_remove else Res.string.ignore_add, node.user.long_name)
+                getStringSuspend(
+                    if (node.isIgnored) Res.string.ignore_remove else Res.string.ignore_add,
+                    node.effectiveLongName,
+                )
             alertManager.showAlert(
                 titleRes = Res.string.ignore,
                 message = message,
@@ -93,7 +114,10 @@ constructor(
     open fun requestMuteNode(scope: CoroutineScope, node: Node) {
         scope.launch {
             val message =
-                getString(if (node.isMuted) Res.string.mute_remove else Res.string.mute_add, node.user.long_name)
+                getStringSuspend(
+                    if (node.isMuted) Res.string.mute_remove else Res.string.mute_add,
+                    node.effectiveLongName,
+                )
             alertManager.showAlert(
                 titleRes = if (node.isMuted) Res.string.unmute else Res.string.mute_notifications,
                 message = message,
@@ -109,9 +133,9 @@ constructor(
     open fun requestFavoriteNode(scope: CoroutineScope, node: Node) {
         scope.launch {
             val message =
-                getString(
+                getStringSuspend(
                     if (node.isFavorite) Res.string.favorite_remove else Res.string.favorite_add,
-                    node.user.long_name,
+                    node.effectiveLongName,
                 )
             alertManager.showAlert(
                 titleRes = Res.string.favorite,
@@ -139,10 +163,10 @@ constructor(
                     true
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: PacketQueueRejectedException) {
+                } catch (e: RadioRequestRejectedException) {
                     showNodeRequestFailure(
                         e,
-                        "Node management operation '$operation' rejected by outbound packet queue",
+                        "Node management operation '$operation' rejected by the radio session",
                         snackbarManager,
                         resolveUiText,
                     )
@@ -163,5 +187,13 @@ constructor(
     open suspend fun setNodeNotes(nodeNum: Int, notes: String) {
         val failure = safeCatching { nodeRepository.setNodeNotes(nodeNum, notes) }.exceptionOrNull()
         if (failure != null) Logger.e(failure) { "Set node notes error" }
+    }
+
+    open suspend fun setNodeDisplayName(nodeNum: Int, displayName: String) {
+        val failure = safeCatching {
+            nodeRepository.setNodeDisplayName(nodeNum, normalizeDisplayName(displayName))
+        }
+            .exceptionOrNull()
+        if (failure != null) Logger.e(failure) { "Set node display name error" }
     }
 }

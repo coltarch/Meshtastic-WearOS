@@ -1,7 +1,7 @@
 ---
 title: Метрики ноды
 nav_order: 5
-last_updated: 2026-09-28
+last_updated: 2026-12-03
 description: Панели телеметрии для каждой ноды mesh-сети — состояние устройства, датчики окружающей среды, качество воздуха, качество сигнала, питание, трассировка и история местоположения.
 aliases:
   - metrics
@@ -18,7 +18,7 @@ aliases:
 
 1. Перейдите в раздел **Ноды**.
 2. Нажмите на ноду, которую хотите просмотреть.
-3. Scroll to the **Telemetry** section and find the category you want — **Signal Quality**, **Device Metrics**, **Environment Metrics**, **Air-Quality Metrics**, **Power Metrics**, **Position**, and the rest.
+3. Перейди в раздел "Телеметрия" и найди нужную категорию — "Качество сигнала", "Метрики устройства", "Метрики окружающей среды", "Метрики качества воздуха", "Метрики мощности", "Местоположение" и все остальное.
 4. Нажми кнопку обновления в строке, чтобы получить от ноды свежие данные. Кнопка с графиком рядом с ним открывает историю по этой категории и появляется после того, как узел отправит данные такого рода.
 
 ![Сведения о ноде — локальное устройство](../../assets/screenshots/nodes_detail_local.png)
@@ -33,17 +33,17 @@ aliases:
 
 Основная информация о работе, сообщаемая каждой нодой:
 
-| Метрическая    | Описание                                                 |
-| -------------- | -------------------------------------------------------- |
-| Уровень заряда | Текущий процент заряда батареи                           |
-| Напряжение     | Показания напряжения батареи                             |
-| ChUtil         | Процент использованного местного эфирного времени        |
-| AirUtil        | Percentage of the last hour this node spent transmitting |
-| Аптайм         | Время с момента последней перезагрузки                   |
+| Метрическая    | Описание                                                     |
+| -------------- | ------------------------------------------------------------ |
+| Уровень заряда | Текущий процент заряда батареи                               |
+| Напряжение     | Показания напряжения батареи                                 |
+| ChUtil         | Процент использованного местного эфирного времени            |
+| AirUtil        | Процент за последний час, затраченный этой нодой на передачу |
+| Аптайм         | Время с момента последней перезагрузки                       |
 
-Device Metrics has no cards on the node detail screen. Use the chart button on its row to open the Device Metrics screen, where battery level, voltage, ChUtil, and AirUtil are plotted over time and every reading — uptime included — is listed with its timestamp underneath. Pick a time frame at the top of the screen, and use the save icon in the app bar to export the visible history as CSV.
+Метрики устройства не имеют карт на экране детализации ноды. Используй кнопку "График" в соответствующей строке, чтобы открыть экран "Метрики устройства", на котором отображаются уровень заряда батареи, напряжение, ChUtil, и AirUtil с течением времени, а каждое показание, включая время безотказной работы, отображается с отметкой времени под ним. Выбери интервал времени в верхней части экрана и используй значок сохранения на панели приложений, чтобы экспортировать видимую историю в формате CSV.
 
-> 💡 **Tip:** Where a category does show cards — Environment, Air Quality, and Power — touch & hold a card to copy its value to the clipboard. На экране с диаграммой для масштабирования оси времени используй жест «щипок».
+> 💡 \*\* Совет:\*\* Где в категории отображаются карточки — Окружающая среда, качество воздуха и питание, — коснись и удерживай карточку, чтобы скопировать ее значение в буфер обмена. На экране с диаграммой для масштабирования оси времени используй жест «щипок».
 
 ## Метрики окружения
 
@@ -57,11 +57,23 @@ Device Metrics has no cards on the node detail screen. Use the chart button on i
 | Сопротивление газа                        | BME680                |
 | IAQ (Качества воздуха) | BME680                |
 
-Environment metrics are charted over time — temperature, humidity, and pressure each get their own line chart with the measurement unit displayed on the Y axis.
+Метрики окружающей среды отображаются на графике с течением времени, по одному графику на единицу измерения, в виде совокупности: температура, влажность, давление, и каждый другой пользователь, читающий отчеты ноды, получает свой собственный график с единицей измерения по оси Y. Влажность воздуха и почвы колеблется от 0 до 100%. Объект без данных не получает диаграммы.
 
-Индекс **IAQ (качество воздуха в помещении)** датчика BME680 представляет собой единое значение от 0 до 500+, полученное на основе сопротивления газа, и отображается на цветовой шкале от **"Отлично"** до **"Опасно загрязнён"**:
+BME680 **IAQ (качество воздуха в помещении)** представляет собой единое значение от 0 до 500+, полученное на основе сопротивления газа, показанное по семидиапазонной шкале. Каждый диапазон имеет свой цвет и этикетку:
 
-![Шкала индекса IAQ от Отлично до Опасно загрязнён](../../assets/screenshots/node-metrics_iaq_scale.png)
+| Относительное качество воздуха в помещении | Метка                    |
+| ------------------------------------------ | ------------------------ |
+| 0–50                                       | Отлично                  |
+| 51–100                                     | Хороший                  |
+| 101–150                                    | Слегка загрязненный      |
+| 151–200                                    | Умеренно загрязненный    |
+| 201–250                                    | Сильно загрязнённый      |
+| 251–350                                    | Сильно загрязнённый      |
+| 351 и выше                                 | Чрезвычайно загрязненный |
+
+On a node's detail screen the **IAQ** tile shows the value with its band label, such as **120 (Lightly Polluted)**, in the band's color.
+
+![Легенда IAQ содержит семь диапазонов с их цветами](../../assets/screenshots/node-metrics_iaq_scale.png)
 
 > 💡 **Совет:** Для получения метрик окружающей среды к удалённой ноде должен быть подключён датчик. Не все ноды передают данные об окружающей среде. См. [Телеметрия и датчики](telemetry-and-sensors) для получения полного списка поддерживаемых датчиков.
 
@@ -69,17 +81,17 @@ Environment metrics are charted over time — temperature, humidity, and pressur
 
 Качество воздуха — это отдельный экран метрик для нод, оснащённых датчиком взвешенных частиц и/или CO₂. Этот **экран отделён от показателя IAQ датчика BME680**, отображаемого в разделе "Метрики окружающей среды" — IAQ представляет собой единый индекс, основанный на сопротивлении газа, тогда как экран качества воздуха показывает графики исходных измерений взвешенных частиц и CO₂.
 
-| Метрическая           | Единица    | Описание                                                                                                                                                                                                                                     |
-| --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PM1.0 | мкг/м³     | Взвешенные частицы размером до 1,0 микрона                                                                                                                                                                                                   |
-| PM2.5 | мкг/м³     | Взвешенные частицы размером до 2,5 микрона                                                                                                                                                                                                   |
-| PM10                  | мкг/м³     | Взвешенные частицы размером до 10 микронов                                                                                                                                                                                                   |
-| AQI                   | Индекс EPA | EPA **NowCast** AQI computed from the node's recent PM2.5 history, with a color-coded severity label. Отображается рядом с PM2.5, как только накопится достаточно показаний. |
-| CO₂                   | ppm        | Концентрация углекислого газа                                                                                                                                                                                                                |
-| Температура CO₂       | °C / °F    | Температура, сообщаемая самим датчиком CO₂ (например, SCD4x)                                                                                                                                                              |
-| Влажность CO₂         | %          | Относительная влажность, сообщаемая датчиком CO₂                                                                                                                                                                                             |
+| Метрическая           | Единица    | Описание                                                                                                                                                                                                                                                       |
+| --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PM1.0 | мкг/м³     | Взвешенные частицы размером до 1,0 микрона                                                                                                                                                                                                                     |
+| PM2.5 | мкг/м³     | Взвешенные частицы размером до 2,5 микрона                                                                                                                                                                                                                     |
+| PM10                  | мкг/м³     | Взвешенные частицы размером до 10 микронов                                                                                                                                                                                                                     |
+| AQI                   | Индекс EPA | EPA \*\* NowCast\*\* AQI, рассчитанный на основе последней истории ноды PM2.5, с цветовой маркировкой уровня опасности. Отображается рядом с PM2.5, как только накопится достаточно показаний. |
+| CO₂                   | ppm        | Концентрация углекислого газа                                                                                                                                                                                                                                  |
+| Температура CO₂       | °C / °F    | Температура, сообщаемая самим датчиком CO₂ (например, SCD4x)                                                                                                                                                                                |
+| Влажность CO₂         | %          | Относительная влажность, сообщаемая датчиком CO₂                                                                                                                                                                                                               |
 
-CO₂ readings are color-coded by severity so you can read air quality at a glance:
+Показания CO₂ окрашены по уровню опасности, чтобы качество воздуха можно было легко оценить с первого взгляда:
 
 | Диапазон    | Диапазон CO₂ (ppm) | Цвет          |
 | ----------- | ------------------------------------- | ------------- |
@@ -91,14 +103,14 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 
 ![Показания качества воздуха с цветовой кодировкой уровня CO₂](../../assets/screenshots/node-metrics_air_quality.png)
 
-Кнопка журнала/метрик качества воздуха появляется на экране сведений о ноде **только в том случае, если нода передала телеметрию о качестве воздуха**. В режиме просмотра качества воздуха ты можешь:
+Строка **Показатели качества воздуха** всегда отображается на экране детализации ноды; ее кнопка диаграммы появляется после того, как нода сообщает о телеметрии качества воздуха. В режиме просмотра качества воздуха ты можешь:
 
-- Выбрать **временной интервал** для графиков.
+- Выбрать **временной интервал** для графиков. Показатели концентрации твердых частиц масштабируются по одной оси, поэтому нулевые значения остаются видимыми, а CO₂ имеет свою собственную ось справа, поэтому они не могут быть сглажены.
 - Фильтровать с помощью **кнопок метрик** — отображаются только те метрики, по которым есть данные.
 - **Обновить / запросить** последнюю телеметрию о качестве воздуха.
 - **Экспортировать в CSV** для анализа в электронных таблицах.
 
-> 💡 **Совет:** Для получения метрик качества воздуха на удалённой ноде должен быть установлен совместимый датчик. См. [Телеметрия и датчики](telemetry-and-sensors) для получения информации о поддерживаемом оборудовании.
+См. [Телеметрия и датчики](telemetry-and-sensors) для получения информации о поддерживаемом оборудовании.
 
 ## Качество сигнала
 
@@ -109,24 +121,23 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 | Сигнал/шум                | Отношение сигнал/шум (SNR) (чем выше, тем лучше)                        |
 | RSSI                      | Индикатор уровня принимаемого сигнала (Rssi) (чем ближе к 0, тем лучше) |
 | Уровень собственных шумов | Местный фоновый радиочастотный шум в дБм (чем более отрицательное значение, тем тише)      |
-| Количество хопов          | Количество хопов в mesh-сети для последнего сообщения                                                         |
 
 ### Оценка качества сигнала
 
-Качество сигнала оценивается по **SNR относительно минимального уровня демодуляции активного пресета LoRa-модема**, а не по фиксированным порогам — конкретное значение SNR означает разное на разных пресетах (например, −15 дБ нормально для LongSlow, но неприемлемо для ShortFast). When RSSI and a noise-floor reading are both available, the app also rates their difference against the preset limit and uses the worse rating. В противном случае RSSI отображается только на экране. In the table, _limit_ is the preset's SNR limit.
+Signal quality is rated from **SNR relative to your radio's demodulation floor** (its modem preset's, or its spreading factor's on custom LoRa settings), not from fixed thresholds — a given SNR means different things on different presets (for example, −16 dB rates Good on Long Fast but None on Short Fast). When RSSI and a noise-floor reading are both available, the app also rates their difference against the same limit and uses the worse rating. В противном случае RSSI отображается только на экране. In the table, _limit_ is that SNR limit.
 
 | Качество    | Критерии                         |
 | ----------- | -------------------------------- |
-| Хороший     | SNR выше предела пресета         |
+| Хороший     | SNR выше предела                 |
 | Средний     | менее чем на 5,5 дБ ниже предела |
 | Плохой      | от 5,5 до 7,5 дБ ниже предела    |
 | Отсутствует | более чем на 7,5 дБ ниже предела |
 
 См. [Понимание измерителя сигнала](signal-meter) для полного объяснения.
 
-Локальная статистика твоего подключённого радио также отображается в разделе "Качество сигнала", когда она доступна. Эти журналы включают уровень шума, счётчики трафика, счётчики ретрансляций, количество нод в сети и время работы радио. График уровня шума использует пунктирную опорную линию на уровне -85 дБм, чтобы помочь определить загруженность радиоэфира.
+Local Stats from your connected node are also shown in Signal Quality when available. These logs include noise floor, traffic counters, relay counters, online node counts, and uptime. The noise floor chart uses a dashed reference line at −85 dBm to help identify a busy RF environment.
 
-- **Request** — ask the connected radio for a fresh Local Stats telemetry report
+- **Request** — ask the connected node for a fresh Local Stats telemetry report
 - **Clear** — remove Local Stats logs for that node
 - **Save** — export the visible Local Stats history as CSV
 
@@ -139,34 +150,45 @@ CO₂ readings are color-coded by severity so you can read air quality at a glan
 | Напряжение  | Per-channel voltage reading    |
 | Ток         | Per-channel draw, in milliamps |
 
-The node detail screen shows cards for channels 1 to 3. Use the chart button on the **Power Metrics** row to open the chart screen, which lists a chip for every channel that reported data — up to eight — and charts the one you select. Use the label field under the chips to give a channel a name of your own, such as Solar or Battery. The app does not derive a wattage figure from voltage and current.
+The node detail screen shows a card for every channel that reported data, up to eight, under the name you gave the channel or **Channel** _N_. A channel that reported only voltage or only current shows only that reading. The chart button on the **Power Metrics** row opens the chart screen. It lists a chip for every channel that reported data, up to eight, and charts the one you select. Use the label field under the chips to give a channel a name of your own, such as Solar or Battery. The app does not derive a wattage figure from voltage and current.
 
 ## Трассировка маршрута
 
 Трассировка показывает путь сообщения через mesh-сеть:
 
-1. From the node detail screen's **Telemetry** section, tap the refresh button on the **Traceroute** row. You cannot traceroute your own node, and the button accepts one request every 30 seconds.
-2. Приложение отправляет запрос трассировки целевой ноде.
+1. From the node detail screen's **Telemetry** section, tap the refresh button on the **Traceroute** row. You cannot traceroute your own node. The app sends at most one traceroute every 30 seconds, to any node, and **Trace Route** in the node list's touch & hold menu shares that cooldown.
+2. Приложение отправляет запрос трассировки целевой ноде. The request reads **Waiting for response** in the history until it settles.
 3. Results show each hop with its SNR.
+
+The ring on the traceroute button shows the seconds left until the next request is allowed, and the node list's **Trace Route** reads **Trace Route in** _N_ **s** over the same wait.
 
 ### Чтение результатов трассировки
 
-A traceroute is a round trip, so each saved result carries a hop count in each direction, **Forward Hops** and **Return Hops**, plus the **Round Trip** time in seconds. A result marked **Direct** reached the target with no relay in between. Tap a result to read the route traced toward the destination and the route traced back to you, with the SNR of every hop. That view offers **View on map**, which draws the same path, as long as the start and destination nodes have both shared a position.
+A traceroute is a round trip, so each saved result carries a hop count in each direction, **Forward Hops** and **Return Hops**, plus the **Round Trip** time in seconds. A result marked **Direct** reached the target with no relay in between. Tap a result to read the route traced toward the destination and the route traced back to you, with the SNR of every hop. That view offers **View on map**, which draws the same path with the route toward the destination solid and the route back to you dashed, as long as the start and destination nodes have both shared a position.
 
-A result marked **No Response** means the target never answered. It may be out of range, asleep, or configured not to reply. Wait for the 30-second cooldown to clear and try again; if it keeps failing, send a direct message first to confirm the node is reachable at all.
+A relay that didn't record itself in the route shows as **Unknown hop**, and a relay your node has no record of shows as its node ID, such as `!a1b2c3d4`. A hop whose node was last heard over MQTT is marked `(MQTT)`.
+
+The history also keeps traceroutes this app didn't request:
+
+- **Observed** marks a response from this node to a request made elsewhere, such as one started from your node's own screen. It has hop counts but no round-trip time, and its points on the chart are hollow rings.
+- **Traced by** _node_ marks a traceroute that node ran to yours. It shows the inbound route with the SNR of each hop, but no return route, no round-trip time, and no map, and it stays off the chart.
+
+A result marked **No Response** means the target didn't answer within two minutes, or the mesh reported that the request couldn't be delivered. Цель может быть вне зоны досягаемости, спать или настроена не отвечать. Wait for the 30-second cooldown to clear and try again; if it keeps failing, send a direct message first to confirm the node is reachable at all.
+
+A result marked **Rate limited** means your node refused the request because it sends one traceroute every 30 seconds. Дождись восстановления и повтори попытку.
 
 ## Журнал местоположения
 
-Исторические данные о местоположении для нод, которые делятся своими координатами:
+The chart button on the **Position** row opens the node's position history: its track on a map, and a list of every position report with latitude, longitude, satellites in view, altitude, speed, heading, and timestamp. Из панели приложений ты можешь:
 
-- GPS координаты
-- Высота
-- Скорость (при движении)
-- Временная метка для каждого отчёта о местоположении
+- **Экспорт GPX** для сохранения трека в файл GPX. Reports without a GPS fix are left out.
+- Сохранить список как CSV.
+- **Clear** the recorded track, after a confirmation. This can't be undone.
+- Ask a remote node for a fresh position.
 
 ## Информация об окружении
 
-Показывает, какие ноды данная нода может слышать напрямую — полезно для понимания топологии mesh-сети.
+Показывает, какие ноды данная нода может слышать напрямую — полезно для понимания топологии mesh-сети. The **Neighbor Info** row appears once that node's neighbor list has reached the app, or while the module is on for your connected node. Its log charts the neighbor count and mean SNR of each report, and lists each report and each request that got no answer. See [Local Mesh Discovery](discovery#neighbor-info) for turning the module on.
 
 ## Метрики хоста
 

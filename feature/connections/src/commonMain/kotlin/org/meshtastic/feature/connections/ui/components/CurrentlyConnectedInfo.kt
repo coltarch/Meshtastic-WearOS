@@ -50,6 +50,7 @@ import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.ble.BleConnectionState
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.disconnect
 import org.meshtastic.core.resources.rssi
@@ -111,6 +112,7 @@ fun CurrentlyConnectedInfo(
     modifier: Modifier = Modifier,
     bleDevice: DeviceListEntry.Ble? = null,
     onClickLora: () -> Unit = {},
+    onPrintLabel: (() -> Unit)? = null,
 ) {
     // Null until the first successful read: 0 dBm is the strongest value on this scale, not "unknown".
     var rssi by remember(bleDevice?.device?.address) { mutableStateOf<Int?>(null) }
@@ -154,7 +156,7 @@ fun CurrentlyConnectedInfo(
             NodeChip(node = node, onClick = { onNavigateToNodeDetails(it.num) })
 
             Column(modifier = Modifier.weight(1f, fill = true)) {
-                Text(text = node.user.long_name, style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(text = node.effectiveLongName, style = MaterialTheme.typography.titleMediumEmphasized)
 
                 text.firmwareVersion?.let { firmwareVersion ->
                     Text(
@@ -168,6 +170,8 @@ fun CurrentlyConnectedInfo(
         }
 
         text.loraSummary?.let { LoraRow(summary = it, onClick = onClickLora) }
+
+        onPrintLabel?.let { ConnectLabelButton(onClick = it) }
 
         DisconnectButton(onClick = onClickDisconnect, label = text.disconnectLabel)
     }

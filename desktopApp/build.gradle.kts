@@ -17,9 +17,14 @@
 
 import dev.detekt.gradle.Detekt
 import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
+import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
+import org.jetbrains.compose.desktop.tasks.AbstractJarsFlattenTask
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.meshtastic.buildlogic.configureGraphTasks
@@ -27,6 +32,8 @@ import org.meshtastic.buildlogic.kotlinWarningsAsErrors
 import org.meshtastic.buildlogic.maplibreDesktopRuntime
 import org.meshtastic.buildlogic.resolveVersionInfo
 import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import javax.inject.Inject
 
 plugins {
@@ -42,7 +49,7 @@ plugins {
     id("org.jetbrains.compose.hot-reload")
     alias(libs.plugins.meshtastic.detekt)
     alias(libs.plugins.meshtastic.spotless)
-    alias(libs.plugins.meshtastic.koin)
+    alias(libs.plugins.meshtastic.metro)
     alias(libs.plugins.meshtastic.kover)
     alias(libs.plugins.meshtastic.aboutlibraries)
     // Version-less because Mokkery is embedded in the convention-plugin classpath.
@@ -78,6 +85,8 @@ val buildConfigOutputDir = layout.buildDirectory.dir("generated/buildconfig")
 
 val generateBuildConfig =
     tasks.register<GenerateBuildConfigTask>("generateDesktopBuildConfig") {
+        group = "build"
+        description = "Generate Meshtastic Desktop build configuration."
         content.set(
             """
             |package org.meshtastic.desktop
@@ -123,6 +132,37 @@ kotlin {
 // Exclude generated Compose resource files from detekt analysis
 tasks.withType<Detekt>().configureEach { exclude("**/generated/**") }
 
+// The MCP server reads only the `meshtastic.mcp.port` system property; developer run tasks translate
+// MESHTASTIC_MCP_PORT into it so a packaged app never reads the environment.
+class McpPortArgumentProvider(@get:Input @get:Optional val port: String?) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOfNotNull(port?.let { "-Dmeshtastic.mcp.port=$it" })
+}
+
+tasks.withType<JavaExec>().configureEach {
+    jvmArgumentProviders.add(McpPortArgumentProvider(providers.environmentVariable("MESHTASTIC_MCP_PORT").orNull))
+}
+
+// Signed dependency jars (BouncyCastle) keep their META-INF signature files after ProGuard rewrites their classes or
+// the uber jar merges them, and the JVM then rejects the jar. Homebrew, Flatpak and the release installers ship these.
+object JarSignatures {
+    private val signatureFile = Regex(""".*\.(SF|RSA|DSA|EC)""", RegexOption.IGNORE_CASE)
+
+    fun strip(jar: File) = FileSystems.newFileSystem(jar.toPath()).use { fs ->
+        val metaInf = fs.getPath("META-INF")
+        if (Files.isDirectory(metaInf)) {
+            Files.list(metaInf).use { entries ->
+                entries.filter { signatureFile.matches(it.fileName.toString()) }.toList().forEach(Files::delete)
+            }
+        }
+    }
+}
+
+tasks.withType<AbstractJarsFlattenTask>().configureEach { doLast { JarSignatures.strip(flattenedJar.get().asFile) } }
+
+tasks.withType<AbstractProguardTask>().configureEach {
+    doLast { destinationDir.get().asFile.listFiles { f -> f.extension == "jar" }?.forEach(JarSignatures::strip) }
+}
+
 compose.desktop {
     application {
         mainClass = "org.meshtastic.desktop.MainKt"
@@ -150,9 +190,10 @@ compose.desktop {
                 .asFile
                 .absolutePath
 
+        // No -Xmx: the JVM's default max heap is a quarter of the machine's RAM. A fixed cap above
+        // physical RAM lets the heap outgrow a small board and the kernel kills the app.
         val desktopJvmArgs =
             listOf(
-                "-Xmx2G",
                 // maplibre-compose's desktop renderer reaches native code through the FFM API,
                 // which refuses to load without this. Omitting it fails at first map composition,
                 // not at startup, so the map tab would simply be blank.
@@ -171,6 +212,9 @@ compose.desktop {
             isEnabled.set(true)
             obfuscate.set(false) // Open-source project — obfuscation adds no value
             optimize.set(true)
+            // One jar keeps the Linux jpackage launcher's data under PIPE_BUF: JDK 25/26 launchers read it from a pipe
+            // with one unchecked read() and crash on a short read (JDK-8380085, fixed in JDK 27 only).
+            joinOutputJars.set(true)
             configurationFiles.from(
                 // Isolated Projects forbids reaching into the root project via rootProject.file().
                 isolated.rootProject.projectDirectory.file("config/proguard/shared-rules.pro").asFile,
@@ -199,7 +243,6 @@ compose.desktop {
             )
 
             // Default JVM arguments for the packaged application
-            // Increase max heap size to prevent OOM issues on complex maps/data
             jvmArgs(*desktopJvmArgs.toTypedArray())
 
             // App Icon & OS Specific Configurations
@@ -310,6 +353,9 @@ abstract class RewriteDebDependencyNames : Action<Task> {
     private val dependencyLine = Regex("^(?:Depends|Pre-Depends|Recommends):.*$", RegexOption.MULTILINE)
     private val t64Suffix = Regex("(lib[a-z0-9.+-]*)t64(?=[,( ]|$)")
     private val t64Survivor = Regex("\\blib[a-z0-9.+-]*t64\\b")
+    private val dependsLine = Regex("^Depends:.*$", RegexOption.MULTILINE)
+    private val recommendsLine = Regex("^Recommends:.*$", RegexOption.MULTILINE)
+    private val emojiFont = "fonts-noto-color-emoji"
 
     override fun execute(task: Task) {
         val debs = (task as AbstractJPackageTask).destinationDir.get().asFile.listFiles { f -> f.extension == "deb" }
@@ -327,16 +373,28 @@ abstract class RewriteDebDependencyNames : Action<Task> {
                 }
             val survivor = dependencyLine.findAll(rewritten).firstOrNull { t64Survivor.containsMatchIn(it.value) }
             check(survivor == null) { "t64 dependency name survived the rewrite in ${deb.name}: ${survivor?.value}" }
-            control.writeText(rewritten)
+            control.writeText(withEmojiFont(rewritten))
             execOps.exec { commandLine("dpkg-deb", "-b", "--root-owner-group", work.absolutePath, deb.absolutePath) }
-            task.logger.lifecycle("Rewrote t64 dependency names in ${deb.name}")
+            task.logger.lifecycle("Rewrote t64 dependency names and recommended $emojiFont in ${deb.name}")
         } finally {
             fileOps.delete { delete(work) }
         }
     }
+
+    // Emoji are drawn from the system's fonts, and a minimal desktop such as Raspberry Pi OS has no
+    // color emoji font, so every emoji renders as a box. Recommends, so installing without it still works.
+    private fun withEmojiFont(control: String): String = when {
+        emojiFont in control -> control
+        recommendsLine.containsMatchIn(control) -> recommendsLine.replace(control) { "${it.value}, $emojiFont" }
+        else -> dependsLine.replace(control) { "${it.value}\nRecommends: $emojiFont" }
+    }
 }
 
 tasks.withType<AbstractJPackageTask>().configureEach {
+    if (targetFormat == TargetFormat.Deb || targetFormat == TargetFormat.Rpm) {
+        // The CMP plugin reads the same variant's app image without declaring it, which Gradle 9.9 rejects.
+        dependsOn(if (name.contains("Release")) "packageReleaseAppImage" else "packageAppImage")
+    }
     if (targetFormat == TargetFormat.Deb) {
         doLast(objects.newInstance<RewriteDebDependencyNames>())
     }
@@ -372,6 +430,7 @@ dependencies {
     implementation(projects.core.ble)
 
     // Feature modules (JVM variants for real composable wiring)
+    implementation(projects.appShell)
     implementation(projects.feature.settings)
     implementation(projects.feature.docs)
     implementation(projects.feature.node)
@@ -409,9 +468,8 @@ dependencies {
     implementation(libs.jetbrains.lifecycle.viewmodel.compose)
     implementation(libs.jetbrains.lifecycle.runtime.compose)
 
-    // Koin DI
-    implementation(libs.koin.core)
-    implementation(libs.koin.compose.viewmodel)
+    // Metro DI
+    implementation(libs.metrox.viewmodel.compose)
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.swing)
@@ -424,6 +482,12 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.serialization.kotlinx.json)
+
+    // Debug-only agent MCP server (mcp/DesktopMcpServer.kt); the SDK ships no Ktor engine. The BOM lifts the
+    // server modules the SDK pins to an older Ktor onto the repo's Ktor.
+    implementation(platform(libs.ktor.bom))
+    implementation(libs.mcp.kotlin.sdk.server)
+    implementation(libs.ktor.server.cio)
 
     implementation(libs.androidx.paging.common)
     implementation(libs.androidx.datastore.preferences)
@@ -440,7 +504,6 @@ dependencies {
 
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(projects.core.testing)
-    testImplementation(libs.koin.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(kotlin("test"))
 }

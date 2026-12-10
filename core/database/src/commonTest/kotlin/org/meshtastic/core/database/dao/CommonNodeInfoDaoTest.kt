@@ -42,12 +42,7 @@ abstract class CommonNodeInfoDaoTest {
             myNodeNum = 42424242,
             model = "TBEAM",
             firmwareVersion = "2.5.0",
-            couldUpdate = false,
-            shouldUpdate = false,
-            currentPacketId = 1L,
-            messageTimeoutMsec = 300000,
             minAppVersion = 1,
-            maxChannels = 8,
             hasWifi = false,
         )
 
@@ -94,6 +89,44 @@ abstract class CommonNodeInfoDaoTest {
     }
 
     @Test
+    fun installConfigRestsRowsTheRadioNoLongerHoldsAtHeard() = runTest {
+        createDb()
+        val dropped =
+            NodeEntity(num = 1, user = User.Builder().also { it.id = "!1" }.build(), heardOnCurrentLora = false)
+        val held = NodeEntity(num = 2, user = User.Builder().also { it.id = "!2" }.build(), heardOnCurrentLora = false)
+        dao.upsert(dropped)
+        dao.upsert(held)
+
+        dao.installConfig(myNodeInfo, listOf(held.copy()))
+
+        assertTrue(assertNotNull(dao.getNodeByNum(1)).node.heardOnCurrentLora)
+        assertFalse(assertNotNull(dao.getNodeByNum(2)).node.heardOnCurrentLora)
+    }
+
+    @Test
+    fun installConfigKeepsTheDumpFlagWhenAnotherDumpRowSharesTheKey() = runTest {
+        createDb()
+        val key = ByteArray(32) { 7 }.toByteString()
+        fun node(num: Int) = NodeEntity(
+            num = num,
+            user =
+            User.Builder()
+                .also {
+                    it.id = "!$num"
+                    it.public_key = key
+                }
+                .build(),
+            heardOnCurrentLora = false,
+        )
+        dao.upsert(node(10))
+
+        // 11 is not crc32(key), so the stored 10 keeps the identity and is not migrated.
+        dao.installConfig(myNodeInfo, listOf(node(10), node(11)))
+
+        assertFalse(assertNotNull(dao.getNodeByNum(10)).node.heardOnCurrentLora)
+    }
+
+    @Test
     fun testNodeDBbyNum() = runTest {
         createDb()
         val node1 = NodeEntity(num = 1, user = User.Builder().also { wb -> wb.id = "!1" }.build())
@@ -114,6 +147,86 @@ abstract class CommonNodeInfoDaoTest {
         dao.deleteNode(1)
         val result = dao.getNodeByNum(1)
         assertEquals(null, result)
+    }
+
+    @Test
+    fun `setNodeDisplayName writes and clears the local name`() = runTest {
+        createDb()
+        dao.upsert(NodeEntity(num = 1, user = User.Builder().also { wb -> wb.id = "!1" }.build()))
+
+        dao.setNodeDisplayName(1, "Mine")
+        assertEquals("Mine", dao.getNodeByNum(1)?.node?.displayName)
+
+        dao.setNodeDisplayName(1, "")
+        assertEquals("", dao.getNodeByNum(1)?.node?.displayName)
+    }
+
+    @Test
+    fun `alpha sort orders by the display name when one is set`() = runTest {
+        createDb()
+        fun entity(num: Int, longName: String, displayName: String = "") = NodeEntity(
+            num = num,
+            user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!$num"
+                    wb.long_name = longName
+                    wb.short_name = "n$num"
+                }
+                .build(),
+            displayName = displayName,
+        )
+        dao.putAll(listOf(entity(1, "Alpha", displayName = "Zulu"), entity(2, "Bravo"), entity(3, "Charlie")))
+
+        val order = dao.getNodes("alpha", true, false, -1).first().map { it.node.num }
+        assertEquals(listOf(2, 3, 1), order)
+    }
+
+    @Test
+    fun `an incoming node without a display name keeps the stored one`() = runTest {
+        createDb()
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!1"
+                    wb.long_name = "Broadcast"
+                    wb.hw_model = org.meshtastic.proto.HardwareModel.TBEAM
+                }
+                .build()
+        dao.upsert(NodeEntity(num = 1, user = user, displayName = "Mine"))
+
+        dao.upsert(NodeEntity(num = 1, user = user.newBuilder().also { wb -> wb.long_name = "Renamed" }.build()))
+
+        val stored = dao.getNodeByNum(1)?.node
+        assertEquals("Renamed", stored?.longName)
+        assertEquals("Mine", stored?.displayName)
+    }
+
+    @Test
+    fun `a placeholder upsert keeps the stored display name`() = runTest {
+        createDb()
+        val known =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!1"
+                    wb.long_name = "Broadcast"
+                    wb.hw_model = org.meshtastic.proto.HardwareModel.TBEAM
+                }
+                .build()
+        dao.upsert(NodeEntity(num = 1, user = known, displayName = "Mine"))
+
+        val placeholder =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!1"
+                    wb.long_name = "Meshtastic 0001"
+                }
+                .build()
+        dao.upsert(NodeEntity(num = 1, user = placeholder))
+
+        val stored = dao.getNodeByNum(1)?.node
+        assertEquals("Broadcast", stored?.longName)
+        assertEquals("Mine", stored?.displayName)
     }
 
     @Test

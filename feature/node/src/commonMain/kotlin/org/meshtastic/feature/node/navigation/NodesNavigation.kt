@@ -23,13 +23,14 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
-import org.koin.compose.viewmodel.koinViewModel
-import org.koin.core.parameter.parametersOf
 import org.meshtastic.core.navigation.ContactsRoute
+import org.meshtastic.core.navigation.MapRoute
 import org.meshtastic.core.navigation.NodeDetailRoute
 import org.meshtastic.core.navigation.NodesRoute
 import org.meshtastic.core.navigation.Route
@@ -57,9 +58,11 @@ import org.meshtastic.core.resources.remote_shell
 import org.meshtastic.core.resources.signal
 import org.meshtastic.core.resources.traceroute
 import org.meshtastic.core.ui.component.ScrollToTopEvent
+import org.meshtastic.core.ui.util.rememberMeshHudSupported
 import org.meshtastic.feature.node.compass.CompassViewModel
 import org.meshtastic.feature.node.detail.NodeDetailScreen
 import org.meshtastic.feature.node.detail.NodeDetailViewModel
+import org.meshtastic.feature.node.detail.NodeLiveUpdateViewModel
 import org.meshtastic.feature.node.metrics.AirQualityMetricsScreen
 import org.meshtastic.feature.node.metrics.DeviceMetricsScreen
 import org.meshtastic.feature.node.metrics.EnvironmentMetricsScreen
@@ -100,21 +103,24 @@ fun EntryProviderScope<NavKey>.nodesGraph(
 @Suppress("LongMethod")
 fun EntryProviderScope<NavKey>.nodeDetailGraph(backStack: NavBackStack<NavKey>) {
     entry<NodesRoute.NodeDetail>(metadata = { ListDetailSceneStrategy.detailPane() }) { args ->
-        val nodeDetailViewModel: NodeDetailViewModel = koinViewModel()
-        val compassViewModel: CompassViewModel = koinViewModel()
+        val nodeDetailViewModel: NodeDetailViewModel = assistedMetroViewModel()
+        val compassViewModel: CompassViewModel = metroViewModel()
         val destNum = args.destNum ?: 0
         NodeDetailScreen(
             nodeId = destNum,
             viewModel = nodeDetailViewModel,
             compassViewModel = compassViewModel,
+            openCompass = args.openCompass,
+            liveUpdateViewModel = metroViewModel<NodeLiveUpdateViewModel>(),
             navigateToMessages = { key -> backStack.add(ContactsRoute.Messages(key)) },
-            onNavigate = { route -> backStack.add(route) },
+            onNavigate = { route -> backStack.navigateFromNodeDetail(route) },
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
         )
     }
 
     entry<NodeDetailRoute.TracerouteLog>(metadata = { ListDetailSceneStrategy.extraPane() }) { args ->
-        val metricsViewModel = koinViewModel<MetricsViewModel> { parametersOf(args.destNum) }
+        val metricsViewModel =
+            assistedMetroViewModel<MetricsViewModel, MetricsViewModel.Factory> { create(args.destNum) }
         metricsViewModel.setNodeId(args.destNum)
 
         TracerouteLogScreen(
@@ -133,7 +139,8 @@ fun EntryProviderScope<NavKey>.nodeDetailGraph(backStack: NavBackStack<NavKey>) 
     }
 
     entry<NodeDetailRoute.TracerouteMap>(metadata = { ListDetailSceneStrategy.extraPane() }) { args ->
-        val metricsViewModel = koinViewModel<MetricsViewModel> { parametersOf(args.destNum) }
+        val metricsViewModel =
+            assistedMetroViewModel<MetricsViewModel, MetricsViewModel.Factory> { create(args.destNum) }
         metricsViewModel.setNodeId(args.destNum)
 
         TracerouteMapScreen(
@@ -141,16 +148,52 @@ fun EntryProviderScope<NavKey>.nodeDetailGraph(backStack: NavBackStack<NavKey>) 
             requestId = args.requestId,
             logUuid = args.logUuid,
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
+            onOpenMeshHud =
+            if (rememberMeshHudSupported()) {
+                {
+                    backStack.navigateFromNodeDetail(
+                        MapRoute.MeshHud(
+                            focusNodeNum = args.destNum,
+                            tracerouteDestNum = args.destNum,
+                            tracerouteRequestId = args.requestId,
+                            tracerouteLogUuid = args.logUuid,
+                        ),
+                    )
+                }
+            } else {
+                null
+            },
         )
     }
 
     // RemoteShell uses its own ViewModel and is wired up separately from the MetricsViewModel-based screens. No pane
     // metadata: a terminal wants the whole window, so it takes the single-pane fallback instead of the extra pane.
     entry<NodeDetailRoute.RemoteShell> { args ->
-        val remoteShellViewModel = koinViewModel<RemoteShellViewModel> { parametersOf(args.destNum) }
+        val remoteShellViewModel =
+            assistedMetroViewModel<RemoteShellViewModel, RemoteShellViewModel.Factory> { create(args.destNum) }
         RemoteShellScreen(
             viewModel = remoteShellViewModel,
             onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
+        )
+    }
+
+    entry<NodeDetailRoute.PositionLog>(metadata = { ListDetailSceneStrategy.extraPane() }) { args ->
+        val metricsViewModel =
+            assistedMetroViewModel<MetricsViewModel, MetricsViewModel.Factory> { create(args.destNum) }
+        metricsViewModel.setNodeId(args.destNum)
+        PositionLogScreen(
+            viewModel = metricsViewModel,
+            onNavigateUp = dropUnlessResumed { backStack.removeLastOrNull() },
+            onOpenMeshHud =
+            if (rememberMeshHudSupported()) {
+                {
+                    backStack.navigateFromNodeDetail(
+                        MapRoute.MeshHud(focusNodeNum = args.destNum, trackNodeNum = args.destNum),
+                    )
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -159,8 +202,7 @@ fun EntryProviderScope<NavKey>.nodeDetailGraph(backStack: NavBackStack<NavKey>) 
             NodeDetailRoute.DeviceMetrics::class ->
                 addNodeDetailScreenComposable<NodeDetailRoute.DeviceMetrics>(backStack, routeInfo) { it.destNum }
 
-            NodeDetailRoute.PositionLog::class ->
-                addNodeDetailScreenComposable<NodeDetailRoute.PositionLog>(backStack, routeInfo) { it.destNum }
+            // NodeDetailRoute.PositionLog has its own entry above, for its mesh view action.
 
             NodeDetailRoute.EnvironmentMetrics::class ->
                 addNodeDetailScreenComposable<NodeDetailRoute.EnvironmentMetrics>(backStack, routeInfo) { it.destNum }
@@ -199,7 +241,7 @@ private inline fun <reified R : Route> EntryProviderScope<NavKey>.addNodeDetailS
 ) {
     entry<R>(metadata = { ListDetailSceneStrategy.extraPane() }) { args ->
         val destNum = getDestNum(args)
-        val metricsViewModel = koinViewModel<MetricsViewModel> { parametersOf(destNum) }
+        val metricsViewModel = assistedMetroViewModel<MetricsViewModel, MetricsViewModel.Factory> { create(destNum) }
         metricsViewModel.setNodeId(destNum)
 
         routeInfo.screenComposable(metricsViewModel, dropUnlessResumed { backStack.removeLastOrNull() })
@@ -222,7 +264,8 @@ enum class NodeDetailScreen(
         Res.string.position_log,
         NodeDetailRoute.PositionLog::class,
         Res.drawable.ic_location_on,
-        { metricsVM, onNavigateUp -> PositionLogScreen(metricsVM, onNavigateUp) },
+        // Built by its own entry in nodeDetailGraph, which wires the mesh view; never called.
+        { _, _ -> },
     ),
     ENVIRONMENT(
         Res.string.environment,
@@ -258,7 +301,7 @@ enum class NodeDetailScreen(
         Res.string.host,
         NodeDetailRoute.HostMetricsLog::class,
         Res.drawable.ic_memory,
-        { metricsVM, onNavigateUp -> HostMetricsLogScreen(metricsVM, onNavigateUp) },
+        { metricsVM, onNavigateUp -> HostMetricsLogScreen(viewModel = metricsVM, onNavigateUp = onNavigateUp) },
     ),
     PAX(
         Res.string.pax,

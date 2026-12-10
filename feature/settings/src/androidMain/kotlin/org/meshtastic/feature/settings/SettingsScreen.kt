@@ -36,17 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eygraber.uri.toKmpUri
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
-import org.koin.core.qualifier.named
-import org.meshtastic.core.common.di.GOOGLE_SERVICES_AVAILABLE
+import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.common.util.UnitsOverride
 import org.meshtastic.core.common.util.nowMillis
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.navigation.FirmwareRoute
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
@@ -84,6 +83,7 @@ import org.meshtastic.feature.settings.component.RadioAdminAppBar
 import org.meshtastic.feature.settings.component.ThemePickerDialog
 import org.meshtastic.feature.settings.component.UnitsOption
 import org.meshtastic.feature.settings.component.UnitsPickerDialog
+import org.meshtastic.feature.settings.di.FeatureSettingsAndroidAccessors
 import org.meshtastic.feature.settings.navigation.ConfigRoute
 import org.meshtastic.feature.settings.navigation.ModuleRoute
 import org.meshtastic.feature.settings.radio.RadioConfigItemList
@@ -107,7 +107,9 @@ fun SettingsScreen(
     onNavigate: (Route) -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
-    val appFunctionsAvailable: Boolean = koinInject(qualifier = named(GOOGLE_SERVICES_AVAILABLE))
+    val appFunctionsAvailable: Boolean = remember {
+        graphAccessor<FeatureSettingsAndroidAccessors>().booleanGoogleServicesAvailable
+    }
     val hiddenFeaturesUnlocked by settingsViewModel.hiddenFeaturesUnlocked.collectAsStateWithLifecycle()
     val localConfig by settingsViewModel.localConfig.collectAsStateWithLifecycle()
     val ourNode by settingsViewModel.ourNodeInfo.collectAsStateWithLifecycle()
@@ -115,6 +117,7 @@ fun SettingsScreen(
     val isOtaCapable by settingsViewModel.isOtaCapable.collectAsStateWithLifecycle()
     val showFullMessageTimestamps by settingsViewModel.showFullMessageTimestamps.collectAsStateWithLifecycle()
     val destNode by viewModel.destNode.collectAsStateWithLifecycle()
+    val connectionIdentity by viewModel.connectionIdentity.collectAsStateWithLifecycle()
     val state by viewModel.radioConfigState.collectAsStateWithLifecycle()
 
     val databaseBackup = rememberDatabaseBackupActions()
@@ -216,7 +219,7 @@ fun SettingsScreen(
                 isLocal = state.isLocal,
                 destNode = destNode,
                 onNavigateUp = { onBack?.invoke() },
-                localSubtitle = ourNode?.user?.long_name,
+                localSubtitle = ourNode?.effectiveLongName,
                 ourNode = ourNode,
                 onClickChip = { node -> onClickNodeChip(node.num) },
                 showNodeChip = ourNode != null && isConnected && state.isLocal,
@@ -229,7 +232,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SettingsSearchBar(
-                viewModel = koinViewModel<SettingsSearchViewModel>(),
+                viewModel = metroViewModel<SettingsSearchViewModel>(),
                 onNavigate = onNavigate,
                 // This phone's own settings are hidden below while administering another node; search hides them too.
                 includeAppLocal = state.isLocal,
@@ -238,6 +241,7 @@ fun SettingsScreen(
             RadioConfigItemList(
                 state = state,
                 isManaged = localConfig.security?.is_managed ?: false,
+                connectionIdentity = connectionIdentity,
                 isOtaCapable = isOtaCapable,
                 onRouteClick = { route ->
                     val navRoute =
@@ -266,6 +270,7 @@ fun SettingsScreen(
                 databaseBackupAvailable = databaseBackup.available,
                 onBackupDatabase = databaseBackup.onBackup,
                 onRestoreDatabase = databaseBackup.onRestore,
+                destNum = destNode?.num,
                 onNavigate = onNavigate,
             )
 

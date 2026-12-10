@@ -16,6 +16,9 @@
  */
 package org.meshtastic.feature.widget
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,15 +30,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.util.nowMillis
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.noiseFloorOrNull
 import org.meshtastic.core.model.util.onlineTimeThreshold
 import org.meshtastic.core.repository.ConnectionStateProvider
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.proto.LocalStats
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.isInProgress
 
 data class LocalStatsWidgetUiState(
     val connectionState: ConnectionState = ConnectionState.Disconnected,
@@ -49,7 +52,6 @@ data class LocalStatsWidgetUiState(
     // Battery
     val batteryLevel: Int = 0,
     val hasBattery: Boolean = false,
-    val batteryProgress: Float = 0f,
 
     // Utilization
     val channelUtilization: Float = 0f,
@@ -61,10 +63,9 @@ data class LocalStatsWidgetUiState(
     val hasStats: Boolean = false,
     val numPacketsTx: Int = 0,
     val numPacketsRx: Int = 0,
-    val numRxDupe: Int = 0,
     val numTxRelay: Int = 0,
     val numTxRelayCanceled: Int = 0,
-    val noiseFloor: Int = 0,
+    val noiseFloor: Int? = null,
     val numPacketsRxBad: Int = 0,
     val numTxDropped: Int = 0,
     val heapFreeBytes: Int = 0,
@@ -77,7 +78,8 @@ data class LocalStatsWidgetUiState(
     val updateTimeMillis: Long = 0,
 )
 
-@Single
+@SingleIn(AppScope::class)
+@Inject
 class LocalStatsWidgetStateProvider(nodeRepository: NodeRepository, connectionStateProvider: ConnectionStateProvider) {
     @Suppress("InjectDispatcher") // feature:widget does not depend on core:di, where CoroutineDispatchers lives
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -128,13 +130,12 @@ class LocalStatsWidgetStateProvider(nodeRepository: NodeRepository, connectionSt
 
         return LocalStatsWidgetUiState(
             connectionState = connectionState,
-            isConnecting = connectionState is ConnectionState.Connecting,
+            isConnecting = connectionState.isInProgress,
             showContent = connectionState is ConnectionState.Connected,
             nodeShortName = localNode?.user?.short_name,
             nodeColors = localNode?.colors,
             batteryLevel = batteryLevel,
             hasBattery = metrics?.battery_level != null,
-            batteryProgress = (batteryLevel / 100f).coerceIn(0f, 1f),
             channelUtilization = channelUtil,
             channelUtilizationProgress = (channelUtil / 100f).coerceIn(0f, 1f),
             airUtilization = airUtilTx,
@@ -142,10 +143,9 @@ class LocalStatsWidgetStateProvider(nodeRepository: NodeRepository, connectionSt
             hasStats = hasStats,
             numPacketsTx = stats.num_packets_tx,
             numPacketsRx = stats.num_packets_rx,
-            numRxDupe = stats.num_rx_dupe,
             numTxRelay = stats.num_tx_relay,
             numTxRelayCanceled = stats.num_tx_relay_canceled,
-            noiseFloor = stats.noiseFloorOrNull ?: 0,
+            noiseFloor = stats.noiseFloorOrNull,
             numPacketsRxBad = stats.num_packets_rx_bad,
             numTxDropped = stats.num_tx_dropped,
             heapFreeBytes = stats.heap_free_bytes,

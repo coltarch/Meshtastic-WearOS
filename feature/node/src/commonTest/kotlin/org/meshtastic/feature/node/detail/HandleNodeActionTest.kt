@@ -34,14 +34,13 @@ import okio.ByteString.Companion.toByteString
 import org.meshtastic.core.domain.usecase.session.EnsureRemoteAdminSessionUseCase
 import org.meshtastic.core.domain.usecase.session.ObserveRemoteAdminSessionStatusUseCase
 import org.meshtastic.core.model.Node
-import org.meshtastic.core.model.SessionStatus
 import org.meshtastic.core.repository.PacketRepository
-import org.meshtastic.core.repository.QueryController
 import org.meshtastic.core.ui.util.SnackbarManager
 import org.meshtastic.feature.node.component.NodeMenuAction
 import org.meshtastic.feature.node.domain.usecase.GetNodeDetailsUseCase
 import org.meshtastic.feature.node.model.NodeDetailAction
 import org.meshtastic.proto.User
+import org.meshtastic.sdk.AdminSessionStatus
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -56,7 +55,6 @@ class HandleNodeActionTest {
     private val testDispatcher = UnconfinedTestDispatcher()
     private val nodeManagementActions: NodeManagementActions = mock()
     private val nodeRequestActions: NodeRequestActions = mock()
-    private val queryController: QueryController = mock()
     private val getNodeDetailsUseCase: GetNodeDetailsUseCase = mock()
     private val packetRepository: PacketRepository = mock()
     private val ensureRemoteAdminSession: EnsureRemoteAdminSessionUseCase = mock()
@@ -68,7 +66,7 @@ class HandleNodeActionTest {
         Dispatchers.setMain(testDispatcher)
         every { getNodeDetailsUseCase(any()) } returns emptyFlow()
         every { packetRepository.getContacts() } returns flowOf(emptyMap())
-        every { observeRemoteAdminSessionStatus(any()) } returns flowOf(SessionStatus.NoSession)
+        every { observeRemoteAdminSessionStatus(any()) } returns flowOf(AdminSessionStatus.NoSession)
     }
 
     @AfterTest
@@ -117,6 +115,36 @@ class HandleNodeActionTest {
     }
 
     @Test
+    fun `direct message to a keyless node from a licensed local node opens the channel conversation`() =
+        runTest(testDispatcher) {
+            val node = Node(num = 1234, user = User.Builder().also { wb -> wb.id = "!000004d2" }.build())
+            val ourNode =
+                Node(
+                    num = 9999,
+                    user =
+                    User.Builder()
+                        .also { wb ->
+                            wb.id = "!0000270f"
+                            wb.is_licensed = true
+                        }
+                        .build(),
+                )
+            val viewModel = createViewModel()
+            var route: String? = null
+
+            handleNodeAction(
+                action = NodeDetailAction.HandleNodeMenuAction(NodeMenuAction.DirectMessage(node)),
+                uiState = NodeDetailUiState(ourNode = ourNode, existingContactKey = "9!000004d2"),
+                navigateToMessages = { route = it },
+                onNavigateUp = {},
+                onNavigate = {},
+                viewModel = viewModel,
+            )
+
+            assertEquals("0!000004d2", route)
+        }
+
+    @Test
     fun `direct message to a keyed node uses the computed route rather than an old thread`() = runTest(testDispatcher) {
         val node =
             Node(
@@ -159,7 +187,6 @@ class HandleNodeActionTest {
         savedStateHandle = SavedStateHandle(mapOf("destNum" to 1234)),
         nodeManagementActions = nodeManagementActions,
         nodeRequestActions = nodeRequestActions,
-        queryController = queryController,
         getNodeDetailsUseCase = getNodeDetailsUseCase,
         packetRepository = packetRepository,
         ensureRemoteAdminSession = ensureRemoteAdminSession,

@@ -16,16 +16,19 @@
  */
 package org.meshtastic.core.data.datasource
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import org.koin.core.annotation.Single
 import org.meshtastic.core.database.DatabaseProvider
 import org.meshtastic.core.database.entity.EventFirmwareEditionEntity
 import org.meshtastic.core.database.retryOnDbPoolFailure
 import org.meshtastic.core.di.CoroutineDispatchers
 
-@Single
+@SingleIn(AppScope::class)
+@Inject
 class EventFirmwareEditionLocalDataSource(
     private val dbManager: DatabaseProvider,
     private val dispatchers: CoroutineDispatchers,
@@ -40,7 +43,9 @@ class EventFirmwareEditionLocalDataSource(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeByEdition(edition: String): Flow<EventFirmwareEditionEntity?> = dbManager
-        .observeCurrentDb { db -> db.eventFirmwareEditionDao().observeByEdition(edition) }
+        .observeCurrentDb("EventFirmwareEditionDataSource.observeByEdition") { db ->
+            db.eventFirmwareEditionDao().observeByEdition(edition)
+        }
         .retryOnDbPoolFailure("eventFirmwareEdition")
 
     suspend fun upsertAll(editions: List<EventFirmwareEditionEntity>) {

@@ -20,51 +20,53 @@ import android.app.PendingIntent
 import android.app.TaskStackBuilder
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
-import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import co.touchlab.kermit.Logger
 import com.eygraber.uri.toKmpUri
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.android.ext.android.inject
-import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
+import org.meshtastic.app.di.AndroidAppGraph
+import org.meshtastic.app.di.AndroidAppMainAccessors
 import org.meshtastic.app.intro.AnalyticsIntro
 import org.meshtastic.app.map.getMapViewProvider
 import org.meshtastic.app.node.component.InlineMap
+import org.meshtastic.app.node.deviceModelArViewer
 import org.meshtastic.app.node.metrics.getTracerouteMapOverlayInsets
 import org.meshtastic.app.ui.MainScreen
+import org.meshtastic.app.xr.AppSpatialShell
 import org.meshtastic.core.barcode.rememberBarcodeScanner
-import org.meshtastic.core.common.state.LaunchOptions
-import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.common.util.CommonUri
 import org.meshtastic.core.model.DeviceAddress
+import org.meshtastic.core.model.util.toChannelSet
 import org.meshtastic.core.navigation.DEEP_LINK_BASE_URI
-import org.meshtastic.core.network.repository.UsbRepository
 import org.meshtastic.core.nfc.NfcEmulatorEffect
 import org.meshtastic.core.nfc.NfcScannerEffect
 import org.meshtastic.core.nfc.NfcWriterEffect
@@ -76,8 +78,8 @@ import org.meshtastic.core.resources.map_layer_too_large
 import org.meshtastic.core.service.MeshService
 import org.meshtastic.core.service.ServiceStartTrigger
 import org.meshtastic.core.service.startService
+import org.meshtastic.core.ui.di.MeshtasticDiRoot
 import org.meshtastic.core.ui.theme.AppTheme
-import org.meshtastic.core.ui.theme.EventFontResolver
 import org.meshtastic.core.ui.theme.EventTheme
 import org.meshtastic.core.ui.theme.EventThemeToggle
 import org.meshtastic.core.ui.theme.LocalEventTheme
@@ -86,6 +88,7 @@ import org.meshtastic.core.ui.theme.MODE_DYNAMIC
 import org.meshtastic.core.ui.util.LocalAnalyticsIntroProvider
 import org.meshtastic.core.ui.util.LocalBarcodeScannerProvider
 import org.meshtastic.core.ui.util.LocalBarcodeScannerSupported
+import org.meshtastic.core.ui.util.LocalDeviceModelArViewer
 import org.meshtastic.core.ui.util.LocalDiscoveryMapProvider
 import org.meshtastic.core.ui.util.LocalEventBranding
 import org.meshtastic.core.ui.util.LocalInlineMapProvider
@@ -100,27 +103,41 @@ import org.meshtastic.core.ui.util.LocalNodeTrackMapProvider
 import org.meshtastic.core.ui.util.LocalSitePlannerAvailable
 import org.meshtastic.core.ui.util.LocalTracerouteMapOverlayInsetsProvider
 import org.meshtastic.core.ui.util.LocalTracerouteMapProvider
+import org.meshtastic.core.ui.util.LocalTvMode
 import org.meshtastic.core.ui.util.accentColorOrNull
 import org.meshtastic.core.ui.util.brandHighlightOrNull
 import org.meshtastic.core.ui.util.brandPalette
+import org.meshtastic.core.ui.util.rememberMeshHudSupported
 import org.meshtastic.core.ui.util.showToast
 import org.meshtastic.core.ui.viewmodel.UIViewModel
 import org.meshtastic.feature.intro.AppIntroductionScreen
 import org.meshtastic.feature.intro.IntroViewModel
 import org.meshtastic.feature.map.MapScreen
-import org.meshtastic.feature.map.SharedMapViewModel
-import org.meshtastic.feature.map.layers.MapLayersManager
 import org.meshtastic.feature.map.layers.PickedMapFile
 
 class MainActivity : AppCompatActivity() {
-    private val model: UIViewModel by viewModel()
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+        get() =
+            if (isSupportedDevice) {
+                graph.metroViewModelFactory
+            } else {
+                super.defaultViewModelProviderFactory
+            }
 
-    private val usbRepository: UsbRepository by inject()
-    private val mapLayersManager: MapLayersManager by inject()
-    private val launchOptions: LaunchOptions by inject()
-    private val dispatchers: CoroutineDispatchers by inject()
+    private val model: UIViewModel by viewModels()
 
-    /** Koin never started when this is false, so nothing that injects may run. */
+    private val graph: AndroidAppGraph
+        get() = checkNotNull((application as MeshUtilApplication).graph) { "The app graph is not created" }
+
+    private val accessors: AndroidAppMainAccessors
+        get() = graph
+
+    private val usbRepository by lazy { accessors.usbRepository }
+    private val mapLayersManager by lazy { accessors.mapLayersManager }
+    private val launchOptions by lazy { accessors.launchOptions }
+    private val dispatchers by lazy { accessors.coroutineDispatchers }
+
+    /** The graph is never created when this is false, so nothing that reads it may run. */
     private val isSupportedDevice: Boolean
         get() = (application as? MeshUtilApplication)?.isSupportedDevice != false
 
@@ -134,59 +151,54 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // MainActivity is exported, so any app can send these extras; only the shell can start the debug alias.
-        val automationLaunch = BuildConfig.DEBUG && intent.component?.className == AUTOMATION_LAUNCHER
-        if (automationLaunch && intent.getBooleanExtra(EXTRA_SKIP_ONBOARDING, false)) {
+        if (intent.automationSwitch(EXTRA_SKIP_ONBOARDING)) {
             launchOptions.skipOnboarding = true
             model.onAppIntroCompleted()
         }
-        launchOptions.skipDeepLinkConfirmation =
-            automationLaunch && intent.getBooleanExtra(EXTRA_SKIP_CONNECT_CONFIRM, false)
+        launchOptions.skipDeepLinkConfirmation = intent.automationSwitch(EXTRA_SKIP_CONNECT_CONFIRM)
 
-        enableEdgeToEdge()
-
-        // Explicitly set the cutout mode to ALWAYS for Android 15+ to satisfy Play Console recommendations.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-
-        // Ensure the navigation bar remains seamless on modern Android versions
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isNavigationBarContrastEnforced = false
-        }
+        // Transparent bars, cutout mode ALWAYS and no contrast scrim, which Play's edge-to-edge checks expect.
+        WindowCompat.enableEdgeToEdge(window)
 
         setContent {
-            val theme by model.theme.collectAsStateWithLifecycle()
-            val dynamic = theme == MODE_DYNAMIC
-            val dark =
-                when (theme) {
-                    AppCompatDelegate.MODE_NIGHT_YES -> true
-                    AppCompatDelegate.MODE_NIGHT_NO -> false
-                    else -> isSystemInDarkTheme()
+            MeshtasticDiRoot(graph.metroViewModelFactory) {
+                val theme by model.theme.collectAsStateWithLifecycle()
+                val dynamic = theme == MODE_DYNAMIC
+                val dark =
+                    when (theme) {
+                        AppCompatDelegate.MODE_NIGHT_YES -> true
+                        AppCompatDelegate.MODE_NIGHT_NO -> false
+                        else -> isSystemInDarkTheme()
+                    }
+
+                // Update system bar style when theme changes
+                androidx.compose.runtime.SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
                 }
 
-            // Update system bar style when theme changes
-            androidx.compose.runtime.SideEffect {
-                enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                )
-            }
+                AppCompositionLocals {
+                    AppTheme(dynamicColor = dynamic, darkTheme = dark) {
+                        val appIntroCompleted by model.appIntroCompleted.collectAsStateWithLifecycle()
 
-            AppCompositionLocals {
-                AppTheme(dynamicColor = dynamic, darkTheme = dark) {
-                    val appIntroCompleted by model.appIntroCompleted.collectAsStateWithLifecycle()
+                        // Signal to the system that the initial UI is "fully drawn"
+                        // once we've decided whether to show the intro or the main screen.
+                        ReportDrawnWhen { true }
 
-                    // Signal to the system that the initial UI is "fully drawn"
-                    // once we've decided whether to show the intro or the main screen.
-                    ReportDrawnWhen { true }
-
-                    if (appIntroCompleted || launchOptions.skipOnboarding) {
-                        MainScreen()
-                    } else {
-                        val introViewModel = koinViewModel<IntroViewModel>()
-                        AppIntroductionScreen(onDone = { model.onAppIntroCompleted() }, viewModel = introViewModel)
+                        // Shows test tags, such as each screen's `screen:` tag, to UI Automator as resource ids.
+                        Box(Modifier.semantics { testTagsAsResourceId = true }, propagateMinConstraints = true) {
+                            if (appIntroCompleted || launchOptions.skipOnboarding) {
+                                AppSpatialShell { MainScreen() }
+                            } else {
+                                val introViewModel = metroViewModel<IntroViewModel>()
+                                AppIntroductionScreen(
+                                    onDone = { model.onAppIntroCompleted() },
+                                    viewModel = introViewModel,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -194,8 +206,8 @@ class MainActivity : AppCompatActivity() {
 
         // Listen for new intents (e.g. deep links, NFC) without overriding onNewIntent
         addOnNewIntentListener { intent ->
-            // The switch covers the launch it came with; a link that arrives later still asks.
-            launchOptions.skipDeepLinkConfirmation = false
+            // The switch covers the launch it came with, so a link that arrives later without it still asks.
+            launchOptions.skipDeepLinkConfirmation = intent.automationSwitch(EXTRA_SKIP_CONNECT_CONFIRM)
             handleIntent(intent)
         }
 
@@ -225,7 +237,7 @@ class MainActivity : AppCompatActivity() {
     private fun AppCompositionLocals(content: @Composable () -> Unit) {
         val eventEdition by model.eventEdition.collectAsStateWithLifecycle()
         val eventThemeEnabled by model.eventThemeEnabled.collectAsStateWithLifecycle()
-        val eventFontResolver = koinInject<EventFontResolver>()
+        val eventFontResolver = remember { accessors.eventFontResolver }
         // Resolve the ambient event theme once per edition: an accent wash and brand palette (any flavor) and/or
         // downloadable fonts (Google flavor only). Applied app-wide only while on event firmware and not opted out.
         val eventAccent = eventEdition?.accentColorOrNull()
@@ -233,7 +245,11 @@ class MainActivity : AppCompatActivity() {
         val eventPalette = remember(eventEdition) { eventEdition?.brandPalette().orEmpty() }
         val resolvedEventFonts =
             remember(eventEdition, eventFontResolver) { eventFontResolver.resolve(eventEdition?.theme?.fonts) }
+        val tvMode = remember { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+        // A TV usually has no camera, and a Scan QR action there would open a scanner with nothing to see.
+        val hasCamera = remember { !tvMode || packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
         CompositionLocalProvider(
+            LocalTvMode provides tvMode,
             LocalEventBranding provides eventEdition,
             LocalEventTheme provides
                 if (eventThemeEnabled && eventEdition != null) {
@@ -251,7 +267,7 @@ class MainActivity : AppCompatActivity() {
             LocalBarcodeScannerProvider provides { onResult -> rememberBarcodeScanner(onResult) },
             LocalNfcScannerProvider provides { onResult, onDisabled -> NfcScannerEffect(onResult, onDisabled) },
             LocalNfcWriterProvider provides { url, onResult, onDisabled -> NfcWriterEffect(url, onResult, onDisabled) },
-            LocalBarcodeScannerSupported provides true,
+            LocalBarcodeScannerSupported provides hasCamera,
             // Was a constant true, so the NFC affordance appeared on phones with no NFC radio and
             // failed when used. uses-feature declares nfc as not required, so such devices do install.
             LocalNfcScannerSupported provides packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
@@ -268,6 +284,7 @@ class MainActivity : AppCompatActivity() {
                 packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION),
             LocalAnalyticsIntroProvider provides { AnalyticsIntro() },
             LocalMapViewProvider provides getMapViewProvider(),
+            LocalDeviceModelArViewer provides deviceModelArViewer,
             LocalSitePlannerAvailable provides true,
             LocalInlineMapProvider provides { node, modifier -> InlineMap(node, modifier) },
             LocalNodeTrackMapProvider provides
@@ -296,14 +313,13 @@ class MainActivity : AppCompatActivity() {
                     org.meshtastic.app.map.discovery.DiscoveryMap(userLat, userLon, nodes, modifier)
                 },
             LocalMapMainScreenProvider provides
-                { onClickNodeChip, navigateToNodeDetails, waypointId, sitePlannerNodeNum ->
-                    val viewModel = koinViewModel<SharedMapViewModel>()
+                { onClickNodeChip, navigateToNodeDetails, waypointId, sitePlannerNodeNum, onOpenMeshHud ->
                     MapScreen(
-                        viewModel = viewModel,
                         onClickNodeChip = onClickNodeChip,
                         navigateToNodeDetails = navigateToNodeDetails,
                         waypointId = waypointId,
                         sitePlannerNodeNum = sitePlannerNodeNum,
+                        onOpenMeshHud = onOpenMeshHud.takeIf { rememberMeshHudSupported() },
                     )
                 },
             content = content,
@@ -325,14 +341,10 @@ class MainActivity : AppCompatActivity() {
                         NfcAdapter.EXTRA_NDEF_MESSAGES,
                         NdefMessage::class.java,
                     )
-                if (rawMessages != null) {
-                    for (rawMsg in rawMessages) {
-                        val msg = rawMsg as NdefMessage
-                        for (record in msg.records) {
-                            record.toUri()?.let { handleMeshtasticUri(it) }
-                        }
-                    }
-                }
+                // Android matched the intent filter on the first record only, so a later record on the same tag must
+                // not be routed too.
+                val firstUri = rawMessages?.firstOrNull()?.let { it as NdefMessage }?.records?.firstOrNull()?.toUri()
+                (appLinkData ?: firstUri)?.let { handleMeshtasticUri(it) }
             }
 
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
@@ -374,7 +386,7 @@ class MainActivity : AppCompatActivity() {
             stream != null -> importMapFile(stream)
 
             // shared .geojson/.kml file (e.g. Site Planner)
-            text != null -> createShareIntent(text).send()
+            text != null -> sharedChannelUrl(text)?.let(::handleMeshtasticUri) ?: createShareIntent(text).send()
         }
     }
 
@@ -449,10 +461,26 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val EXTRA_SKIP_ONBOARDING = "skip_onboarding"
         const val EXTRA_SKIP_CONNECT_CONFIRM = "skip_connect_confirm"
-
-        /** The DUMP-guarded alias in the debug manifest. */
-        const val AUTOMATION_LAUNCHER = "org.meshtastic.app.AutomationLauncher"
     }
+}
+
+/** The DUMP-guarded alias in the debug manifest. */
+private const val AUTOMATION_LAUNCHER = "org.meshtastic.app.AutomationLauncher"
+
+// MainActivity is exported, so any app can send these extras; only the shell can start the debug alias.
+private fun Intent.automationSwitch(extra: String): Boolean =
+    BuildConfig.DEBUG && component?.className == AUTOMATION_LAUNCHER && getBooleanExtra(extra, false)
+
+/**
+ * Shared text that is a channel link, and nothing else, goes to the channel import like a tapped link; any other text,
+ * including a channel link inside a sentence, stays a message to send.
+ */
+internal fun sharedChannelUrl(text: String): Uri? {
+    val candidate = text.trim()
+    // The URI parser accepts leading words before a channel link, so whitespace is checked here.
+    val isChannelLink =
+        candidate.none { it.isWhitespace() } && runCatching { CommonUri.parse(candidate).toChannelSet() }.isSuccess
+    return if (isChannelLink) candidate.toUri() else null
 }
 
 internal fun createShareMessageDeepLink(message: String): Uri =

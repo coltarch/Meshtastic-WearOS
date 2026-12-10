@@ -21,27 +21,29 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import org.meshtastic.core.common.database.DatabaseManager
 import org.meshtastic.core.common.util.safeCatchingAll
-import org.meshtastic.core.datastore.RecentAddressesDataSource
 import org.meshtastic.core.network.repository.DiscoveredService
+import org.meshtastic.core.repository.NodeManager
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.meshtastic
+import org.meshtastic.feature.connections.data.RecentAddressesSource
 import org.meshtastic.feature.connections.model.DiscoveredDevices
 import org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase
 
 /**
  * Platform-agnostic implementation of [GetDiscoveredDevicesUseCase].
  *
- * Intentionally NOT annotated `@Single` in common source: on Android, the richer
+ * Intentionally NOT contributed from common source: on Android, the richer
  * [org.meshtastic.feature.connections.domain.usecase.AndroidGetDiscoveredDevicesUseCase] is the canonical binding, and
- * a common `@Single` here would silently override it (last-write-wins), producing an empty USB list. Each non-Android
- * target registers its own `@Single` wrapper (see `JvmGetDiscoveredDevicesUseCase`).
+ * a common binding here would duplicate it. Each non-Android target contributes its own wrapper (see
+ * `JvmGetDiscoveredDevicesUseCase`).
  */
 open class CommonGetDiscoveredDevicesUseCase(
-    private val recentAddressesDataSource: RecentAddressesDataSource,
+    private val recentAddressesDataSource: RecentAddressesSource,
     private val nodeRepository: NodeRepository,
     private val databaseManager: DatabaseManager,
+    private val nodeManager: NodeManager,
     private val usbScanner: UsbScanner? = null,
 ) : GetDiscoveredDevicesUseCase {
 
@@ -53,24 +55,25 @@ open class CommonGetDiscoveredDevicesUseCase(
         val nodeDb = nodeRepository.nodeDBbyNum
         val usbFlow = usbScanner?.scanUsbDevices() ?: flowOf(emptyList())
 
-        return combine(nodeDb, resolvedList, recentAddressesDataSource.recentAddresses, usbFlow) {
-                db,
-                resolved,
-                recentList,
-                usbList,
-            ->
+        return combine(
+            nodeDb,
+            resolvedList,
+            recentAddressesDataSource.recentAddresses,
+            usbFlow,
+            localNodeNums(databaseManager, nodeManager),
+        ) { db, resolved, recentList, usbList, nums ->
             val defaultName = safeCatchingAll { getStringSuspend(Res.string.meshtastic) }.getOrDefault("Meshtastic")
             val processedTcp = processTcpServices(resolved, recentList, defaultName)
             val discoveredTcpAddresses = processedTcp.mapTo(mutableSetOf()) { it.fullAddress }
 
-            val discoveredTcpForUi = matchDiscoveredTcpNodes(processedTcp, db, resolved, databaseManager)
-            val recentTcpForUi = buildRecentTcpEntries(recentList, discoveredTcpAddresses, db, databaseManager)
+            val discoveredTcpForUi = matchDiscoveredTcpNodes(processedTcp, db, resolved, databaseManager, nums)
+            val recentTcpForUi = buildRecentTcpEntries(recentList, discoveredTcpAddresses, db, nums)
 
             DiscoveredDevices(
                 discoveredTcpDevices = discoveredTcpForUi,
                 recentTcpDevices = recentTcpForUi,
-                usbDevices = usbList,
-                virtualDevices = virtualDeviceEntries(showMock, showReplay),
+                usbDevices = usbList.withLocalNodes(db, nums),
+                virtualDevices = virtualDeviceEntries(showMock, showReplay).withLocalNodes(db, nums),
             )
         }
     }

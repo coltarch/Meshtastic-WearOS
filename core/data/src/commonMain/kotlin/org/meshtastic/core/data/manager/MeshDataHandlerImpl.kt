@@ -18,12 +18,12 @@ package org.meshtastic.core.data.manager
 
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
-import okio.ByteString
 import okio.ByteString.Companion.toByteString
-import org.koin.core.annotation.Single
 import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.util.nowSeconds
@@ -35,6 +35,7 @@ import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.Reaction
 import org.meshtastic.core.model.destination
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.model.geofence.activeWaypointPackets
 import org.meshtastic.core.model.isBroadcast
 import org.meshtastic.core.model.isFromLocal
@@ -48,7 +49,6 @@ import org.meshtastic.core.model.util.isValidCodePoint
 import org.meshtastic.core.model.util.snrOrNull
 import org.meshtastic.core.model.util.toOneLiner
 import org.meshtastic.core.repository.ActiveConversationTracker
-import org.meshtastic.core.repository.AdminPacketHandler
 import org.meshtastic.core.repository.DataPair
 import org.meshtastic.core.repository.DiscoveryPacketCollectorRegistry
 import org.meshtastic.core.repository.MeshBeaconRepository
@@ -58,7 +58,6 @@ import org.meshtastic.core.repository.MessageAnnouncement
 import org.meshtastic.core.repository.MessageFilter
 import org.meshtastic.core.repository.NeighborInfoHandler
 import org.meshtastic.core.repository.NodeManager
-import org.meshtastic.core.repository.PacketHandler
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioConfigRepository
@@ -82,8 +81,10 @@ import org.meshtastic.proto.PortNum
 import org.meshtastic.proto.Position
 import org.meshtastic.proto.Routing
 import org.meshtastic.proto.StatusMessage
-import org.meshtastic.proto.User
 import org.meshtastic.proto.Waypoint
+import org.meshtastic.sdk.MeshEvent
+import org.meshtastic.sdk.isExpired
+import kotlin.time.Instant
 
 /**
  * Implementation of [MeshDataHandler] that decodes and routes incoming mesh data packets.
@@ -95,10 +96,10 @@ import org.meshtastic.proto.Waypoint
  * 4. Triggering notifications for various packet types (Text, Waypoints).
  */
 @Suppress("LongParameterList", "TooManyFunctions", "CyclomaticComplexMethod")
-@Single
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class MeshDataHandlerImpl(
     private val nodeManager: NodeManager,
-    private val packetHandler: PacketHandler,
     private val serviceStateWriter: ServiceStateWriter,
     private val packetRepository: Lazy<PacketRepository>,
     private val serviceNotifications: MeshNotificationManager,
@@ -110,7 +111,6 @@ class MeshDataHandlerImpl(
     private val messageFilter: MessageFilter,
     private val storeForwardHandler: StoreForwardPacketHandler,
     private val telemetryHandler: TelemetryPacketHandler,
-    private val adminPacketHandler: AdminPacketHandler,
     private val remoteShellHandler: RemoteShellHandler,
     private val collectorRegistry: DiscoveryPacketCollectorRegistry,
     private val geofenceMonitor: GeofenceMonitor,
@@ -128,10 +128,9 @@ class MeshDataHandlerImpl(
         logInsertJob: Job?,
     ) {
         val dataPacket = dataMapper.toDataPacket(packet) ?: return
-        val fromUs = myNodeNum == packet.from
         dataPacket.status = MessageStatus.RECEIVED
 
-        handleDataPacket(packet, dataPacket, myNodeNum, fromUs, session, logUuid, logInsertJob)
+        handleDataPacket(packet, dataPacket, myNodeNum, session, logUuid, logInsertJob)
 
         analytics.track("num_data_receive", DataPair("num_data_receive", 1))
 
@@ -149,7 +148,6 @@ class MeshDataHandlerImpl(
         packet: MeshPacket,
         dataPacket: DataPacket,
         myNodeNum: Int,
-        fromUs: Boolean,
         session: RadioSessionContext,
         logUuid: String?,
         logInsertJob: Job?,
@@ -160,8 +158,8 @@ class MeshDataHandlerImpl(
             PortNum.NODE_STATUS_APP -> handleNodeStatus(packet, dataPacket, myNodeNum, session)
             PortNum.ALERT_APP -> rememberDataPacket(dataPacket, myNodeNum, session = session)
             PortNum.WAYPOINT_APP -> handleWaypoint(packet, dataPacket, myNodeNum, session)
-            PortNum.POSITION_APP -> handlePosition(packet, dataPacket, myNodeNum, session)
-            PortNum.NODEINFO_APP -> if (!fromUs) handleNodeInfo(packet, session)
+            PortNum.POSITION_APP -> handlePosition(packet, myNodeNum, session)
+            PortNum.NODEINFO_APP -> Unit
             PortNum.TELEMETRY_APP -> telemetryHandler.handleTelemetry(packet, dataPacket, myNodeNum, session)
             else -> handleSpecializedDataPacket(packet, dataPacket, myNodeNum, session, logUuid, logInsertJob)
         }
@@ -181,9 +179,8 @@ class MeshDataHandlerImpl(
                 tracerouteHandler.handleTraceroute(packet, logUuid, logInsertJob, session)
             }
 
-            PortNum.ROUTING_APP -> {
-                handleRouting(packet, dataPacket, session)
-            }
+            // Settled from the SDK's RoutingReport, which follows this packet on the session stream.
+            PortNum.ROUTING_APP -> Unit
 
             PortNum.PAXCOUNTER_APP -> {
                 handlePaxCounter(packet, session)
@@ -197,9 +194,7 @@ class MeshDataHandlerImpl(
                 storeForwardHandler.handleStoreForwardPlusPlus(packet, session)
             }
 
-            PortNum.ADMIN_APP -> {
-                adminPacketHandler.handleAdminMessage(packet, myNodeNum, session)
-            }
+            PortNum.ADMIN_APP -> Unit
 
             PortNum.REMOTE_SHELL_APP -> {
                 remoteShellHandler.handleRemoteShell(packet)
@@ -260,7 +255,7 @@ class MeshDataHandlerImpl(
             radioInterfaceService.launchSessionWork(scope, session) {
                 // design#140 behavior 10: still stored for the invitations list, but a mesh the radio is already on
                 // does not warrant a notification.
-                val channelSet = radioConfigRepository.channelSetFlow.first()
+                val channelSet = radioConfigRepository.channelSetFlow.firstOrNull() ?: return@launchSessionWork
                 if (beacon.isAlreadyJoined(channelSet.lora_config, channelSet.settings)) return@launchSessionWork
                 serviceNotifications.showMeshBeaconNotification(offer)
             }
@@ -273,16 +268,10 @@ class MeshDataHandlerImpl(
         nodeManager.handleReceivedPaxcounter(packet.from, p, session)
     }
 
-    private fun handlePosition(
-        packet: MeshPacket,
-        dataPacket: DataPacket,
-        myNodeNum: Int,
-        session: RadioSessionContext,
-    ) {
+    private fun handlePosition(packet: MeshPacket, myNodeNum: Int, session: RadioSessionContext) {
         val payload = packet.decoded?.payload ?: return
         val p = Position.ADAPTER.decodeOrNull(payload, Logger) ?: return
         Logger.d { "Position from ${packet.from}: ${Position.ADAPTER.toOneLiner(p)}" }
-        nodeManager.handleReceivedPosition(packet.from, myNodeNum, p, dataPacket.time, session)
         geofenceMonitor.onPositionReceived(packet.from, myNodeNum, p, session)
     }
 
@@ -303,12 +292,12 @@ class MeshDataHandlerImpl(
             Logger.w { "Clearing an out-of-range waypoint icon code point (${u.icon})" }
             dataPacket.bytes = Waypoint.ADAPTER.encode(u.newBuilder().also { wb -> wb.icon = 0 }.build()).toByteString()
         }
-        val updateNotification = u.expire > nowSeconds.toInt()
+        val updateNotification = !u.isExpired(Instant.fromEpochSeconds(nowSeconds))
         radioInterfaceService.launchSessionWork(scope, session) {
             // Persisted-owner enforcement: a stored, locked waypoint may only be modified by the node it is locked to.
             // The inbound check above only validates the incoming payload, so without this a non-owner could hijack a
             // stored locked waypoint by replaying its id with locked_to = 0 (unlock) or their own num (takeover). The
-            // read and the write share this one lease so the check sees a committed snapshot (see [persistDataPacket]).
+            // read and the write share one launch so the check sees a committed snapshot (see [persistDataPacket]).
             if (!storedWaypointModifiableBy(u.id, packet.from)) return@launchSessionWork
             persistDataPacket(dataPacket, myNodeNum, updateNotification)
         }
@@ -325,9 +314,10 @@ class MeshDataHandlerImpl(
      * use, so the three cannot drift. Waypoint packets are infrequent, so this one-shot read per waypoint is not hot.
      */
     private suspend fun storedWaypointModifiableBy(waypointId: Int, from: Int): Boolean {
-        // firstOrNull().orEmpty(): getWaypoints() is a hot repository flow that always emits (an empty list when there
-        // are none), but tolerate a flow that completes without emitting rather than throwing on the inbound path.
-        val active = packetRepository.value.getWaypoints().firstOrNull().orEmpty().activeWaypointPackets(nowSeconds)
+        // getWaypoints() emits an empty list when none are stored and completes without a value only when its query
+        // hit a corrupt page. An unreadable store cannot prove a waypoint unlocked, so that update is rejected.
+        val waypoints = packetRepository.value.getWaypoints().firstOrNull() ?: return false
+        val active = waypoints.activeWaypointPackets(nowSeconds)
         val stored = active[waypointId]?.waypoint
         return stored == null || stored.isModifiableBy(from)
     }
@@ -346,27 +336,6 @@ class MeshDataHandlerImpl(
         }
     }
 
-    private fun handleNodeInfo(packet: MeshPacket, session: RadioSessionContext) {
-        val payload = packet.decoded?.payload ?: return
-        val u =
-            User.ADAPTER.decode(payload)
-                .let {
-                    if (it.is_licensed == true) {
-                        it.newBuilder().also { wb -> wb.public_key = ByteString.EMPTY }.build()
-                    } else {
-                        it
-                    }
-                }
-                .let {
-                    if (packet.via_mqtt == true && !it.long_name.endsWith(" (MQTT)")) {
-                        it.newBuilder().also { wb -> wb.long_name = "${it.long_name} (MQTT)" }.build()
-                    } else {
-                        it
-                    }
-                }
-        nodeManager.handleReceivedUser(packet.from, u, packet.channel, session = session)
-    }
-
     private fun handleNodeStatus(
         packet: MeshPacket,
         dataPacket: DataPacket,
@@ -379,35 +348,24 @@ class MeshDataHandlerImpl(
         rememberDataPacket(dataPacket, myNodeNum, session = session)
     }
 
-    private fun handleRouting(packet: MeshPacket, dataPacket: DataPacket, session: RadioSessionContext) {
-        val payload = packet.decoded?.payload ?: return
-        val r = Routing.ADAPTER.decodeOrNull(payload, Logger) ?: return
-        if (r.error_reason == Routing.Error.DUTY_CYCLE_LIMIT) {
+    override fun handleRoutingReport(report: MeshEvent.RoutingReport, session: RadioSessionContext) {
+        if (report.error == Routing.Error.DUTY_CYCLE_LIMIT) {
             radioInterfaceService.launchSessionWork(scope, session) {
                 serviceStateWriter.setErrorMessage(getStringSuspend(Res.string.error_duty_cycle), Severity.Warn)
             }
         }
-        handleAckNak(
-            packet.decoded?.request_id ?: 0,
-            nodeManager.toNodeID(packet.from),
-            r.error_reason?.value ?: 0,
-            dataPacket.relayNode,
-            session,
-            ackProofStatus = packet.ack_proof_status.value,
-        )
+        handleAckNak(report, session)
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private fun handleAckNak(
-        requestId: Int,
-        fromId: String,
-        routingError: Int,
-        relayNode: Int?,
-        session: RadioSessionContext,
-        ackProofStatus: Int = MeshPacket.AckProofStatus.ACK_PROOF_ABSENT.value,
-    ) {
+    private fun handleAckNak(report: MeshEvent.RoutingReport, session: RadioSessionContext) {
+        val requestId = report.requestId.raw
+        val routingError = report.error.value
+        val relayNode = report.relayNode
+        val ackProofStatus = report.ackProof.value
+        val fromId = nodeManager.toNodeID(report.from.raw)
         radioInterfaceService.launchSessionWork(scope, session) {
-            val isAck = routingError == Routing.Error.NONE.value
+            val isAck = report.isAck
             val absentAckProof = MeshPacket.AckProofStatus.ACK_PROOF_ABSENT.value
             val provenAckProof = MeshPacket.AckProofStatus.ACK_PROOF_VALID.value
             val allPackets = packetRepository.value.findPacketsWithId(requestId)
@@ -430,7 +388,12 @@ class MeshDataHandlerImpl(
                     isAck -> MessageStatus.DELIVERED
                     else -> MessageStatus.ERROR
                 }
-            if (p != null && p.status != MessageStatus.RECEIVED) {
+            // A relay's ack already proved the packet reached the mesh; running out of retries afterwards says
+            // nothing new, so it must not flip Delivered back to failed. Other NAKs (a PKI or channel error from
+            // the destination) still do.
+            val exhausted = routingError == Routing.Error.MAX_RETRANSMIT.value
+            val keepsDelivery = exhausted && p?.status == MessageStatus.DELIVERED
+            if (p != null && p.status != MessageStatus.RECEIVED && !keepsDelivery) {
                 val updatedPacket =
                     p.copy(
                         status = m,
@@ -453,7 +416,7 @@ class MeshDataHandlerImpl(
                 }
             }
 
-            if (reaction != null) {
+            if (reaction != null && !(exhausted && reaction.status == MessageStatus.DELIVERED)) {
                 var updated =
                     reaction.copy(
                         status = m,
@@ -471,7 +434,6 @@ class MeshDataHandlerImpl(
                     packetRepository.value.updateReaction(settled.copy(ackProofStatus = provenAckProof))
                 }
             }
-            packetHandler.completeDispatchedResponse(requestId, complete = isAck)
         }
     }
 
@@ -489,9 +451,9 @@ class MeshDataHandlerImpl(
 
     /**
      * Deduplicates, filters, persists, and (when appropriate) notifies for a single [dataPacket]. Runs inside a session
-     * lease — callers must launch it via [RadioInterfaceService.launchSessionWork] and must have already confirmed the
+     * scope: callers must launch it via [RadioInterfaceService.launchSessionWork] and must have already confirmed the
      * packet's [DataPacket.dataType] is one of [PERSISTED_DATA_PORT_NUMBERS]. Split out from [rememberDataPacket] so
-     * the waypoint path can gate persistence on a repository read within the same lease (see [handleWaypoint]).
+     * the waypoint path can gate persistence on a repository read within the same launch (see [handleWaypoint]).
      */
     private suspend fun persistDataPacket(dataPacket: DataPacket, myNodeNum: Int, updateNotification: Boolean) {
         val fromLocal = dataPacket.isFromLocal(myNodeNum)
@@ -574,7 +536,7 @@ class MeshDataHandlerImpl(
      * is its modem preset ("LongFast"), never an empty title.
      */
     private suspend fun effectiveChannelName(index: Int): String? {
-        val channelSet = radioConfigRepository.channelSetFlow.first()
+        val channelSet = radioConfigRepository.channelSetFlow.firstOrNull() ?: return null
         val lora = channelSet.lora_config ?: Channel.default.loraConfig
         return channelSet.settings.getOrNull(index)?.let { Channel(it, lora).name }
     }
@@ -587,9 +549,9 @@ class MeshDataHandlerImpl(
     private suspend fun getSenderName(packet: DataPacket): String {
         if (packet.source is NodeAddress.Local) {
             val myId = nodeManager.getMyId()
-            return nodeManager.getNodeById(myId)?.user?.long_name ?: getStringSuspend(Res.string.unknown_username)
+            return nodeManager.getNodeById(myId)?.effectiveLongName ?: getStringSuspend(Res.string.unknown_username)
         }
-        return nodeManager.getNodeById(packet.from.orEmpty())?.user?.long_name
+        return nodeManager.getNodeById(packet.from.orEmpty())?.effectiveLongName
             ?: getStringSuspend(Res.string.unknown_username)
     }
 
@@ -654,9 +616,12 @@ class MeshDataHandlerImpl(
                     },
                     packetId = packet.id,
                     status = MessageStatus.RECEIVED,
+                    relayNode = packet.relay_node,
                     to = toId,
                     channel = dataPacket.channel,
                     xeddsaSigned = packet.xeddsa_signed,
+                    viaMqtt = dataPacket.viaMqtt,
+                    transportMechanism = dataPacket.transportMechanism,
                 )
 
             // Check for duplicates before inserting
@@ -699,7 +664,21 @@ class MeshDataHandlerImpl(
 
     private fun DataPacket.contactKey(myNodeNum: Int): String {
         val contactId = if (isFromLocal(myNodeNum) || isBroadcast) to else from
-        return "$channel$contactId"
+        return "${conversationChannel(myNodeNum)}$contactId"
+    }
+
+    /**
+     * The channel slot of the conversation this packet belongs to. A direct message from a node that both ends hold a
+     * key for goes in the PKI conversation, the one the node list opens, even when it arrived channel-encrypted, so a
+     * peer's DMs stay in one chat. The packet keeps its own [DataPacket.channel], which marks it in that chat.
+     */
+    private fun DataPacket.conversationChannel(myNodeNum: Int): Int {
+        val inboundDirect = !isFromLocal(myNodeNum) && !isBroadcast
+        val bothKeyed =
+            inboundDirect &&
+                from?.let(nodeManager::getNodeById)?.hasPKC == true &&
+                nodeManager.nodeDBbyNodeNum[myNodeNum]?.hasPKC == true
+        return if (bothKeyed) NodeAddress.PKC_CHANNEL_INDEX else channel
     }
 
     private fun DataPacket.hasSameSenderAs(other: DataPacket, myNodeNum: Int): Boolean =

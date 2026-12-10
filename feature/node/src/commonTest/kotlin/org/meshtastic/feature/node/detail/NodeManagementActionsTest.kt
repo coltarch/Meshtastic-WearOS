@@ -17,22 +17,24 @@
 package org.meshtastic.feature.node.detail
 
 import dev.mokkery.MockMode
-import dev.mokkery.answering.returns
 import dev.mokkery.answering.throws
-import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verify
+import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.meshtastic.core.model.MAX_DISPLAY_NAME_BYTES
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.repository.LocalNodeUnavailableException
-import org.meshtastic.core.repository.PacketQueueRejectedException
+import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioController
+import org.meshtastic.core.repository.RadioRequestRejectedException
 import org.meshtastic.core.testing.FakeNodeRepository
 import org.meshtastic.core.testing.FakeRadioController
 import org.meshtastic.core.ui.util.AlertManager
@@ -108,13 +110,27 @@ class NodeManagementActionsTest {
     }
 
     @Test
+    fun requestRemoveNodes_removes_every_node_after_one_confirmation() {
+        val realAlertManager = AlertManager()
+        val actionsWithRealAlert = actionsWith(radioController, realAlertManager)
+        val nodes = listOf(1, 2, 3).map { Node(num = it) }
+        nodeRepository.setNodes(nodes + Node(num = 4))
+
+        actionsWithRealAlert.requestRemoveNodes(testScope, nodes)
+        realAlertManager.currentAlert.value?.onConfirm?.invoke()
+        testScope.runCurrent()
+
+        assertEquals(setOf(4), nodeRepository.nodeDBbyNum.value.keys)
+    }
+
+    @Test
     fun requestRemoveNode_success_callback_failure_is_not_reported_as_radio_rejection() {
         val realAlertManager = AlertManager()
         val actionsWithRealAlert = actionsWith(radioController, realAlertManager)
         val node = Node(num = 123, user = User.Builder().also { wb -> wb.long_name = "Test Node" }.build())
         nodeRepository.setNodes(listOf(node))
 
-        actionsWithRealAlert.requestRemoveNode(testScope, node) { throw PacketQueueRejectedException("callback") }
+        actionsWithRealAlert.requestRemoveNode(testScope, node) { throw RadioRequestRejectedException("callback") }
         realAlertManager.currentAlert.value?.onConfirm?.invoke()
         testScope.runCurrent()
 
@@ -122,15 +138,14 @@ class NodeManagementActionsTest {
     }
 
     @Test
-    fun requestRemoveNode_queue_rejection_keeps_success_callback_pending_and_surfaces_feedback() {
+    fun requestRemoveNode_rejection_keeps_success_callback_pending_and_surfaces_feedback() {
         val rejectedRadio = mock<RadioController>()
         val realAlertManager = AlertManager()
         val rejectedActions = actionsWith(rejectedRadio, realAlertManager)
         val node = Node(num = 123, user = User.Builder().also { wb -> wb.long_name = "Test Node" }.build())
         var afterRemoveCalled = false
         nodeRepository.setNodes(listOf(node))
-        every { rejectedRadio.generatePacketId() } returns 7
-        everySuspend { rejectedRadio.removeByNodenum(7, 123) } throws PacketQueueRejectedException("Remove node")
+        everySuspend { rejectedRadio.removeByNodenum(123) } throws RadioRequestRejectedException("Remove node")
 
         rejectedActions.requestRemoveNode(testScope, node) { afterRemoveCalled = true }
         realAlertManager.currentAlert.value?.onConfirm?.invoke()
@@ -149,8 +164,7 @@ class NodeManagementActionsTest {
         val node = Node(num = 123, user = User.Builder().also { wb -> wb.long_name = "Test Node" }.build())
         var afterRemoveCalled = false
         nodeRepository.setNodes(listOf(node))
-        every { unavailableRadio.generatePacketId() } returns 7
-        everySuspend { unavailableRadio.removeByNodenum(7, 123) } throws LocalNodeUnavailableException("Remove node")
+        everySuspend { unavailableRadio.removeByNodenum(123) } throws LocalNodeUnavailableException("Remove node")
 
         unavailableActions.requestRemoveNode(testScope, node) { afterRemoveCalled = true }
         realAlertManager.currentAlert.value?.onConfirm?.invoke()
@@ -159,5 +173,62 @@ class NodeManagementActionsTest {
         assertFalse(afterRemoveCalled)
         assertEquals(node, nodeRepository.nodeDBbyNum.value[123])
         assertEquals(listOf(NODE_REQUEST_SEND_FAILED_TEXT), snackbarManager.messages)
+    }
+
+    @Test
+    fun setNodeDisplayName_trims_and_stores_the_name() = runTest {
+        nodeRepository.setNodes(listOf(Node(num = 123)))
+
+        actions.setNodeDisplayName(123, "  Mine  ")
+
+        assertEquals("Mine", nodeRepository.nodeDBbyNum.value[123]?.displayName)
+    }
+
+    @Test
+    fun setNodeDisplayName_blank_input_clears_the_name() = runTest {
+        nodeRepository.setNodes(listOf(Node(num = 123, displayName = "Mine")))
+
+        actions.setNodeDisplayName(123, "   ")
+
+        assertEquals("", nodeRepository.nodeDBbyNum.value[123]?.displayName)
+    }
+
+    @Test
+    fun setNodeDisplayName_clamps_to_the_long_name_byte_cap() = runTest {
+        nodeRepository.setNodes(listOf(Node(num = 123)))
+
+        actions.setNodeDisplayName(123, "a".repeat(MAX_DISPLAY_NAME_BYTES + 10))
+
+        val stored = nodeRepository.nodeDBbyNum.value[123]?.displayName.orEmpty()
+        assertEquals(MAX_DISPLAY_NAME_BYTES, stored.encodeToByteArray().size)
+    }
+
+    @Test
+    fun setNodeDisplayName_never_splits_a_multibyte_character_at_the_cap() = runTest {
+        nodeRepository.setNodes(listOf(Node(num = 123)))
+
+        actions.setNodeDisplayName(123, "é".repeat(MAX_DISPLAY_NAME_BYTES))
+
+        val stored = nodeRepository.nodeDBbyNum.value[123]?.displayName.orEmpty()
+        assertEquals("é".repeat(MAX_DISPLAY_NAME_BYTES / 2), stored)
+    }
+
+    @Test
+    fun setNodeDisplayName_attempts_the_write_and_swallows_repository_failure() = runTest {
+        val failing = mock<NodeRepository>(MockMode.autofill)
+        everySuspend { failing.setNodeDisplayName(any(), any()) } throws IllegalStateException("db closed")
+        val failingActions =
+            NodeManagementActions(
+                nodeRepository = failing,
+                radioController = radioController,
+                alertManager = alertManager,
+                analytics = analytics,
+                snackbarManager = snackbarManager,
+                resolveUiText = resolveUiText,
+            )
+
+        failingActions.setNodeDisplayName(123, "Mine")
+
+        verifySuspend { failing.setNodeDisplayName(123, "Mine") }
     }
 }

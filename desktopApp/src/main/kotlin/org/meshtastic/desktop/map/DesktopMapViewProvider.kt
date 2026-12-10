@@ -16,25 +16,17 @@
  */
 package org.meshtastic.desktop.map
 
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.koin.compose.koinInject
-import org.meshtastic.feature.map.layers.MapLayersManager
 import org.meshtastic.feature.map.maplibre.MapLibreMapViewProvider
 import org.meshtastic.feature.map.maplibre.component.ImportedLayersSlot
-import org.meshtastic.feature.map.maplibre.layers.rememberRenderableLayers
+import org.meshtastic.feature.map.maplibre.layers.rememberImportedRenderableLayers
 
 /**
- * The desktop map provider: the shared MapLibre surfaces, the browser-handed Site Planner, and — through the same
+ * The desktop map provider: the shared MapLibre surfaces, the on-device Site Planner, and — through the same
  * imported-layer manager the Android flavours mount — the layers sheet that lets a Site Planner GeoJSON, or any
  * KML/KMZ/GeoJSON, be imported here too.
  */
 internal fun desktopMapViewProvider(): MapLibreMapViewProvider = MapLibreMapViewProvider(
-    customLayers = {
-        val layersManager: MapLayersManager = koinInject()
-        val importedLayers by layersManager.mapLayers.collectAsStateWithLifecycle()
-        rememberRenderableLayers(layersManager, importedLayers.filter { it.isVisible })
-    },
+    customLayers = { rememberImportedRenderableLayers() },
     sitePlanner = { session -> DesktopSitePlannerSlot(session) },
     layersSheetExtra = { ImportedLayersSlot() },
 )

@@ -16,10 +16,14 @@
  */
 package org.meshtastic.core.ui.component
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/** Draggable vertical scrollbar pinned to the end edge of the enclosing [BoxScope]; drawn on desktop only. */
+/** Draggable vertical scrollbar pinned to the end edge of the enclosing [BoxScope]; drawn on desktop and web. */
 @Composable expect fun BoxScope.ListScrollbar(state: LazyListState, modifier: Modifier = Modifier)
+
+/** [ListScrollbar] for a `verticalScroll` column. */
+@Composable expect fun BoxScope.ListScrollbar(state: ScrollState, modifier: Modifier = Modifier)

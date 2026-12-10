@@ -70,7 +70,7 @@ class SchemaStringsTest {
 
     @Test
     fun `the schema declares only the unit symbols the app can name`() {
-        assertEquals(setOf("dBm", "kHz", "m", "ms", "s"), SchemaCatalog.units())
+        assertEquals(setOf("dBm", "kHz", "MHz", "m", "ms", "s"), SchemaCatalog.units())
     }
 
     @Test
@@ -80,6 +80,15 @@ class SchemaStringsTest {
 
         assertEquals(pin, SchemaStringsSync.recordedPin(xml))
         assertEquals(null, SchemaStringsSync.recordedPin("<resources>\n</resources>\n"))
+    }
+
+    @Test
+    fun `the Kotlin notice for a branch snapshot pin fits the line limit and reads back`() {
+        val pin = "2.8.2-b-feat-ble-mesh-protocol-flags-long-name.51-g76b0f8a-SNAPSHOT"
+        val notice = EnumLabelsKt.notice(pin)
+
+        assertTrue(notice.lines().all { it.length <= 120 }, notice)
+        assertEquals(pin, SchemaStringsSync.recordedPin(notice))
     }
 
     @Test

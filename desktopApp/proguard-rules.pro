@@ -91,6 +91,16 @@
 # rules R8 needs. The JVM bindings jar ships none.
 -keep class org.maplibre.nativeffi.** { *; }
 -keep interface org.maplibre.nativeffi.** { *; }
+# The Compose 1.13 builds move the platform glue to org.maplibre.compose.mlnffi; on macOS the
+# shrinker strips MacosNetworkFunctions.ignore, which native code calls the same way.
+-keep class org.maplibre.compose.mlnffi.** { *; }
+-keep interface org.maplibre.compose.mlnffi.** { *; }
+
+# ---- Filament's Panama FFI bindings - the 3D device model viewer ------------
+# Same jextract shape as MapLibre above: each `Fila*Callback$Function` upcall
+# resolves "apply" by name, so the shrinker would strip it.
+-keep class io.github.erkko68.filament.ffm.** { *; }
+-keep interface io.github.erkko68.filament.ffm.** { *; }
 
 # ---- LWJGL - the map bridge's Vulkan, OpenGL and Direct3D bindings -----------
 # LWJGL picks its memory backend at <clinit> by walking a list of class names
@@ -136,6 +146,13 @@
 -dontwarn kotlin.concurrent.atomics.**
 -dontwarn kotlin.uuid.UuidV7Generator
 
+# ---- BouncyCastle (per-install TAK server certificates) -----------------------
+# :core:takserver asks its private BouncyCastleProvider for PKCS12 and SHA256withRSA by
+# name; the provider loads those algorithm classes reflectively.
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-dontwarn org.bouncycastle.**
+
 # ---- TAKPacket-SDK / proto ABI tolerance ------------------------------------
 # The SDK's TakPacketV2Serializer is compiled against atak.proto at a specific
 # commit. If the protobufs submodule advances ahead of the SDK release, minor
@@ -144,3 +161,11 @@
 # the changed fields, and the SDK is rebuilt on each release. Suppress to avoid
 # blocking desktop builds while we coordinate proto alignment.
 -dontwarn org.meshtastic.tak.TakPacketV2Serializer
+
+# ---- Debug-only MCP server (mcp/DesktopMcpServer.kt) --------------------------
+# A release build never starts it. kotlin-sdk's kotlin-logging ships optional logback
+# and GraalVM bridges, and Ktor's OpenAPI routing references the JWT auth plugin;
+# none of those are on the classpath.
+-dontwarn io.github.oshai.kotlinlogging.logback.**
+-dontwarn io.github.oshai.kotlinlogging.internal.Target_*
+-dontwarn io.ktor.server.routing.openapi.**

@@ -16,8 +16,7 @@
  */
 package org.meshtastic.feature.settings.radio.channel
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,9 +31,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -53,17 +54,18 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
+import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.model.Channel
-import org.meshtastic.core.model.ConnectionState
-import org.meshtastic.core.model.firstSetupDefaultFor
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.core.resources.Res
@@ -71,9 +73,8 @@ import org.meshtastic.core.resources.add
 import org.meshtastic.core.resources.apply
 import org.meshtastic.core.resources.are_you_sure_change_default
 import org.meshtastic.core.resources.cancel
-import org.meshtastic.core.resources.cant_change_no_radio
+import org.meshtastic.core.resources.channel_invalid
 import org.meshtastic.core.resources.edit
-import org.meshtastic.core.resources.generate_qr_code
 import org.meshtastic.core.resources.modem_preset
 import org.meshtastic.core.resources.navigate_into_label
 import org.meshtastic.core.resources.replace
@@ -87,11 +88,13 @@ import org.meshtastic.core.ui.component.AdaptiveTwoPane
 import org.meshtastic.core.ui.component.ChannelSelection
 import org.meshtastic.core.ui.component.MainAppBar
 import org.meshtastic.core.ui.component.MeshtasticDialog
+import org.meshtastic.core.ui.component.MeshtasticImportFAB
 import org.meshtastic.core.ui.component.PreferenceFooter
 import org.meshtastic.core.ui.component.QrDialog
 import org.meshtastic.core.ui.icon.ChevronRight
 import org.meshtastic.core.ui.icon.MeshtasticIcons
-import org.meshtastic.core.ui.icon.QrCode
+import org.meshtastic.core.ui.icon.Share
+import org.meshtastic.core.ui.label.channelLabelSpec
 import org.meshtastic.core.ui.qr.ScannedQrCodeDialog
 import org.meshtastic.core.ui.util.rememberShowToastResource
 import org.meshtastic.feature.settings.channel.ChannelViewModel
@@ -101,8 +104,8 @@ import org.meshtastic.feature.settings.radio.RadioConfigViewModel
 import org.meshtastic.feature.settings.radio.RebootBehavior
 import org.meshtastic.feature.settings.radio.component.PacketResponseStateDialog
 import org.meshtastic.proto.ChannelSet
-import org.meshtastic.proto.ChannelSettings
 import org.meshtastic.proto.Config
+import org.meshtastic.sdk.ConnectionState
 
 /**
  * Composable screen for managing and sharing Meshtastic channels. Allows users to view, edit, and share channel
@@ -111,8 +114,9 @@ import org.meshtastic.proto.Config
 @Composable
 @Suppress("LongMethod")
 fun ChannelScreen(
-    viewModel: ChannelViewModel = koinViewModel(),
-    radioConfigViewModel: RadioConfigViewModel = koinViewModel(),
+    viewModel: ChannelViewModel = metroViewModel(),
+    radioConfigViewModel: RadioConfigViewModel =
+        assistedMetroViewModel<RadioConfigViewModel, RadioConfigViewModel.Factory> { create(null) },
     onNavigate: (Route) -> Unit,
     onNavigateUp: () -> Unit,
 ) {
@@ -179,34 +183,6 @@ fun ChannelScreen(
     val scope = rememberCoroutineScope()
     val showToast = rememberShowToastResource()
 
-    // Send new channel settings to the device
-    @Suppress("TooGenericExceptionCaught")
-    fun installSettings(newChannelSet: ChannelSet) {
-        // Try to change the radio, if it fails, tell the user why and throw away their edits
-        try {
-            viewModel.setChannels(newChannelSet)
-            // Since we are writing to DeviceConfig, that will trigger the rest of the GUI update (QR code etc)
-        } catch (ex: Exception) {
-            Logger.e(ex) { "ignoring channel problem" }
-
-            channelSet = channels // Throw away user edits
-
-            // Tell the user to try again
-            scope.launch { showToast(Res.string.cant_change_no_radio) }
-        }
-    }
-
-    fun installSettings(newChannel: ChannelSettings, newLoRaConfig: Config.LoRaConfig) {
-        val newSet =
-            ChannelSet.Builder()
-                .also { wb ->
-                    wb.settings = listOf(newChannel)
-                    wb.lora_config = newLoRaConfig
-                }
-                .build()
-        installSettings(newSet)
-    }
-
     if (showResetDialog) {
         MeshtasticDialog(
             onDismiss = {
@@ -217,21 +193,7 @@ fun ChannelScreen(
             messageRes = Res.string.are_you_sure_change_default,
             onConfirm = {
                 Logger.d { "Switching back to default channel" }
-                // The default channel takes the region's first-setup preset (e.g. US -> LongTurbo) so its derived
-                // name, hash, and frequency match what a freshly-set-up node in that region would use.
-                val preset =
-                    radioConfigState.loraRegionPresetMap.firstSetupDefaultFor(viewModel.region)
-                        ?: Channel.default.loraConfig.modem_preset
-                val lora =
-                    Channel.default.loraConfig
-                        .newBuilder()
-                        .also { wb ->
-                            wb.region = viewModel.region
-                            wb.modem_preset = preset
-                            wb.tx_enabled = viewModel.txEnabled
-                        }
-                        .build()
-                installSettings(Channel.default.settings, lora)
+                viewModel.resetToDefaults(radioConfigState.loraRegionPresetMap)
                 showResetDialog = false
             },
             confirmTextRes = Res.string.apply,
@@ -245,7 +207,9 @@ fun ChannelScreen(
 
     if (showShareDialog) {
         ChannelShareDialog(
-            uriString = channelShareState.uriString(selectedChannelSet),
+            shareState = channelShareState,
+            channelSet = selectedChannelSet,
+            modemPresetName = modemPresetName,
             onDismiss = { showShareDialog = false },
         )
     }
@@ -261,6 +225,17 @@ fun ChannelScreen(
                 actions = {},
                 onClickChip = {},
             )
+        },
+        floatingActionButton = {
+            if (enabled) {
+                MeshtasticImportFAB(
+                    onImport = { url ->
+                        viewModel.requestChannelUrl(url) { scope.launch { showToast(Res.string.channel_invalid) } }
+                    },
+                    isContactContext = false,
+                    showOnTv = true,
+                )
+            }
         },
     ) { innerPadding ->
         val listState = rememberLazyListState()
@@ -283,38 +258,6 @@ fun ChannelScreen(
                         viewModel.trackShare()
                         showShareDialog = true
                     },
-                )
-            }
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                    SegmentedButton(
-                        label = { Text(text = stringResource(Res.string.replace)) },
-                        onClick = { channelShareState.shouldAdd = false },
-                        selected = !channelShareState.shouldAdd,
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    )
-                    SegmentedButton(
-                        label = { Text(text = stringResource(Res.string.add)) },
-                        onClick = { channelShareState.shouldAdd = true },
-                        selected = channelShareState.shouldAdd,
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    )
-                }
-            }
-            item {
-                // Replace is destructive on the recipient's radio, and the two words alone do not say so.
-                Text(
-                    text =
-                    stringResource(
-                        if (channelShareState.shouldAdd) {
-                            Res.string.share_channels_add_hint
-                        } else {
-                            Res.string.share_channels_replace_hint
-                        },
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             item {
@@ -345,13 +288,56 @@ fun ChannelScreen(
 }
 
 @Composable
-private fun ChannelShareDialog(uriString: String, onDismiss: () -> Unit) {
+internal fun ChannelShareDialog(
+    shareState: ChannelShareState,
+    channelSet: ChannelSet,
+    modemPresetName: String,
+    onDismiss: () -> Unit,
+) {
+    val uriString = shareState.uriString(channelSet)
     QrDialog(
         title = stringResource(Res.string.share_channels),
         uriString = uriString,
         onDismiss = onDismiss,
+        subtitle = channelSet.settings.joinToString(", ") { it.name.ifEmpty { modemPresetName } },
         shareSubject = stringResource(Res.string.share_channels_subject),
+        options = { ChannelShareModeSelector(shareState) },
+        label = channelLabelSpec(channelSet, uriString, shareState.shouldAdd, modemPresetName),
     )
+}
+
+/** Replace or Add, chosen where the QR and link are, with what the recipient's radio will do in each case. */
+@Composable
+private fun ChannelShareModeSelector(shareState: ChannelShareState) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                label = { Text(text = stringResource(Res.string.replace)) },
+                onClick = { shareState.shouldAdd = false },
+                selected = !shareState.shouldAdd,
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+            )
+            SegmentedButton(
+                label = { Text(text = stringResource(Res.string.add)) },
+                onClick = { shareState.shouldAdd = true },
+                selected = shareState.shouldAdd,
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+            )
+        }
+        Text(
+            text =
+            stringResource(
+                if (shareState.shouldAdd) {
+                    Res.string.share_channels_add_hint
+                } else {
+                    Res.string.share_channels_replace_hint
+                },
+            ),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -402,9 +388,9 @@ private fun ChannelListView(
         second = {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Button(onClick = onClickShare, modifier = Modifier.padding(16.dp), enabled = enabled) {
-                    Icon(imageVector = MeshtasticIcons.QrCode, contentDescription = null)
+                    Icon(imageVector = MeshtasticIcons.Share, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(Res.string.generate_qr_code))
+                    Text(text = stringResource(Res.string.share_channels))
                 }
             }
         },
@@ -413,23 +399,28 @@ private fun ChannelListView(
 
 @Composable
 private fun ModemPresetInfo(modemPresetName: String, onClick: () -> Unit) {
-    Row(
+    val navigateLabel = stringResource(Res.string.navigate_into_label)
+    OutlinedCard(
+        onClick = onClick,
         modifier =
-        Modifier.padding(top = 12.dp)
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .border(1.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(8.dp)),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.padding(top = 12.dp).fillMaxWidth().semantics {
+            this.onClick(label = navigateLabel, action = null)
+        },
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onBackground),
     ) {
-        Column(modifier = Modifier.weight(1f).padding(16.dp)) {
-            Text(text = stringResource(Res.string.modem_preset), fontSize = 16.sp)
-            Text(text = modemPresetName, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f).padding(16.dp)) {
+                Text(text = stringResource(Res.string.modem_preset), style = MaterialTheme.typography.bodyLarge)
+                Text(text = modemPresetName, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Icon(
+                imageVector = MeshtasticIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 16.dp),
+            )
         }
-        Spacer(modifier = Modifier.width(16.dp))
-        Icon(
-            imageVector = MeshtasticIcons.ChevronRight,
-            contentDescription = stringResource(Res.string.navigate_into_label),
-            modifier = Modifier.padding(end = 16.dp),
-        )
     }
 }

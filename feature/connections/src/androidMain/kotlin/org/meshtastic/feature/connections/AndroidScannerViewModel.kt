@@ -16,18 +16,20 @@
  */
 package org.meshtastic.feature.connections
 
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
-import org.koin.core.annotation.KoinViewModel
 import org.meshtastic.core.ble.BluetoothRepository
-import org.meshtastic.core.datastore.FirmwareRecoveryDataSource
-import org.meshtastic.core.datastore.RecentAddressesDataSource
+import org.meshtastic.core.common.state.LaunchOptions
 import org.meshtastic.core.model.util.anonymize
 import org.meshtastic.core.network.repository.NetworkRepository
 import org.meshtastic.core.network.repository.UsbRepository
@@ -38,27 +40,32 @@ import org.meshtastic.core.repository.ServiceRepository
 import org.meshtastic.core.repository.UiPrefs
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.bonding_failed_retry
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.usb_permission_denied
+import org.meshtastic.feature.connections.data.PendingFirmwareRecoverySource
+import org.meshtastic.feature.connections.data.RecentAddressesSource
 import org.meshtastic.feature.connections.model.AndroidUsbDeviceData
 import org.meshtastic.feature.connections.model.DeviceListEntry
 import org.meshtastic.feature.connections.model.GetDiscoveredDevicesUseCase
 
-@KoinViewModel(binds = [ScannerViewModel::class])
+@ViewModelKey(ScannerViewModel::class)
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
 @Suppress("LongParameterList", "TooManyFunctions")
 class AndroidScannerViewModel(
     serviceRepository: ServiceRepository,
     radioController: RadioController,
     radioInterfaceService: RadioInterfaceService,
     radioPrefs: RadioPrefs,
-    recentAddressesDataSource: RecentAddressesDataSource,
+    recentAddressesDataSource: RecentAddressesSource,
     getDiscoveredDevicesUseCase: GetDiscoveredDevicesUseCase,
     networkRepository: NetworkRepository,
     dispatchers: org.meshtastic.core.di.CoroutineDispatchers,
     private val bluetoothRepository: BluetoothRepository,
     private val usbRepository: UsbRepository,
     uiPrefs: UiPrefs,
-    firmwareRecoveryDataSource: FirmwareRecoveryDataSource,
-    bleScanner: org.meshtastic.core.ble.BleScanner? = null,
+    firmwareRecoveryDataSource: PendingFirmwareRecoverySource,
+    launchOptions: LaunchOptions,
+    bleScanner: org.meshtastic.core.ble.BleScanner,
 ) : ScannerViewModel(
     serviceRepository,
     radioController,
@@ -70,17 +77,18 @@ class AndroidScannerViewModel(
     dispatchers,
     uiPrefs,
     firmwareRecoveryDataSource,
+    launchOptions,
     bleScanner,
     bluetoothSupported = bluetoothRepository.isSupported,
     usbSupported = usbRepository.isSupported,
 ) {
-    override fun requestBonding(entry: DeviceListEntry.Ble) {
+    override fun requestBonding(entry: DeviceListEntry.Ble, pin: String?) {
         Logger.i { "Starting bonding for ${entry.device.address.anonymize}" }
         viewModelScope.launch {
             @Suppress("TooGenericExceptionCaught")
             val armTransport =
                 try {
-                    bluetoothRepository.bond(entry.device)
+                    bluetoothRepository.bond(entry.device, pin)
                     Logger.i { "Bonding complete for ${entry.device.address.anonymize}, selecting device..." }
                     true
                 } catch (ex: SecurityException) {
@@ -106,7 +114,7 @@ class AndroidScannerViewModel(
                                 "waiting for an explicit retry"
                         }
                         serviceRepository.setErrorMessage(
-                            text = getString(Res.string.bonding_failed_retry),
+                            text = getStringSuspend(Res.string.bonding_failed_retry),
                             severity = Severity.Warn,
                         )
                         false
@@ -129,7 +137,7 @@ class AndroidScannerViewModel(
                 } else {
                     Logger.e { "USB permission denied for device ${entry.address.anonymize()}" }
                     serviceRepository.setErrorMessage(
-                        text = getString(Res.string.usb_permission_denied),
+                        text = getStringSuspend(Res.string.usb_permission_denied),
                         severity = Severity.Warn,
                     )
                 }

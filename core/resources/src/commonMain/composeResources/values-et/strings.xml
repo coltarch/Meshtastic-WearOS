@@ -52,7 +52,6 @@
     <!-- ADD -->
     <string name="add">Lisa</string>
     <string name="add_a_note">Lisa privaatsõnum…</string>
-    <string name="add_channels_description">QR-koodist leiti järgmised kanalid. Vali, millised soovid oma seadmesse lisada. Olemasolevad kanalid säilivad.</string>
     <string name="add_custom_tile_source">Lisa võrgupaani allikas</string>
     <string name="add_favorite">Lisa lemmikutesse</string>
     <string name="add_layer">Lisa kiht</string>
@@ -131,7 +130,6 @@
     <string name="bandwidth_unsupported_summary">Ühendatud raadio ei toeta valitud piirkonna ribalaiust. Enne salvestamist vali toetatud väärtus.</string>
     <string name="baro_pressure">Õhurõhk</string>
     <string name="battery">Aku</string>
-    <string name="battery_ina_2xx_i2c_address">Aku INA_2XX I2C aadress</string>
     <string name="ble_devices">Sinihamba seade</string>
     <!-- BLUETOOTH -->
     <string name="bluetooth">Sinihammas</string>
@@ -171,6 +169,7 @@
     <string name="canned_message_enabled">Salvestatud sõnumid lubatud</string>
     <string name="cant_change_no_radio">Kanalit ei saanud vahetada, kuna raadio pole veel ühendatud. Proovi uuesti.</string>
     <string name="cant_shutdown">Seade ei toeta väljalülitamist</string>
+    <!-- CARDINAL -->
     <string name="ch_util_definition">Praeguse kanali kasutamine, sealhulgas korrektne TX, RX ja vigane RX (ehk müra).</string>
     <!-- CHANNEL -->
     <string name="channel">Kanal</string>
@@ -225,8 +224,13 @@
     <string name="client_notification">Kliendi teated</string>
     <string name="close">Sule</string>
     <string name="close_selection">Sulge valik</string>
+    <!-- CO2 -->
     <string name="co2">CO₂</string>
     <string name="co2_humidity">CO₂ Nsk</string>
+    <string name="co2_level_evacuate">Evakueeru</string>
+    <string name="co2_level_good">Hea</string>
+    <string name="co2_level_poor">Kehv</string>
+    <string name="co2_level_unsafe">Ebaturvaline</string>
     <string name="co2_temperature">CO₂ Temp</string>
     <string name="collapse_chart">Ahenda diagrammi</string>
     <string name="collapsed">Langenud</string>
@@ -268,6 +272,8 @@
     <string name="connected_device">Ühendatud seadmed</string>
     <string name="connected_sleeping">Ühendatud raadioga, aga see on unerežiimis</string>
     <string name="connecting">Ühendan</string>
+    <!-- CONNECTION -->
+    <string name="connection_failed">Ühendus ebaõnnestus</string>
     <string name="connection_status">Praegused ühendused:</string>
     <string name="connections">Ühendus</string>
     <string name="contact_draft_prefix">Mustand: %1$s</string>
@@ -305,7 +311,6 @@
     <string name="debug_filter_add">Lisa filter</string>
     <string name="debug_filter_add_custom">Lisa kohandatud filter</string>
     <string name="debug_filter_clear">Puhasta kõik filtrid</string>
-    <string name="debug_filter_included">Filter kaasa arvatud</string>
     <string name="debug_filter_preset_title">Eelseadistatud filtrid</string>
     <string name="debug_filters">Filtrid</string>
     <string name="debug_logcat_empty">Rakenduste logisid pole kuvada</string>
@@ -321,6 +326,7 @@
     <string name="debug_store_logs_title">Salvesta võrgusõlme logiid</string>
     <string name="debug_tab_app_logs">Rakenduse logi</string>
     <string name="debug_tab_packets">Paketid</string>
+    <!-- DEEP -->
     <string name="deep_link_connect_message">Link palub rakendusel luua ühendus seadmega aadressil %1$s. Jätka ainult siis, kui sa usaldad lingi päritolu.</string>
     <string name="deep_link_connect_title">Kas ühendada selle seadmega?</string>
     <string name="deep_link_disconnect_message">Link palub sellel rakendusel seadmest lahti ühendada. Jätka ainult siis, kui usaldad lingi allikat.</string>
@@ -418,7 +424,6 @@
     <string name="discovery_session_detail">Seansi üksikasjad</string>
     <string name="discovery_shifting_to">Nihuta sihtkohta %1$s</string>
     <string name="discovery_start_scan">Alusta skaneerimine</string>
-    <string name="discovery_start_scan_disabled">Skaneerimise alustamise nupp on keelatud. %1$s</string>
     <string name="discovery_start_scan_reason_24ghz_unsupported">raadio riistvara ei toeta 2,4 GHz</string>
     <string name="discovery_start_scan_reason_no_presets">pole valitud eelseadistust</string>
     <string name="discovery_start_scan_reason_not_connected">seade pole ühendatud</string>
@@ -441,7 +446,6 @@
     <string name="discovery_stat_preset_results">Eelseadistatud tulemused</string>
     <string name="discovery_stat_presets_scanned">Eelseadistatud skaneeritud</string>
     <string name="discovery_stat_rf_health">RF tervis</string>
-    <string name="discovery_stat_selected">Valitud</string>
     <string name="discovery_stat_sensor_pkts">Andurite pakendid</string>
     <string name="discovery_stat_session_overview">Seansi ülevaade</string>
     <string name="discovery_stat_status">Olek</string>
@@ -450,7 +454,6 @@
     <string name="discovery_stat_total_messages">Sõnumite koguarv</string>
     <string name="discovery_stat_total_unique_nodes">Unikaalsete sõlmede arv</string>
     <string name="discovery_stat_unique_nodes">Unikaalsed sõlmed</string>
-    <string name="discovery_stat_unselected">Pole valitud</string>
     <string name="discovery_stop_scan">Peata skaneerimine</string>
     <string name="discovery_summary_not_available">TI analüüs pole saadaval</string>
     <string name="discovery_time_remaining">%1$s jäänud</string>
@@ -486,7 +489,6 @@
     <string name="doc_keywords_telemetry">telemeetria,andur,temperatuur,niiskus,rõhk,võimsus</string>
     <string name="doc_keywords_translate">tõlkimine,rahvahulk,lokaliseerimine,keel,i18n,panusta</string>
     <string name="doc_keywords_units">ühikud,lokaat,meetriline,imperial,temperatuur,vahemaa</string>
-    <string name="doc_keywords_widget">vidin,avakuva,kohalik statistika,vaade,aku,kasutus</string>
     <string name="doc_search_placeholder">Otsi dokumentatsiooni…</string>
     <string name="doc_section_developer">Arendaja juhis</string>
     <string name="doc_section_user">Kasutusjuhend</string>
@@ -598,23 +600,19 @@
     <string name="firmware_maintenance_data_unavailable">Kustutatavate piltide loend pole praegu saadaval. Kontrolli oma ühendust ja proovi uuesti või kasuta veebipõhist paigaldust aadressil flasher.meshtastic.org.</string>
     <string name="firmware_maintenance_no_release">Vali esmalt püsivara versioon, et seadet saaks pärast kustutamist uuesti taastada.</string>
     <string name="firmware_maintenance_not_a_bootloader_volume">See ketas ei ole seadme uuendusketas. Vali ketas, mis kuvatakse, kui seade on uuendusrežiimis (see sisaldab faili nimega INFO_UF2.TXT).</string>
-    <string name="firmware_maintenance_select_drive">Vali seadme värskendusketas</string>
     <string name="firmware_maintenance_softdevice_conflict">Seade teatab oodatust erinevast sinihamba seotusest, seega pole selle kustutamine ohutu. Palun teata sellest koos oma seadme mudeliga.</string>
     <string name="firmware_maintenance_unknown_board">Selle seadme alglaadurile pole sellel rakendusel uuendust.</string>
     <string name="firmware_maintenance_unknown_softdevice">See rakendus ei saa kinnitada, millist sinihamba protokolli see seade kasutab, seega pole selle kustutamine ohutu. Kasuta selle asemel veebipõhist uuendust aadressil flasher.meshtastic.org.</string>
     <string name="firmware_maintenance_unsupported_device">See seade ei toeta rakenduse sisest kustutamist.</string>
     <string name="firmware_maintenance_upgrade_bootloader_action">Uuenda alglaadurit</string>
-    <string name="firmware_maintenance_upgrade_confirm_text">See paigaldab seadmesse %1$s uuendatud alglaaduri, mis muudab tulevased Bluetoothi ​​värskendused palju kiiremaks. Püsivara paigaldatakse pärast uuesti.\n\nÄrge ühendage seadet selle töötamise ajal lahti.</string>
     <string name="firmware_maintenance_upgrade_confirm_title">Kas uuendada alglaadurit?</string>
     <string name="firmware_maintenance_wrong_destination">See asukoht ei ole seadme uuendusketas, seega ei kirjutatud seadmesse midagi. Valige eemaldatav ketas, mis kuvatakse, kui seade on uuendusrežiimis.</string>
     <string name="firmware_old">Raadio püsivara on selle rakenduse kasutamiseks liiga vana. Lisateabe saamiseks vaata meie <a href="https://meshtastic.org/docs/getting-started/flashing-firmware">püsivara paigaldusjuhendit</a>.</string>
     <string name="firmware_recovery_banner">Lõpeta värskendamine: %1$s</string>
-    <string name="firmware_recovery_ble_failed">Sinihamba ​​kaudu värskendust ei õnnestunud lõpule viia. Selle seadme alglaadur ei suuda katkenud värskendust õhu kaudu usaldusväärselt lõpule viia. Ühenda see USB kaudu arvutiga ja püsivarauuenda see uuesti tootja jadapordi DFU-tööriista (näiteks adafruit-nrfutil) abil, et seade taastada.</string>
     <string name="firmware_recovery_button">Jätka püsivara värskendamist</string>
     <string name="firmware_recovery_dismiss">Keela püsivara taastamine</string>
     <string name="firmware_recovery_explanation">See seade on püsivara värskenduse tõttu alglaaduri režiimis, mis ei ole lõppenud. Hoidke seda läheduses ja see püsivarauuendatakse uuesti värskenduse lõpuleviimiseks.</string>
     <string name="firmware_too_old">Püsivara värskendus on vajalik.</string>
-    <string name="firmware_update_almost_there">Kohe lõpetan...</string>
     <string name="firmware_update_alpha">Alfa</string>
     <string name="firmware_update_archive_missing_target">Püsivara %2$s (%3$s) jaoks, ei leitud "%1$s".</string>
     <string name="firmware_update_available">Püsivara värskendused on saadaval</string>
@@ -625,31 +623,19 @@
     <string name="firmware_update_confirm_file_title">Kinnita püsivara fail</string>
     <string name="firmware_update_connecting_attempt">Seadmega ühenduse loomine (katse %1$d/%2$d)...</string>
     <string name="firmware_update_context_changed">Seadme ühendus muutus kinnitamise ajal. Palun vali püsivara fail uuesti.</string>
-    <string name="firmware_update_copying">Löö patsu! Oota veidi, püsivara laetakse...</string>
-    <string name="firmware_update_currently_installed">Praegu paigaldatud: %1$s</string>
+    <string name="firmware_update_details">Üksikasjad</string>
     <string name="firmware_update_device">Seade: %1$s</string>
-    <string name="firmware_update_disclaimer_chirpy_says">Chirpy ütleb: "Hoia oma redel käepärast!"</string>
-    <string name="firmware_update_disclaimer_text">Oled paigaldamas oma seadmesse uut püsivara. See protsess on ohtlik.\n\n• Veendu, et seade on laetud.\n• Hoia seadet telefoni lähedal.\n• Ära sulge rakendust värskendamise ajal.\n\nKontrolli, et oled oma riistvara jaoks valinud õige püsivara.</string>
-    <string name="firmware_update_disclaimer_title">Värskenduse hoiatus</string>
-    <string name="firmware_update_disconnect_warning">Märkus. See katkestab ajutiselt seadme ühenduse värskendamise ajal.</string>
-    <string name="firmware_update_do_not_close">Ära sulge rakendust.</string>
     <string name="firmware_update_done">Valmis</string>
     <string name="firmware_update_downloading_percent">Laen püsivara... %1$d%</string>
     <string name="firmware_update_enabling_dfu">DFU režiimi lubamine...</string>
     <string name="firmware_update_erasing">Kustutamine...</string>
-    <string name="firmware_update_error">Viga: %1$s</string>
     <string name="firmware_update_extracting">Püsivara lahtipakkimine...</string>
     <string name="firmware_update_failed">Värskendus ebaõnnestus</string>
     <string name="firmware_update_filename_unavailable">Valitud failinime lugemine ebaõnnestus. Vali kohalik püsivara fail nähtava failinimega.</string>
-    <string name="firmware_update_flashing">Seadme värskendamine, palun oota...</string>
-    <string name="firmware_update_hang_tight">Pea vastu, me töötame selle kallal...</string>
     <string name="firmware_update_hash_rejected">Püsivara räsi tagasi lükatud. Seade võib vajada räsi kontrollimist või alglaaduri värskendamist.</string>
     <string name="firmware_update_invalid_local_file_detail">Valitud fail "%1$s" ei vasta failile %2$s (%3$s). Vali selle sihtmärgi jaoks püsivara fail.</string>
-    <string name="firmware_update_keep_device_close">Hoia seade telefoni lähedal.</string>
-    <string name="firmware_update_latest">Uuenda: %1$s' le</string>
     <string name="firmware_update_local_file">Lokaalne</string>
     <string name="firmware_update_method_ble">BLE OTA</string>
-    <string name="firmware_update_method_detail">Uuenda %1$s' abil</string>
     <string name="firmware_update_method_usb">USB failiedastus</string>
     <string name="firmware_update_method_wifi">Wi-Fi OTA</string>
     <string name="firmware_update_missing_target">Selle seadme püsivara teave pole saadaval.</string>
@@ -657,55 +643,41 @@
     <string name="firmware_update_no_device">Ühtegi seadet pole ühendatud</string>
     <string name="firmware_update_node_info_missing">Sõlmel puudub kasutajateave.</string>
     <string name="firmware_update_not_found_in_release">Selles versioonis ei leitud püsivara %1$s'le.</string>
-    <string name="firmware_update_notification_android">%1$s on paigaldatud. Stabiilne %2$s on saadaval. Kui oled valmis, ava püsivara värskendused.</string>
     <string name="firmware_update_notification_flasher">%1$s on paigadatud. Stabiilne %2$s on saadaval. Selle riistvara värskendamiseks ava Meshtastic Flasher.</string>
-    <string name="firmware_update_open">Ava püsivara värskendused</string>
     <string name="firmware_update_open_flasher">Ava Meshtastic uuendaja</string>
     <string name="firmware_update_ota_failed">Üle-õhu värskendus ebaõnnestus: %1$s</string>
     <string name="firmware_update_ota_unsupported_reason">Selle seadme OTA laadur lükkas tagasi taotletud värskendusmeetodi: %1$s</string>
     <string name="firmware_update_preparing_flash">Seadme ettevalmistamine: välkmälu kustutamine. See võib võtta kuni minuti...</string>
-    <string name="firmware_update_rak4631_bootloader_hint">RAK WisBlock RAK4631 puhul tuleb tootja alglaaduri .zip-fail paigaldada jadapordi DFU-tööriistaga, näiteks adafruit-nrfutil – selle .zip-faili kopeerimine seadme kettale ei toimi. Teise võimalusena ühendage seade USB kaudu ja kasutage selle rakenduse alglaaduri uuendust.</string>
-    <string name="firmware_update_rebooting">Taaskäivitamine DFU reziimi...</string>
     <string name="firmware_update_release_notes">Väljalaske märkmed</string>
     <string name="firmware_update_requires_bin">%1$s nõuab sihtmärgile vastavat .bin faili.</string>
     <string name="firmware_update_requires_ota_zip">%1$s nõuab sihtmärgile vastavat OTA .zip faili.</string>
     <string name="firmware_update_requires_uf2">%1$s nõuab sihtmärgile vastavat .uf2 faili.</string>
     <string name="firmware_update_retrieval_failed">Püsivara faili ei õnnestunud hankida.</string>
-    <string name="firmware_update_retry">Proovi uuesti</string>
     <string name="firmware_update_retrying_upload">Seade ei vastanud. Üleslaadimist proovitakse uuesti (katse %1$d/%2$d)...</string>
-    <string name="firmware_update_save_dfu_file">Palun salvesta .uf2-fail oma seadme DFU-kettale.</string>
     <string name="firmware_update_searching_device">Otsin võrgust OTA seadet...</string>
     <string name="firmware_update_select_file">Vali kohalik fail</string>
-    <string name="firmware_update_slow_bootloader_hint">Seadme alglaaduri värskendused on aeglased. OTAFIX alglaaduri püsivarauuendus võimaldab palju kiiremaid BLE värskendusi.</string>
     <string name="firmware_update_source_local">Allikas: kohalik fail</string>
     <string name="firmware_update_stable">Stabiilne</string>
     <string name="firmware_update_starting_dfu">DFU käivitamine...</string>
     <string name="firmware_update_starting_ota">Alustan üle-õhu värskendust...</string>
-    <string name="firmware_update_success">Värskendus õnnestus!</string>
     <string name="firmware_update_success_wiped">Seade lähtestati tehase vaikesätetele ja see tuleb uuesti seadistada (ja siduda).</string>
-    <string name="firmware_update_taking_a_while">See võib võtta minuti...</string>
     <string name="firmware_update_target">Sihtkoht: %1$s</string>
     <string name="firmware_update_title">Püsivara uuendus</string>
     <string name="firmware_update_transfer_percent">%1$d%</string>
     <string name="firmware_update_unknown_error">Tundmatu viga</string>
     <string name="firmware_update_unknown_hardware">Tundmatu riistvaramudel: %1$d</string>
-    <string name="firmware_update_unknown_release">Tundmatu väljalase</string>
     <string name="firmware_update_unsupported_transport">Selle seadme püsivara värskendus ei toetata üle selle ühenduse. Värskendamiseks loo ühendus muul viisil (nt sinihamba ​​kaudu).</string>
     <string name="firmware_update_unsupported_update_method">See värskendusmeetod ei toeta kohalikke püsivara faile.</string>
+    <string name="firmware_update_update">Värskenda</string>
     <string name="firmware_update_uploading">Laen püsivara...</string>
-    <string name="firmware_update_usb_bootloader_warning">%1$s on tavaliselt varustatud alglaaduriga, mis ei toeta OTA värskendusi. Enne OTA värskendamist pead võib-olla USB kaudu OTA-toega alglaaduri käivitama.</string>
     <string name="firmware_update_usb_failed">USB-värskendus ebaõnnestus</string>
-    <string name="firmware_update_usb_instruction_text">Seade on taaskäivitatud DFU režiimis ja kuvatakse USB kettana (nt RAK4631).\n\nKui failivalija avaneb, vali püsivara faili salvestamiseks selle ketta juurkaust.</string>
-    <string name="firmware_update_usb_instruction_title">Vali DFU USB ketas</string>
     <string name="firmware_update_validating">Valideerin püsivara...</string>
     <string name="firmware_update_verification_failed">Kinnitamine aegus. Seade ei ühendunud õigeaegselt.</string>
-    <string name="firmware_update_verifying">Värskenduse kinnitamine...</string>
     <string name="firmware_update_waiting_reboot">Ootan seadme taaskäivitumist üle-õhu režiimis...</string>
-    <string name="firmware_update_waiting_reconnect">Ootan seadme taasühendumist...</string>
     <string name="firmware_update_wipe_ble_detail">Lähtestab seadme tehaseseadetele pärast värskenduse kinnitamist. Kõik seaded ja Bluetoothi ​​sidumine eemaldatakse.</string>
-    <string name="firmware_update_wipe_confirm_warning">Samuti kustutatakse seade – kõik seaded, kanalid ja võtmed lähevad kaotsi.</string>
     <string name="firmware_update_wipe_label">Tühjendada seade uuendamise käigus</string>
     <string name="firmware_update_wipe_usb_detail">Puhastab seadme välkmälu täielikult ja paigaldab seejärel valitud püsivara nullist.</string>
+    <string name="firmware_usb_step_done">Valmis</string>
     <string name="firmware_version">Püsivara versioon: %1$s</string>
     <string name="fixed_position">Määratud asukoht</string>
     <string name="for_more_information_see_our_privacy_policy">Lisateabe saamiseks vaata privaatsuspoliitikat.</string>
@@ -715,7 +687,6 @@
     <string name="format_italic">Italic</string>
     <string name="format_link">Ühendus</string>
     <string name="format_strikethrough">Läbikriipsutus</string>
-    <string name="free_memory">Vaba mälumaht</string>
     <string name="free_memory_description">Saadaolev süsteemimälu baitides</string>
     <string name="freq">Sagedus</string>
     <string name="gas_resistance">Gaasi surve</string>
@@ -761,8 +732,11 @@
     <string name="i_agree">Nõustun.</string>
     <string name="i_agree_to_share_my_location">Olen ülaltoodu läbi lugenud ja sellest aru saanud. Annan vabatahtlikult nõusoleku oma sõlmeandmete krüpteerimata edastamiseks MQTT kaudu</string>
     <string name="i_know_what_i_m_doing">Ma tean mida teen.</string>
+    <!-- IAQ -->
     <string name="iaq">IAQ</string>
     <string name="iaq_definition">Siseõhu kvaliteet (IAQ) on suhtelise skaala väärtus, näiteks mõõtes Bosch BME680 abil. Väärtuste vahemik 0–500.</string>
+    <string name="iaq_level_excellent">Suurepärane</string>
+    <string name="iaq_level_good">Hea</string>
     <string name="icon_meanings">Ikooni tähendused</string>
     <string name="ignore">Eira</string>
     <string name="ignore_add">Lisa '%1$s' eiramis loendisse?</string>
@@ -794,7 +768,6 @@
     <string name="ip">IP</string>
     <string name="ip_address">IP-aadress:</string>
     <string name="ip_port">Port:</string>
-    <string name="json_output_enabled">JSON väljund lubatud</string>
     <string name="jump_to_latest_from">%1$s</string>
     <string name="jump_to_latest_from_and_more">%1$s +%2$d</string>
     <!-- KEY -->
@@ -806,6 +779,7 @@
     <string name="key_verification_final_title">Võtme kontrollimine on lõpule viidud</string>
     <string name="key_verification_request_title">Võtme kinnitamise taotlus</string>
     <string name="key_verification_title">Võtme kontrollimine</string>
+    <!-- LABEL -->
     <string name="last_heard_filter_label">Filtreeri viimase kuulmise aja järgi: %1$s</string>
     <string name="last_position_update">Viimase asukoha värskendus</string>
     <string name="latest_alpha_firmware">Viimane alfa</string>
@@ -825,6 +799,10 @@
     <string name="licensed_mode_enable_title">Litsentsitud (ERAU) režiimi lubamine?</string>
     <string name="licensed_mode_enable_warning">Litsentsitud režiim eemaldab kanali krüpteerimisvõtmed ja keelab administraatori kanali, seega saadetakse kogu liiklus tavalise tekstina, mida igaüks saab lugeda – ja see püsivara ei saa seda allkirjastada, seega ei saa teised sõlmed kontrollida, kas see pärineb sinult. See ei ühildu Meshtasticu vaikevõrguga ja vastutad endiselt oma amatöörraadio litsentsi nõuete ja kohalike eeskirjade täitmise eest.</string>
     <string name="licensed_mode_enable_warning_signed">Litsentsitud režiim eemaldab kanali krüpteerimisvõtmed ja keelab administraatori kanali, seega saadetakse kogu liiklus tavalise tekstina, mida igaüks saab lugeda – kuid see on digitaalselt allkirjastatud, võimaldades teistel sõlmedel kontrollida, kas see pärineb sinult. Sõlme number võib üks kord muutuda, et see vastaks identiteedivõtmele, seega võivad lemmikud, sõnumiajalugu, kaughaldus ja teised sõlmed seda esialgu uuena käsitleda; sina vastutad endiselt oma amatöörraadio litsentsi nõuete ja kohalike eeskirjade täitmise eest.</string>
+    <!-- LIVE -->
+    <string name="live_update_direct">Otsene</string>
+    <string name="live_update_distance">%1$s kaugusel</string>
+    <string name="live_update_unread">%1$d lugemata</string>
     <!-- LOAD -->
     <string name="load">Lae</string>
     <string name="load_15_min">Lae 15 min</string>
@@ -904,6 +882,9 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_config">LoRa</string>
+    <string name="lora_field_frequency_offset">Sagedusnihe</string>
+    <string name="lora_field_modem_preset">Modemi vaikesäte</string>
+    <string name="lora_value_none">Puudub</string>
     <string name="low_battery">Madal akutase</string>
     <string name="low_battery_message">Sõlmel %1$s on madal aku pinge (%2$d%)</string>
     <string name="low_battery_title">Madal akupinge: %1$s</string>
@@ -982,6 +963,7 @@
     <string name="mesh_beacon_target_add">Lisa sihtmärk</string>
     <string name="mesh_beacon_target_channel_index">Kanal</string>
     <string name="mesh_beacon_target_default">Vaikimisi</string>
+    <string name="mesh_beacon_target_frequency_slot">Sageduspesa</string>
     <string name="mesh_beacon_target_remove">Eemalda sihtmärk</string>
     <string name="mesh_beacon_targets">Levita sihtmärke</string>
     <string name="mesh_map_location">Meshtastic kaardi asukoht</string>
@@ -1047,7 +1029,9 @@
     <string name="metric_channel_label">%1$s %2$d</string>
     <string name="micrograms_per_cubic_meter">µg/m³</string>
     <string name="min">Min</string>
-    <string name="minimum_wake_time_seconds">Minimaalne ärkveloleku aeg</string>
+    <!-- MIRROR -->
+    <string name="mirror_back">Tagasi</string>
+    <string name="mirror_key_ok">Olgu</string>
     <string name="modem_preset">Eelseadistused</string>
     <string name="module_settings">Mooduli sätted</string>
     <string name="modules_already_unlocked">Moodulid juba avatud</string>
@@ -1077,6 +1061,8 @@
     <string name="mqtt_status_reconnecting">Taas ühendan…</string>
     <string name="mqtt_status_reconnecting_with_attempt">Ühendan uuesti (katse %1$d) — %2$s</string>
     <string name="mqtt_test_connection">Test ühendus</string>
+    <string name="mqtt_topic_finder_connecting">Ühendan…</string>
+    <string name="mqtt_topic_finder_level_region">Regioon</string>
     <string name="must_set_region">Pead valima regiooni!</string>
     <string name="must_update">Pead seda rakendust rakenduste poes (või Github) värskendama. See on liiga vana selle raadio püsivara jaoks. Loe selle kohta lisateavet meie <a href="https://meshtastic.org/docs/software/android/installation"> dokumentatsioonist </a>.</string>
     <!-- MUTE -->
@@ -1098,10 +1084,11 @@
     <string name="nearby_devices_permission">Lähedal olevate seadmete load</string>
     <string name="need_hardware">Vajad raudvara?</string>
     <string name="need_hardware_description">Meshtastic vajab ühilduvat seadet. Meie toetajad ja partnerid pakuvad kasutusvalmis riistvara. Siin on mõned populaarseimad valikud.</string>
+    <!-- NEIGHBOR -->
     <string name="neighbor_info">Naabruse teave</string>
     <string name="neighbor_info_config">Naabruskonna teabe sätted</string>
+    <string name="neighbor_info_received">Kätte saadud</string>
     <string name="network">Võrk</string>
-    <string name="new_channel_rcvd">Uued kanalid vastu võetud</string>
     <string name="new_messages_below">Uued sõnumid allpool</string>
     <string name="new_node_seen">Uus sõlm nähtud: %1$s</string>
     <string name="new_nodes">Uus sõlm</string>
@@ -1182,7 +1169,6 @@
     <string name="nodes_empty_searching_title">Otsin võrgusõlmi</string>
     <string name="nodes_queued_for_deletion">%1$d eemaldatavat sõlme nimekirjas:</string>
     <string name="nodes_unheard_remove">Eemalda</string>
-    <string name="noise_floor">Müratase</string>
     <string name="noise_floor_definition">Raadiovastuvõtja poolt mõõdetud RF taustamüra. Madalamad väärtused näitavad tavaliselt vaiksemat vastuvõtukeskkonda; -85 dBm on võrdluspunkt, mitte tõsise rikke lävi.</string>
     <string name="noise_floor_no_reading">Müratase: Näitu pole</string>
     <string name="none">Puudub (pole kasutatud)</string>
@@ -1222,7 +1208,6 @@
     <string name="options">Valikud</string>
     <string name="orient_north">Põhja suund</string>
     <string name="overflow_menu">Lisa valikud</string>
-    <string name="override_console_serial_port">Konsooli jadapordi alistamine</string>
     <!-- PACKET -->
     <string name="packet_authenticity">Paketi autentsus</string>
     <string name="packet_authenticity_balanced">Tasakaalustatud — eelista autentitud</string>
@@ -1301,6 +1286,7 @@
     <string name="preserve_favorites">Säilita lemmikud?</string>
     <string name="press_and_drag">Järjestamiseks vajuta ja lohista</string>
     <string name="pressure">Õhurõhk</string>
+    <string name="pressure_high">Kõrge</string>
     <!-- PREVIEW -->
     <string name="preview_custom_composable_line_one">See on kasutaja määratav</string>
     <string name="preview_custom_composable_line_two">Mitme rea ja stiiliga</string>
@@ -1330,7 +1316,9 @@
     <string name="quick_chat_new">Uus kiirvestlus</string>
     <string name="quick_chat_show">Kuva kiirsõnumite valik</string>
     <string name="radiation">Radiatsioon</string>
+    <!-- RADIO -->
     <string name="radio_configuration">Raadio sätted</string>
+    <string name="radio_setup_name_headline">Kasutajasõbralik nimi</string>
     <string name="rainfall_1h">Vihm (1h)</string>
     <string name="rainfall_24h">Vihm (24h)</string>
     <string name="range_test">Ulatustest</string>
@@ -1347,10 +1335,13 @@
         <item quantity="one">Kuuldud vahendaja %1$d</item>
         <item quantity="other">Kuuldud %1$d vahendajat</item>
     </plurals>
+    <string name="reload">Lae uuesti</string>
     <!-- REMOTE -->
     <string name="remote">Kaugjuhtimine</string>
     <string name="remote_admin">Kaughaldus</string>
     <string name="remote_admin_unreachable">Sõlmega ei õnnest ühenduda – proovi uuesti või liigu lähemale.</string>
+    <string name="remote_contacts_ignore">Eira</string>
+    <string name="remote_contacts_remove">Eemalda</string>
     <string name="remote_hardware">Kaugriistvara</string>
     <string name="remote_hardware_config">Kaug riistvara sätted</string>
     <string name="remote_hardware_enabled">Kaug riistvara lubatud</string>
@@ -1368,7 +1359,6 @@
     <string name="remove_layer">Eemalda kiht</string>
     <string name="remove_node_text">Antud sõlm eemaldatakse loendist kuniks sinu sõlm võtab sellelt vastu uuesti andmeid.</string>
     <string name="replace">Asenda</string>
-    <string name="replace_channels_and_settings_description">See QR-kood sisaldab täielikku konfiguratsiooni. See ASENDAB olemasolevad kanalid ja raadioseaded. Kõik olemasolevad kanalid eemaldatakse.</string>
     <string name="reply">Vasta</string>
     <string name="replying_to">Vasta kasutajale %1$s</string>
     <string name="report">Raport</string>
@@ -1390,6 +1380,7 @@
     <string name="restore_keys">Taasta võtmed</string>
     <string name="restore_keys_confirmation">Taastab selle sõlme varundatud avalikud ja privaatvõtmed.</string>
     <string name="retry">Proovi uuesti</string>
+    <!-- RINGTONE -->
     <string name="ringtone">Helin</string>
     <string name="ringtone_file_empty">Fail on tühi</string>
     <string name="ringtone_import_error">Viga importimisel: %1$s</string>
@@ -1421,7 +1412,7 @@
     <string name="routing_error_no_interface">Raadioliides puudub</string>
     <string name="routing_error_no_response">Rakendus ei vasta</string>
     <string name="routing_error_no_route">Marsruuti pole</string>
-    <string name="routing_error_none">Kinnitatud</string>
+    <string name="routing_error_none">Saajale kätte toimetatud</string>
     <string name="routing_error_not_authorized">Pole autoriseeritud</string>
     <string name="routing_error_pki_failed">Krüptitud sõnumi saatmine ebaõnnestus</string>
     <string name="routing_error_pki_send_fail_public_key">Saaja võti pole saadaval</string>
@@ -1478,8 +1469,8 @@
     <string name="select">Vali</string>
     <string name="select_all">Vali kõik</string>
     <string name="selected">Valitud</string>
-    <string name="selected_map_type">Vali kaardi tüüp</string>
     <string name="send">Saada</string>
+    <!-- SERIAL -->
     <string name="serial">Jadaport</string>
     <string name="serial_config">Jadapordi sätted</string>
     <string name="session_active">Sessioon aktiivne</string>
@@ -1511,6 +1502,7 @@
     <string name="shutdown">Lülita välja</string>
     <string name="shutdown_node_name">Sõlm: %1$s</string>
     <string name="shutdown_warning">⚠️ See LÜLITAB sõlme välja. Uuesti sisselülitamiseks on vaja füüsilist sekkumist.</string>
+    <!-- SIGNAL -->
     <string name="signal">Levi</string>
     <string name="signal_quality">Levi Kvaliteet</string>
     <!-- SITE -->
@@ -1552,7 +1544,6 @@
     <string name="store_forward">Salvesa &amp; edasta</string>
     <string name="store_forward_config">Salvesta &amp; edasta sätted</string>
     <string name="success">Edukas</string>
-    <string name="super_deep_sleep_duration_seconds">Super sügava une kestus</string>
     <string name="supported">Toetatud</string>
     <string name="supported_by_community">Toetatud Meshtastic kommuuni poolt</string>
     <string name="swipe_action_delete">Eemalda</string>
@@ -1654,6 +1645,7 @@
     <string name="translation_failed">Sõnumit ei õnnestunud tõlkida</string>
     <string name="translation_model_download_failed">Tõlkemudeli allalaadimine ebaõnnestus</string>
     <string name="translation_not_required">Sõnum on juba teie keeles</string>
+    <!-- TRANSPARENT -->
     <!-- TRANSPORT -->
     <string name="transport">Transport</string>
     <string name="transport_api">API</string>
@@ -1687,7 +1679,6 @@
     <string name="unmonitored_or_infrastructure">Jälgimata või infrastruktuuripõhine</string>
     <string name="unmute">Eemalda vaigistus</string>
     <string name="unmute_selected">Lõpeta valitud vaigistus</string>
-    <string name="unpin_selected">Eemalda</string>
     <string name="unrecognized">Tundmatu</string>
     <string name="unset">Tühistatud - 0</string>
     <string name="updated">Uuendatud</string>
@@ -1722,26 +1713,30 @@
     <string name="waypoint_edit">Muuda teekonnapunkti</string>
     <string name="waypoint_new">Uus teekonnapunkti</string>
     <string name="waypoint_received">Vastuvõetud teekonnapunkt %1$s</string>
+    <!-- WEB -->
     <string name="website">Veebisait</string>
+    <!-- WEBSOCKET -->
     <string name="weight">Kaal</string>
     <string name="what_is_meshtastic">Mis on Meshtastic?</string>
     <string name="what_is_meshtastic_description">Avatud lähtekoodiga, võrgust sõltumatu, detsentraliseeritud kärgvõrk, mis töötab taskukohaste ja väikese energiatarbega raadioside abil.</string>
+    <!-- WIDGET -->
+    <string name="widget_packets_bad">Halb</string>
+    <string name="widget_packets_received">Kätte saadud</string>
+    <string name="widget_telemetry_title">Telemeetria</string>
     <!-- WIFI -->
     <string name="wifi_config">Wi-Fi valikud</string>
     <string name="wifi_devices">WiFi ühenduse loomine mPWRD-OS-i jaoks</string>
     <string name="wifi_ip">Wi-Fi IP:</string>
-    <string name="wifi_provision_available_networks">Saada olevad võrgud</string>
     <string name="wifi_provision_connect_failed">Ühenduse loomine ebaõnnestus: %1$s</string>
     <string name="wifi_provision_description">Anna mPWRD-OS-seadmele Sinihamba kaudu WiFi mandaadid.</string>
     <string name="wifi_provision_device_found">Seade leitud</string>
     <string name="wifi_provision_hidden_network">Peidetud võrk</string>
     <string name="wifi_provision_mpwrd_disclaimer">Lisateavet mPWRD-OS projekti kohta leiate aadressilt\nhttps://github.com/mPWRD-OS</string>
+    <string name="wifi_provision_no_devices">Ühtegi seadet ei leitud</string>
     <string name="wifi_provision_no_networks">Võrke ei leitud</string>
-    <string name="wifi_provision_scan_networks">Võrkude otsimine</string>
     <string name="wifi_provision_scanning_ble">Seadme otsimine…</string>
     <string name="wifi_provision_scanning_wifi">Otsin…</string>
     <string name="wifi_provision_signal_strength">%1$d%</string>
-    <string name="wifi_provision_ssid_label">Võrgu nimi (SSID)</string>
     <string name="wifi_provision_ssid_placeholder">Sisesta või vali võrk</string>
     <string name="wifi_provision_success_description">Sinu mPWRD-OS seade on WiFi-võrguga ühendatud.</string>
     <string name="wifi_provision_success_device_connected">Seade ühendatud</string>
@@ -1770,6 +1765,8 @@
     <string name="write_nfc_failed">Sildile ei õnnestunud kirjutada. Kasuta kirjutatavat, tühja NFC silti ja hoia seda paigal.</string>
     <string name="write_nfc_success">Kirjutatud sildile</string>
     <string name="write_nfc_text">Hoia kirjutatavat NFC silti telefoni tagakülje vastas.</string>
+    <!-- XR -->
+    <string name="xr_link_clear">Kustuta</string>
     <string name="you">Sina</string>
     <string name="zoom_in">Zoomi sisse</string>
     <string name="zoom_out">Zoomi välja</string>

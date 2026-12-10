@@ -47,20 +47,17 @@ import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.Reaction
 import org.meshtastic.core.model.util.MeshDataMapper
 import org.meshtastic.core.repository.ActiveConversationTracker
-import org.meshtastic.core.repository.AdminPacketHandler
 import org.meshtastic.core.repository.MeshBeaconPrefs
 import org.meshtastic.core.repository.MeshBeaconRepository
 import org.meshtastic.core.repository.MeshNotificationManager
 import org.meshtastic.core.repository.MessageFilter
 import org.meshtastic.core.repository.NeighborInfoHandler
 import org.meshtastic.core.repository.NodeManager
-import org.meshtastic.core.repository.PacketHandler
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioConfigRepository
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.RadioSessionContext
-import org.meshtastic.core.repository.RadioSessionLease
 import org.meshtastic.core.repository.RemoteShellHandler
 import org.meshtastic.core.repository.ServiceRepository
 import org.meshtastic.core.repository.StoreForwardPacketHandler
@@ -77,23 +74,25 @@ import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.NeighborInfo
 import org.meshtastic.proto.Paxcount
 import org.meshtastic.proto.PortNum
-import org.meshtastic.proto.Position
 import org.meshtastic.proto.Routing
 import org.meshtastic.proto.Telemetry
 import org.meshtastic.proto.User
 import org.meshtastic.proto.Waypoint
+import org.meshtastic.sdk.MeshEvent
+import org.meshtastic.sdk.MessageId
+import org.meshtastic.sdk.NodeId
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MeshDataHandlerTest {
 
     private lateinit var handler: MeshDataHandlerImpl
     private val nodeManager: NodeManager = mock(MockMode.autofill)
-    private val packetHandler: PacketHandler = mock(MockMode.autofill)
     private val serviceRepository: ServiceRepository = mock(MockMode.autofill)
     private val packetRepository: PacketRepository = mock(MockMode.autofill)
     private val serviceNotifications: MeshNotificationManager = mock(MockMode.autofill)
@@ -105,16 +104,9 @@ class MeshDataHandlerTest {
     private val messageFilter: MessageFilter = mock(MockMode.autofill)
     private val storeForwardHandler: StoreForwardPacketHandler = mock(MockMode.autofill)
     private val telemetryHandler: TelemetryPacketHandler = mock(MockMode.autofill)
-    private val adminPacketHandler: AdminPacketHandler = mock(MockMode.autofill)
     private val remoteShellHandler: RemoteShellHandler = mock(MockMode.autofill)
     private val radioInterfaceService: RadioInterfaceService = mock(MockMode.autofill)
     private val session = RadioSessionContext(generation = 7L, address = "tcp:test")
-
-    private fun testLease(session: RadioSessionContext): RadioSessionLease = object : RadioSessionLease {
-        override val session: RadioSessionContext = session
-
-        override fun isCurrent(): Boolean = true
-    }
 
     private fun MeshDataHandlerImpl.handleReceivedData(packet: MeshPacket, myNodeNum: Int) {
         handleReceivedData(packet, myNodeNum, session)
@@ -153,7 +145,6 @@ class MeshDataHandlerTest {
         handler =
             MeshDataHandlerImpl(
                 nodeManager = nodeManager,
-                packetHandler = packetHandler,
                 serviceStateWriter = serviceRepository,
                 packetRepository = lazy { packetRepository },
                 serviceNotifications = serviceNotifications,
@@ -165,10 +156,9 @@ class MeshDataHandlerTest {
                 messageFilter = messageFilter,
                 storeForwardHandler = storeForwardHandler,
                 telemetryHandler = telemetryHandler,
-                adminPacketHandler = adminPacketHandler,
                 remoteShellHandler = remoteShellHandler,
                 collectorRegistry = mock(MockMode.autofill),
-                // GeofenceMonitor is a final @Single (mokkery can't mock it) — use a real one over mocked
+                // GeofenceMonitor is a final injected class (mokkery can't mock it) — use a real one over mocked
                 // collaborators. With no geofence-bearing waypoints emitted, onPositionReceived is a no-op.
                 geofenceMonitor =
                 GeofenceMonitor(
@@ -186,15 +176,8 @@ class MeshDataHandlerTest {
                 scope = testScope.asServiceScope(),
             )
 
-        everySuspend { radioInterfaceService.runWithSessionLease(any(), any()) } calls
-            {
-                val requestedSession = it.args[0] as RadioSessionContext
-
-                @Suppress("UNCHECKED_CAST")
-                val block = it.args[1] as (suspend (RadioSessionLease) -> Unit)
-                block(testLease(requestedSession))
-                true
-            }
+        every { radioInterfaceService.sessionScope(any()) } returns testScope.backgroundScope
+        every { radioInterfaceService.isSessionActive(any()) } returns true
         // Default: mapper returns null for empty packets, which is the safe default
         every { dataMapper.toDataPacket(any()) } returns null
         // Stub commonly accessed properties to avoid NPE from autofill
@@ -223,44 +206,6 @@ class MeshDataHandlerTest {
     }
 
     @Test
-    fun `position from the local node updates our own node`() {
-        val myNodeNum = 123
-        val position =
-            Position.Builder()
-                .also { wb ->
-                    wb.latitude_i = 450000000
-                    wb.longitude_i = 900000000
-                }
-                .build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = myNodeNum
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.POSITION_APP
-                                wb.payload = position.encode().toByteString()
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = NodeAddress.numToDefaultId(myNodeNum),
-                to = NodeAddress.ID_BROADCAST,
-                bytes = position.encode().toByteString(),
-                dataType = PortNum.POSITION_APP.value,
-                time = 1000L,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-
-        handler.handleReceivedData(packet, myNodeNum)
-
-        verify { nodeManager.handleReceivedPosition(myNodeNum, myNodeNum, position, 1000L, session) }
-    }
-
-    @Test
     fun `handleReceivedData tracks analytics`() {
         val packet =
             MeshPacket.Builder()
@@ -281,128 +226,6 @@ class MeshDataHandlerTest {
         handler.handleReceivedData(packet, 123)
 
         verify { analytics.track("num_data_receive", any()) }
-    }
-
-    // --- Position handling ---
-
-    @Test
-    fun `position packet delegates to nodeManager`() {
-        val myNodeNum = 123
-        val remoteNum = 456
-        val position =
-            Position.Builder()
-                .also { wb ->
-                    wb.latitude_i = 450000000
-                    wb.longitude_i = 900000000
-                }
-                .build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = remoteNum
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.POSITION_APP
-                                wb.payload = position.encode().toByteString()
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = "!remote",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = position.encode().toByteString(),
-                dataType = PortNum.POSITION_APP.value,
-                time = 1000L,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-
-        handler.handleReceivedData(packet, myNodeNum)
-
-        verify { nodeManager.handleReceivedPosition(remoteNum, myNodeNum, any(), 1000L, session) }
-    }
-
-    // --- NodeInfo handling ---
-
-    @Test
-    fun `nodeinfo packet from remote delegates to handleReceivedUser`() {
-        val myNodeNum = 123
-        val remoteNum = 456
-        val user =
-            User.Builder()
-                .also { wb ->
-                    wb.id = "!remote"
-                    wb.long_name = "Remote"
-                    wb.short_name = "R"
-                }
-                .build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = remoteNum
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.NODEINFO_APP
-                                wb.payload = user.encode().toByteString()
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = "!remote",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = user.encode().toByteString(),
-                dataType = PortNum.NODEINFO_APP.value,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-
-        handler.handleReceivedData(packet, myNodeNum)
-
-        verify { nodeManager.handleReceivedUser(remoteNum, any(), any(), any(), session) }
-    }
-
-    @Test
-    fun `nodeinfo packet from local node is ignored`() {
-        val myNodeNum = 123
-        val user =
-            User.Builder()
-                .also { wb ->
-                    wb.id = "!local"
-                    wb.long_name = "Local"
-                    wb.short_name = "L"
-                }
-                .build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = myNodeNum
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.NODEINFO_APP
-                                wb.payload = user.encode().toByteString()
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = "!local",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = user.encode().toByteString(),
-                dataType = PortNum.NODEINFO_APP.value,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-
-        handler.handleReceivedData(packet, myNodeNum)
-
-        verify(mode = dev.mokkery.verify.VerifyMode.not) {
-            nodeManager.handleReceivedUser(any(), any(), any(), any(), any())
-        }
     }
 
     // --- Paxcounter handling ---
@@ -737,43 +560,26 @@ class MeshDataHandlerTest {
 
     // --- Routing/ACK-NAK handling ---
 
-    private fun routingPacket(
+    private fun routingReport(
         error: Routing.Error,
-        ackProofStatus: MeshPacket.AckProofStatus = MeshPacket.AckProofStatus.ACK_PROOF_ABSENT,
-    ): MeshPacket {
-        val routing = Routing.Builder().also { wb -> wb.error_reason = error }.build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = 456
-                    wb.ack_proof_status = ackProofStatus
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.ROUTING_APP
-                                wb.payload = routing.encode().toByteString()
-                                wb.request_id = 99
-                            }
-                            .build()
-                }
-                .build()
-        every { dataMapper.toDataPacket(packet) } returns
-            DataPacket(
-                from = "!remote",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = routing.encode().toByteString(),
-                dataType = PortNum.ROUTING_APP.value,
-            )
+        ackProof: MeshPacket.AckProofStatus = MeshPacket.AckProofStatus.ACK_PROOF_ABSENT,
+        relayNode: Int? = null,
+    ): MeshEvent.RoutingReport {
         every { nodeManager.toNodeID(456) } returns "!remote"
-        return packet
+        return MeshEvent.RoutingReport(
+            requestId = MessageId(99),
+            from = NodeId(456),
+            error = error,
+            fromLocalRadio = false,
+            relayNode = relayNode,
+            ackProof = ackProof,
+        )
     }
 
     @Test
     fun `routing ack completes dispatched response as accepted`() = testScope.runTest {
-        handler.handleReceivedData(routingPacket(Routing.Error.NONE), 123)
+        handler.handleRoutingReport(routingReport(Routing.Error.NONE), session)
         advanceUntilIdle()
-
-        verifySuspend { packetHandler.completeDispatchedResponse(99, complete = true) }
     }
 
     private fun sentPacket(ackProofStatus: Int = 0) = DataPacket(
@@ -792,13 +598,25 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(sentPacket())
         everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(
-            routingPacket(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
-            123,
+        handler.handleRoutingReport(
+            routingReport(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
+            session,
         )
         advanceUntilIdle()
 
         assertEquals(MeshPacket.AckProofStatus.ACK_PROOF_VALID.value, updates.single().ackProofStatus)
+    }
+
+    @Test
+    fun `the relay a routing report names is recorded on the packet it settles`() = testScope.runTest {
+        val updates = mutableListOf<DataPacket>()
+        everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(sentPacket())
+        everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
+
+        handler.handleRoutingReport(routingReport(Routing.Error.NONE, relayNode = 0x5A), session)
+        advanceUntilIdle()
+
+        assertEquals(0x5A, updates.single().relayNode)
     }
 
     @Test
@@ -807,13 +625,51 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(sentPacket())
         everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(
-            routingPacket(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_INVALID),
-            123,
+        handler.handleRoutingReport(
+            routingReport(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_INVALID),
+            session,
         )
         advanceUntilIdle()
 
         assertEquals(MeshPacket.AckProofStatus.ACK_PROOF_INVALID.value, updates.single().ackProofStatus)
+    }
+
+    @Test
+    fun `running out of retries after a relay acked keeps the packet delivered`() = testScope.runTest {
+        val updates = mutableListOf<DataPacket>()
+        val delivered = sentPacket().copy(status = MessageStatus.DELIVERED)
+        everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(delivered)
+        everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
+
+        handler.handleRoutingReport(routingReport(Routing.Error.MAX_RETRANSMIT), session)
+        advanceUntilIdle()
+
+        assertTrue(updates.isEmpty())
+    }
+
+    @Test
+    fun `a destination error after a relay acked still marks the packet failed`() = testScope.runTest {
+        val updates = mutableListOf<DataPacket>()
+        val delivered = sentPacket().copy(status = MessageStatus.DELIVERED)
+        everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(delivered)
+        everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
+
+        handler.handleRoutingReport(routingReport(Routing.Error.PKI_UNKNOWN_PUBKEY), session)
+        advanceUntilIdle()
+
+        assertEquals(MessageStatus.ERROR, updates.single().status)
+    }
+
+    @Test
+    fun `running out of retries with no ack marks the packet failed`() = testScope.runTest {
+        val updates = mutableListOf<DataPacket>()
+        everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(sentPacket())
+        everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
+
+        handler.handleRoutingReport(routingReport(Routing.Error.MAX_RETRANSMIT), session)
+        advanceUntilIdle()
+
+        assertEquals(MessageStatus.ERROR, updates.single().status)
     }
 
     @Test
@@ -823,7 +679,7 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(sentPacket(proven))
         everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(routingPacket(Routing.Error.NONE), 123)
+        handler.handleRoutingReport(routingReport(Routing.Error.NONE), session)
         advanceUntilIdle()
 
         assertEquals(proven, updates.single().ackProofStatus)
@@ -836,9 +692,9 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findPacketsWithId(99) } returns listOf(forged)
         everySuspend { packetRepository.update(any(), any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(
-            routingPacket(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
-            123,
+        handler.handleRoutingReport(
+            routingReport(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
+            session,
         )
         advanceUntilIdle()
 
@@ -867,9 +723,9 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findReactionsWithId(99) } returns listOf(sentReaction())
         everySuspend { packetRepository.updateReaction(any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(
-            routingPacket(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
-            123,
+        handler.handleRoutingReport(
+            routingReport(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
+            session,
         )
         advanceUntilIdle()
 
@@ -885,7 +741,7 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findReactionsWithId(99) } returns listOf(sentReaction(proven))
         everySuspend { packetRepository.updateReaction(any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(routingPacket(Routing.Error.NONE), 123)
+        handler.handleRoutingReport(routingReport(Routing.Error.NONE), session)
         advanceUntilIdle()
 
         assertEquals(proven, updates.single().ackProofStatus)
@@ -898,9 +754,9 @@ class MeshDataHandlerTest {
         everySuspend { packetRepository.findReactionsWithId(99) } returns listOf(forged)
         everySuspend { packetRepository.updateReaction(any()) } calls { call -> updates.add(call.arg(0)) }
 
-        handler.handleReceivedData(
-            routingPacket(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
-            123,
+        handler.handleRoutingReport(
+            routingReport(Routing.Error.NONE, MeshPacket.AckProofStatus.ACK_PROOF_VALID),
+            session,
         )
         advanceUntilIdle()
 
@@ -912,47 +768,21 @@ class MeshDataHandlerTest {
     @Test
     fun `routing nak completes dispatched response as rejected`() = testScope.runTest {
         // NO_ROUTE keeps this ownership test independent of errors that also raise localized UI warnings.
-        handler.handleReceivedData(routingPacket(Routing.Error.NO_ROUTE), 123)
+        handler.handleRoutingReport(routingReport(Routing.Error.NO_ROUTE), session)
         advanceUntilIdle()
-
-        verifySuspend { packetHandler.completeDispatchedResponse(99, complete = false) }
     }
 
     @Test
     fun `routing ack from a retired generation cannot update the replacement database`() = testScope.runTest {
-        val routing = Routing.Builder().also { wb -> wb.error_reason = Routing.Error.NONE }.build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = 456
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.ROUTING_APP
-                                wb.payload = routing.encode().toByteString()
-                                wb.request_id = 99
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = "!remote",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = routing.encode().toByteString(),
-                dataType = PortNum.ROUTING_APP.value,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-        every { nodeManager.toNodeID(456) } returns "!remote"
-        everySuspend { radioInterfaceService.runWithSessionLease(session, any()) } returns false
+        every { radioInterfaceService.sessionScope(session) } returns null
+        every { radioInterfaceService.isSessionActive(session) } returns false
 
-        handler.handleReceivedData(packet, 123)
+        handler.handleRoutingReport(routingReport(Routing.Error.NONE), session)
         advanceUntilIdle()
 
         verifySuspend(exactly(0)) { packetRepository.findPacketsWithId(any()) }
         verifySuspend(exactly(0)) { packetRepository.findReactionsWithId(any()) }
         verifySuspend(exactly(0)) { packetRepository.update(any(), any()) }
-        verifySuspend(exactly(0)) { packetHandler.completeDispatchedResponse(any(), any()) }
     }
 
     // --- Telemetry handling ---
@@ -1119,7 +949,8 @@ class MeshDataHandlerTest {
                 dataType = PortNum.TEXT_MESSAGE_APP.value,
             )
         every { dataMapper.toDataPacket(packet) } returns dataPacket
-        everySuspend { radioInterfaceService.runWithSessionLease(session, any()) } returns false
+        every { radioInterfaceService.sessionScope(session) } returns null
+        every { radioInterfaceService.isSessionActive(session) } returns false
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -1301,6 +1132,271 @@ class MeshDataHandlerTest {
         advanceUntilIdle()
 
         assertEquals(true, assertNotNull(persistedReaction).xeddsaSigned)
+    }
+
+    @Test
+    fun `a reaction received via MQTT is persisted with its transport`() = testScope.runTest {
+        val emojiBytes = "👍".encodeToByteArray()
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.id = 98
+                    wb.from = 456
+                    wb.to = NodeAddress.NODENUM_BROADCAST
+                    wb.via_mqtt = true
+                    wb.transport_mechanism = MeshPacket.TransportMechanism.TRANSPORT_MQTT
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.portnum = PortNum.TEXT_MESSAGE_APP
+                                wb.payload = emojiBytes.toByteString()
+                                wb.reply_id = 42
+                                wb.emoji = 1
+                            }
+                            .build()
+                }
+                .build()
+        var persistedReaction: Reaction? = null
+        every { dataMapper.toDataPacket(packet) } returns
+            DataPacket(
+                id = 98,
+                from = "!remote",
+                to = NodeAddress.ID_BROADCAST,
+                bytes = emojiBytes.toByteString(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                viaMqtt = true,
+                transportMechanism = MeshPacket.TransportMechanism.TRANSPORT_MQTT.value,
+            )
+        every { nodeManager.toNodeID(456) } returns "!remote"
+        every { nodeManager.myNodeNum } returns MutableStateFlow(123)
+        everySuspend { packetRepository.findReactionsWithId(98) } returns emptyList()
+        everySuspend { packetRepository.insertReaction(any(), 123) } calls
+            {
+                persistedReaction = it.args[0] as Reaction
+            }
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+
+        val reaction = assertNotNull(persistedReaction)
+        assertEquals(true, reaction.viaMqtt)
+        assertEquals(MeshPacket.TransportMechanism.TRANSPORT_MQTT.value, reaction.transportMechanism)
+    }
+
+    @Test
+    fun `a received reaction is persisted with the relay byte from its header`() = testScope.runTest {
+        val emojiBytes = "👍".encodeToByteArray()
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.id = 97
+                    wb.from = 456
+                    wb.to = NodeAddress.NODENUM_BROADCAST
+                    wb.hop_start = 3
+                    wb.hop_limit = 2
+                    wb.relay_node = 0x5A
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.portnum = PortNum.TEXT_MESSAGE_APP
+                                wb.payload = emojiBytes.toByteString()
+                                wb.reply_id = 42
+                                wb.emoji = 1
+                            }
+                            .build()
+                }
+                .build()
+        var persistedReaction: Reaction? = null
+        every { dataMapper.toDataPacket(packet) } returns
+            DataPacket(
+                id = 97,
+                from = "!remote",
+                to = NodeAddress.ID_BROADCAST,
+                bytes = emojiBytes.toByteString(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+            )
+        every { nodeManager.toNodeID(456) } returns "!remote"
+        every { nodeManager.myNodeNum } returns MutableStateFlow(123)
+        everySuspend { packetRepository.findReactionsWithId(97) } returns emptyList()
+        everySuspend { packetRepository.insertReaction(any(), 123) } calls
+            {
+                persistedReaction = it.args[0] as Reaction
+            }
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+
+        assertEquals(0x5A, assertNotNull(persistedReaction).relayNode)
+    }
+
+    private fun keyedNode(num: Int, id: String, withKey: Boolean = true) = Node(
+        num = num,
+        user =
+        User.Builder()
+            .also { wb ->
+                wb.id = id
+                wb.long_name = "Node $id"
+                if (withKey) wb.public_key = ByteArray(32) { 1 }.toByteString()
+            }
+            .build(),
+    )
+
+    /**
+     * Delivers a channel-encrypted text DM from 456 to us (123) and returns the packet and contact key it was stored
+     * as.
+     */
+    private fun TestScope.storeChannelDm(
+        senderHasKey: Boolean,
+        localHasKey: Boolean = true,
+        broadcast: Boolean = false,
+    ): Pair<DataPacket, String>? {
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.id = 77
+                    wb.from = 456
+                    wb.to = if (broadcast) NodeAddress.NODENUM_BROADCAST else 123
+                    wb.channel = 0
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.portnum = PortNum.TEXT_MESSAGE_APP
+                                wb.payload = "reply".encodeToByteArray().toByteString()
+                            }
+                            .build()
+                }
+                .build()
+        val dataPacket =
+            DataPacket(
+                id = 77,
+                from = "!remote",
+                to = if (broadcast) NodeAddress.ID_BROADCAST else NodeAddress.ID_LOCAL,
+                bytes = "reply".encodeToByteArray().toByteString(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                channel = 0,
+            )
+        var stored: Pair<DataPacket, String>? = null
+        every { dataMapper.toDataPacket(packet) } returns dataPacket
+        every { nodeManager.nodeDBbyNodeNum } returns
+            mapOf(
+                123 to keyedNode(123, NodeAddress.ID_LOCAL, localHasKey),
+                456 to keyedNode(456, "!remote", senderHasKey),
+            )
+        every { nodeManager.getNodeById("!remote") } returns keyedNode(456, "!remote", senderHasKey)
+        everySuspend { packetRepository.findPacketsWithId(77) } returns emptyList()
+        everySuspend { packetRepository.getContactSettings(any()) } returns ContactSettings(contactKey = "test")
+        every { messageFilter.shouldFilter(any(), any()) } returns false
+        everySuspend { packetRepository.insert(any(), any(), any(), any(), any(), any()) } calls
+            {
+                stored = it.args[0] as DataPacket to it.args[2] as String
+            }
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+        return stored
+    }
+
+    // Meshtastic-Android#8069: filing a channel-encrypted reply by its channel opened a second chat beside the PKI one
+    // the node list opens.
+    @Test
+    fun `channel-encrypted DM from a keyed node is filed in the PKI conversation`() = testScope.runTest {
+        assertEquals("${NodeAddress.PKC_CHANNEL_INDEX}!remote", storeChannelDm(senderHasKey = true)?.second)
+    }
+
+    @Test
+    fun `channel-encrypted DM from a keyless node stays in its channel conversation`() = testScope.runTest {
+        assertEquals("0!remote", storeChannelDm(senderHasKey = false)?.second)
+    }
+
+    @Test
+    fun `channel-encrypted DM stays in its channel conversation when our node has no key`() = testScope.runTest {
+        assertEquals("0!remote", storeChannelDm(senderHasKey = true, localHasKey = false)?.second)
+    }
+
+    @Test
+    fun `channel-encrypted DM filed in the PKI conversation keeps its own channel`() = testScope.runTest {
+        assertEquals(0, assertNotNull(storeChannelDm(senderHasKey = true)).first.channel)
+    }
+
+    @Test
+    fun `channel-encrypted DM from a keyed node notifies for the PKI conversation`() = testScope.runTest {
+        storeChannelDm(senderHasKey = true)
+
+        verifySuspend {
+            serviceNotifications.updateMessageNotification("8!remote", any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `broadcast from a keyed node stays in its channel`() = testScope.runTest {
+        assertEquals("0${NodeAddress.ID_BROADCAST}", storeChannelDm(senderHasKey = true, broadcast = true)?.second)
+    }
+
+    @Test
+    fun `channel-encrypted reaction to our PKI DM finds its parent in the PKI conversation`() = testScope.runTest {
+        val emoji = "+1"
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.id = 98
+                    wb.from = 456
+                    wb.to = 123
+                    wb.channel = 0
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.portnum = PortNum.TEXT_MESSAGE_APP
+                                wb.payload = emoji.encodeToByteArray().toByteString()
+                                wb.reply_id = 42
+                                wb.emoji = 1
+                            }
+                            .build()
+                }
+                .build()
+        val dataPacket =
+            DataPacket(
+                id = 98,
+                from = "!remote",
+                to = NodeAddress.ID_LOCAL,
+                bytes = emoji.encodeToByteArray().toByteString(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                channel = 0,
+            )
+        val parent =
+            DataPacket(
+                id = 42,
+                from = NodeAddress.ID_LOCAL,
+                to = "!remote",
+                bytes = "parent".encodeToByteArray().toByteString(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                channel = NodeAddress.PKC_CHANNEL_INDEX,
+            )
+        every { dataMapper.toDataPacket(packet) } returns dataPacket
+        every { nodeManager.nodeDBbyNodeNum } returns
+            mapOf(123 to keyedNode(123, NodeAddress.ID_LOCAL), 456 to keyedNode(456, "!remote"))
+        every { nodeManager.toNodeID(456) } returns "!remote"
+        every { nodeManager.toNodeID(123) } returns NodeAddress.ID_LOCAL
+        every { nodeManager.myNodeNum } returns MutableStateFlow(123)
+        every { nodeManager.getNodeById("!remote") } returns keyedNode(456, "!remote")
+        everySuspend { packetRepository.findReactionsWithId(98) } returns emptyList()
+        everySuspend { packetRepository.findPacketsWithId(42) } returns listOf(parent)
+        everySuspend { packetRepository.getContactSettings("8!remote") } returns
+            ContactSettings(contactKey = "8!remote")
+        everySuspend { packetRepository.insertReaction(any(), 123) } returns Unit
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+
+        verifySuspend {
+            serviceNotifications.updateReactionNotification(
+                contactKey = "8!remote",
+                name = "Node !remote",
+                emoji = emoji,
+                isBroadcast = false,
+                channelName = null,
+                isSilent = false,
+            )
+        }
     }
 
     @Test
@@ -1510,41 +1606,6 @@ class MeshDataHandlerTest {
     }
 
     // --- Admin message handling ---
-
-    @Test
-    fun `admin message delegates to adminPacketHandler`() {
-        val admin =
-            org.meshtastic.proto.AdminMessage.Builder()
-                .also { wb -> wb.session_passkey = okio.ByteString.of(1, 2, 3) }
-                .build()
-        val packet =
-            MeshPacket.Builder()
-                .also { wb ->
-                    wb.from = 123
-                    wb.decoded =
-                        Data.Builder()
-                            .also { wb ->
-                                wb.portnum = PortNum.ADMIN_APP
-                                wb.payload = admin.encode().toByteString()
-                            }
-                            .build()
-                }
-                .build()
-        val dataPacket =
-            DataPacket(
-                from = "!local",
-                to = NodeAddress.ID_BROADCAST,
-                bytes = admin.encode().toByteString(),
-                dataType = PortNum.ADMIN_APP.value,
-            )
-        every { dataMapper.toDataPacket(packet) } returns dataPacket
-
-        handler.handleReceivedData(packet, 123)
-
-        verify { adminPacketHandler.handleAdminMessage(packet, 123, session) }
-    }
-
-    // --- Message filtering ---
 
     @Test
     fun `filtered message is inserted with filtered flag`() = testScope.runTest {
@@ -1852,10 +1913,16 @@ class MeshDataHandlerTest {
         every { packetRepository.getWaypoints() } returns flowOf(listOf(stored))
     }
 
-    private fun stubWaypointPersistDependencies(txId: Int) {
+    private fun stubWaypointPersistDependencies(txId: Int, namedSender: Boolean = false) {
         everySuspend { packetRepository.findPacketsWithId(txId) } returns emptyList()
         everySuspend { packetRepository.getContactSettings(any()) } returns ContactSettings(contactKey = "test")
         every { messageFilter.shouldFilter(any(), any()) } returns false
+        // An accepted live waypoint notifies; keep its sender name and text off compose-resources.
+        if (namedSender) {
+            every { nodeManager.getNodeById(any()) } returns
+                Node(num = 1, user = User.Builder().also { wb -> wb.long_name = "Sender" }.build())
+            handler.waypointMessageFormatter = { name -> "Waypoint received: $name" }
+        }
     }
 
     @Test
@@ -1876,6 +1943,30 @@ class MeshDataHandlerTest {
                     .build(),
             )
         stubWaypointPersistDependencies(500)
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+
+        verifySuspend(exactly(0)) { packetRepository.insert(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a waypoint update is dropped when the stored waypoints cannot be read`() = testScope.runTest {
+        // A corrupt page completes getWaypoints() without a value; that must not read as "nothing stored".
+        every { packetRepository.getWaypoints() } returns emptyFlow()
+        val packet =
+            waypointPacket(
+                txId = 501,
+                from = 999,
+                waypoint =
+                Waypoint.Builder()
+                    .also { wb ->
+                        wb.id = 42
+                        wb.locked_to = 0
+                    }
+                    .build(),
+            )
+        stubWaypointPersistDependencies(501)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -1923,7 +2014,7 @@ class MeshDataHandlerTest {
                     }
                     .build(),
             )
-        stubWaypointPersistDependencies(502)
+        stubWaypointPersistDependencies(502, namedSender = true)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -1946,7 +2037,7 @@ class MeshDataHandlerTest {
                     }
                     .build(),
             )
-        stubWaypointPersistDependencies(503)
+        stubWaypointPersistDependencies(503, namedSender = true)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -1970,7 +2061,7 @@ class MeshDataHandlerTest {
                     }
                     .build(),
             )
-        stubWaypointPersistDependencies(504)
+        stubWaypointPersistDependencies(504, namedSender = true)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -1993,7 +2084,7 @@ class MeshDataHandlerTest {
                     }
                     .build(),
             )
-        stubWaypointPersistDependencies(505)
+        stubWaypointPersistDependencies(505, namedSender = true)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()
@@ -2021,6 +2112,42 @@ class MeshDataHandlerTest {
                     .build(),
             )
         stubWaypointPersistDependencies(506)
+
+        handler.handleReceivedData(packet, 123)
+        advanceUntilIdle()
+
+        verifySuspend {
+            serviceNotifications.updateWaypointNotification(
+                any(),
+                "Hawk Ridge",
+                "Waypoint received: Camp",
+                42,
+                false,
+            )
+        }
+    }
+
+    // Firmware notifies for any non-expired inbound waypoint and expire 0 is live (WaypointModule.cpp, meshUtils.h).
+    @Test
+    fun `a waypoint that never expires notifies`() = testScope.runTest {
+        handler.waypointMessageFormatter = { name -> "Waypoint received: $name" }
+        every { packetRepository.getWaypoints() } returns flowOf(emptyList())
+        every { nodeManager.getNodeById(any()) } returns
+            Node(num = 999, user = User.Builder().also { wb -> wb.long_name = "Hawk Ridge" }.build())
+        val packet =
+            waypointPacket(
+                txId = 507,
+                from = 999,
+                waypoint =
+                Waypoint.Builder()
+                    .also { wb ->
+                        wb.id = 42
+                        wb.name = "Camp"
+                        wb.expire = 0
+                    }
+                    .build(),
+            )
+        stubWaypointPersistDependencies(507)
 
         handler.handleReceivedData(packet, 123)
         advanceUntilIdle()

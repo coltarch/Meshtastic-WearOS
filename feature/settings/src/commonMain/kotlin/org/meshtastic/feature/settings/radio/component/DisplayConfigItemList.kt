@@ -37,6 +37,8 @@ import org.meshtastic.core.resources.schema_display_compass_orientation
 import org.meshtastic.core.resources.schema_display_compass_orientation_description
 import org.meshtastic.core.resources.schema_display_displaymode
 import org.meshtastic.core.resources.schema_display_displaymode_description
+import org.meshtastic.core.resources.schema_display_enable_message_bubbles
+import org.meshtastic.core.resources.schema_display_enable_message_bubbles_description
 import org.meshtastic.core.resources.schema_display_flip_screen
 import org.meshtastic.core.resources.schema_display_flip_screen_description
 import org.meshtastic.core.resources.schema_display_heading_bold
@@ -49,6 +51,8 @@ import org.meshtastic.core.resources.schema_display_units
 import org.meshtastic.core.resources.schema_display_units_description
 import org.meshtastic.core.resources.schema_display_use_12h_clock
 import org.meshtastic.core.resources.schema_display_use_12h_clock_description
+import org.meshtastic.core.resources.schema_display_use_long_node_name
+import org.meshtastic.core.resources.schema_display_use_long_node_name_description
 import org.meshtastic.core.resources.schema_display_wake_on_tap_or_motion
 import org.meshtastic.core.resources.schema_display_wake_on_tap_or_motion_description
 import org.meshtastic.core.ui.component.DropDownPreference
@@ -58,10 +62,13 @@ import org.meshtastic.feature.settings.navigation.ConfigRoute
 import org.meshtastic.feature.settings.radio.RadioConfigViewModel
 import org.meshtastic.feature.settings.search.SettingsSearchCatalog
 import org.meshtastic.feature.settings.util.IntervalConfiguration
-import org.meshtastic.feature.settings.util.toDisplayString
 import org.meshtastic.proto.Config
+import org.meshtastic.proto.auto_screen_carousel_secs
 import org.meshtastic.proto.compass_north_top
+import org.meshtastic.proto.enable_message_bubbles
+import org.meshtastic.proto.screen_on_secs
 import org.meshtastic.proto.use_12h_clock
+import org.meshtastic.proto.use_long_node_name
 
 @Suppress("DEPRECATION", "LongMethod")
 @Composable
@@ -91,6 +98,8 @@ fun DisplayConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
                     setOf(
                         "schema_display_compass_north_top",
                         "schema_display_use_12h_clock",
+                        "schema_display_use_long_node_name",
+                        "schema_display_enable_message_bubbles",
                         "schema_display_heading_bold",
                         "schema_display_units",
                     )
@@ -131,6 +140,36 @@ fun DisplayConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
                     )
                     HorizontalDivider()
                 }
+                if (capabilities.offers(Config.DisplayConfig.use_long_node_name)) {
+                    SwitchPreference(
+                        title = stringResource(Res.string.schema_display_use_long_node_name),
+                        modifier = Modifier.settingsField(Res.string.schema_display_use_long_node_name),
+                        summary = stringResource(Res.string.schema_display_use_long_node_name_description),
+                        enabled = state.connected,
+                        checked = formState.value.use_long_node_name,
+                        onCheckedChange = {
+                            formState.value =
+                                formState.value.newBuilder().also { wb -> wb.use_long_node_name = it }.build()
+                        },
+                        containerColor = CardDefaults.cardColors().containerColor,
+                    )
+                    HorizontalDivider()
+                }
+                if (capabilities.offers(Config.DisplayConfig.enable_message_bubbles)) {
+                    SwitchPreference(
+                        title = stringResource(Res.string.schema_display_enable_message_bubbles),
+                        modifier = Modifier.settingsField(Res.string.schema_display_enable_message_bubbles),
+                        summary = stringResource(Res.string.schema_display_enable_message_bubbles_description),
+                        enabled = state.connected,
+                        checked = formState.value.enable_message_bubbles,
+                        onCheckedChange = {
+                            formState.value =
+                                formState.value.newBuilder().also { wb -> wb.enable_message_bubbles = it }.build()
+                        },
+                        containerColor = CardDefaults.cardColors().containerColor,
+                    )
+                    HorizontalDivider()
+                }
                 SwitchPreference(
                     title = stringResource(Res.string.schema_display_heading_bold),
                     modifier = Modifier.settingsField(Res.string.schema_display_heading_bold),
@@ -157,38 +196,30 @@ fun DisplayConfigScreen(viewModel: RadioConfigViewModel, onBack: () -> Unit) {
         }
         fieldItem(displayKeys.second) {
             TitledCard(title = stringResource(Res.string.advanced)) {
-                val screenOnIntervals = remember { IntervalConfiguration.DISPLAY_SCREEN_ON.allowedIntervals }
-                val carouselIntervals = remember { IntervalConfiguration.DISPLAY_CAROUSEL.allowedIntervals }
-                DropDownPreference(
+                IntervalPreference(
                     title = stringResource(Res.string.schema_display_screen_on_secs),
                     modifier = Modifier.settingsField(Res.string.schema_display_screen_on_secs),
                     summary = stringResource(Res.string.schema_display_screen_on_secs_description),
                     enabled = state.connected,
-                    items = screenOnIntervals.map { it to it.toDisplayString() },
-                    selectedItem =
-                    screenOnIntervals.find { it.value == formState.value.screen_on_secs.toLong() }
-                        ?: screenOnIntervals.first(),
-                    onItemSelected = {
-                        formState.value =
-                            formState.value.newBuilder().also { wb -> wb.screen_on_secs = it.value.toInt() }.build()
+                    configuration = IntervalConfiguration.DISPLAY_SCREEN_ON,
+                    metadata = Config.DisplayConfig.screen_on_secs,
+                    selectedValue = formState.value.screen_on_secs,
+                    onValueSelect = {
+                        formState.value = formState.value.newBuilder().also { wb -> wb.screen_on_secs = it }.build()
                     },
                 )
                 HorizontalDivider()
-                DropDownPreference(
+                IntervalPreference(
                     title = stringResource(Res.string.schema_display_auto_screen_carousel_secs),
                     modifier = Modifier.settingsField(Res.string.schema_display_auto_screen_carousel_secs),
                     summary = stringResource(Res.string.schema_display_auto_screen_carousel_secs_description),
                     enabled = state.connected,
-                    items = carouselIntervals.map { it to it.toDisplayString() },
-                    selectedItem =
-                    carouselIntervals.find { it.value == formState.value.auto_screen_carousel_secs.toLong() }
-                        ?: carouselIntervals.first(),
-                    onItemSelected = {
+                    configuration = IntervalConfiguration.DISPLAY_CAROUSEL,
+                    metadata = Config.DisplayConfig.auto_screen_carousel_secs,
+                    selectedValue = formState.value.auto_screen_carousel_secs,
+                    onValueSelect = {
                         formState.value =
-                            formState.value
-                                .newBuilder()
-                                .also { wb -> wb.auto_screen_carousel_secs = it.value.toInt() }
-                                .build()
+                            formState.value.newBuilder().also { wb -> wb.auto_screen_carousel_secs = it }.build()
                     },
                 )
                 HorizontalDivider()

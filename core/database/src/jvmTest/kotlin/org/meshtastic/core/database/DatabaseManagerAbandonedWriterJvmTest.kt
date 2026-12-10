@@ -157,7 +157,11 @@ class DatabaseManagerAbandonedWriterJvmTest {
             }
         }
         blockStarted.await()
-        assertIs<DatabaseOperationTimeoutException>(abandoned.await().exceptionOrNull())
+        val timeout = assertIs<DatabaseOperationTimeoutException>(abandoned.await().exceptionOrNull())
+        assertTrue(
+            "DatabaseManagerAbandonedWriterJvmTest" in timeout.message.orEmpty(),
+            "the timeout must name the code that passed the callback: ${timeout.message}",
+        )
         manager.withDbTimeoutMillisForTest = DatabaseManager.WITH_DB_TIMEOUT_MS
 
         val replacement = manager.currentDb.value
@@ -215,7 +219,7 @@ class DatabaseManagerAbandonedWriterJvmTest {
         awaitWritersDrained()
     }
 
-    /** Reads the busy timeout of [database]'s single connection, the one the write-lock probe ran on. */
+    /** Reads the busy timeout of [database]'s writer connection, the one the write-lock probe ran on. */
     private suspend fun busyTimeoutOf(database: MeshtasticDatabase): Long = database.useWriterConnection { connection ->
         connection.usePrepared("PRAGMA busy_timeout") { statement ->
             statement.step()
@@ -231,6 +235,8 @@ class DatabaseManagerAbandonedWriterJvmTest {
         dispatchers: CoroutineDispatchers,
         private val dir: Path,
     ) : DatabaseManager(datastore, dispatchers) {
+        override fun applyPendingRestore(dbName: String) = Unit
+
         var withDbTimeoutMillisForTest: Long = DatabaseManager.WITH_DB_TIMEOUT_MS
 
         override val withDbTimeoutMillis: Long
@@ -259,12 +265,7 @@ class DatabaseManagerAbandonedWriterJvmTest {
         myNodeNum = 1,
         model = null,
         firmwareVersion = firmwareVersion,
-        couldUpdate = false,
-        shouldUpdate = false,
-        currentPacketId = 0L,
-        messageTimeoutMsec = 0,
         minAppVersion = 0,
-        maxChannels = 0,
         hasWifi = false,
     )
 

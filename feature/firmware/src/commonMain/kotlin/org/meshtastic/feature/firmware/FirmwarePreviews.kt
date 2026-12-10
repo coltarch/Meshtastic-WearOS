@@ -24,9 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import org.meshtastic.core.model.DeviceHardware
+import org.meshtastic.core.model.FirmwareRelease
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.UiText
 import org.meshtastic.core.resources.firmware_maintenance_wrong_destination
+import org.meshtastic.core.resources.firmware_update_interrupted
+import org.meshtastic.core.resources.firmware_update_uploading
 import org.meshtastic.core.ui.theme.AppTheme
 import org.meshtastic.feature.firmware.game.ChirpyHopContent
 import org.meshtastic.feature.firmware.game.ChirpyHopUpdatePhase
@@ -65,7 +69,37 @@ fun ErrorStatePreview() {
     AppTheme {
         Surface {
             Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ErrorState(error = UiText.DynamicString("Connection lost"), onRetry = {})
+                ErrorState(
+                    state =
+                    FirmwareUpdateState.Error(
+                        UiText.Resource(Res.string.firmware_update_interrupted),
+                        rawFailure = true,
+                        details = UiText.DynamicString("Connection lost"),
+                    ),
+                    onRetry = {},
+                )
+            }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun BootloaderAdvicePreview() {
+    AppTheme {
+        Surface {
+            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                ErrorState(
+                    state =
+                    FirmwareUpdateState.Error(
+                        UiText.Resource(Res.string.firmware_update_interrupted),
+                        rawFailure = true,
+                        details = UiText.DynamicString("Device not found"),
+                        notInUpdateMode = true,
+                        bootloaderAdvice = true,
+                    ),
+                    onRetry = {},
+                )
             }
         }
     }
@@ -83,10 +117,93 @@ fun SuccessStatePreview() {
     }
 }
 
-@PreviewLightDark
+// The two below are docs screenshot fixtures: the screenshot test carries the preview annotations, so they stay
+// reachable from docs-screenshots without being public previews.
+
 @Composable
-fun DisclaimerDialogPreview() {
-    AppTheme { Surface { DisclaimerDialog(updateMethod = FirmwareUpdateMethod.Ble, onDismiss = {}, onConfirm = {}) } }
+fun UpdateChecklistSample(modifier: Modifier = Modifier) {
+    AppTheme {
+        Surface(modifier = modifier) {
+            Column(modifier = Modifier.padding(24.dp)) { UpdateChecklist(updateMethod = FirmwareUpdateMethod.Ble) }
+        }
+    }
+}
+
+@Composable
+fun SendingStateSample(modifier: Modifier = Modifier) {
+    AppTheme {
+        Surface(modifier = modifier) {
+            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                ProgressContent(
+                    stage = FirmwareUpdateStage.Sending,
+                    progressState =
+                    ProgressState(
+                        message = UiText.Resource(Res.string.firmware_update_uploading),
+                        progress = 0.42f,
+                        details = UiText.DynamicString("42% (12.6 kB/s, ETA: 41s)"),
+                    ),
+                    onCancel = {},
+                    onPlayChirpyHop = null,
+                    determinate = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RadioCardSample(modifier: Modifier = Modifier) {
+    AppTheme {
+        Surface(modifier = modifier) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                DeviceInfoCard(
+                    deviceHardware =
+                    DeviceHardware(
+                        hwModelSlug = "RAK4631",
+                        platformioTarget = "rak4631",
+                        displayName = "RAK4631",
+                        architecture = "nrf52840",
+                    ),
+                    release = FirmwareRelease(id = "v2.7.15.567b8ea", title = "Meshtastic Firmware 2.7.15.567b8ea"),
+                    currentFirmwareVersion = "2.7.14.d8b1b0e",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UsbFirmwareSaveSample(modifier: Modifier = Modifier) {
+    AppTheme {
+        Surface(modifier = modifier) {
+            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AwaitingFileSaveState(
+                    state =
+                    FirmwareUpdateState.AwaitingFileSave(
+                        uf2Artifact = null,
+                        fileName = "firmware-rak4631-2.7.15.uf2",
+                    ),
+                    onSaveFile = {},
+                    onPickVolume = {},
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BootloaderReviewSample(modifier: Modifier = Modifier) {
+    AppTheme {
+        Surface(modifier = modifier) {
+            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                BootloaderReviewState(
+                    versions = BootloaderVersions(installed = "0.9.2-OTAFIX2.1", available = "2.6.1"),
+                    onUpgrade = {},
+                    onSkip = {},
+                )
+            }
+        }
+    }
 }
 
 @PreviewLightDark
@@ -95,7 +212,7 @@ internal fun UsbMaintenanceCardPreview() {
     AppTheme {
         Surface {
             Column(modifier = Modifier.padding(24.dp)) {
-                UsbMaintenanceCard(
+                BootloaderUpgradeCard(
                     deviceName = "RAK4631",
                     latestBootloader = "0.9.2-OTAFIX2.5",
                     onBootloaderUpgrade = {},
@@ -103,6 +220,45 @@ internal fun UsbMaintenanceCardPreview() {
             }
         }
     }
+}
+
+@Composable
+private fun DeviceInfoCardPreviewContent(bootloader: BootloaderStatus?) {
+    AppTheme {
+        Surface {
+            Column(modifier = Modifier.padding(24.dp)) {
+                DeviceInfoCard(
+                    deviceHardware =
+                    DeviceHardware(hwModelSlug = "RAK4631", platformioTarget = "rak4631", displayName = "RAK4631"),
+                    release = FirmwareRelease(id = "v2.8.3.a1b2c3d", title = "2.8.3"),
+                    currentFirmwareVersion = "2.8.3",
+                    bootloader = bootloader,
+                )
+            }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+internal fun DeviceInfoCardBootloaderCurrentPreview() {
+    DeviceInfoCardPreviewContent(
+        BootloaderStatus(InstalledBootloader.Known(KotlinVersion(2, 6, 0)), latest = KotlinVersion(2, 6, 0)),
+    )
+}
+
+@PreviewLightDark
+@Composable
+internal fun DeviceInfoCardBootloaderOlderPreview() {
+    DeviceInfoCardPreviewContent(
+        BootloaderStatus(InstalledBootloader.OlderThanFirstNumbered, latest = KotlinVersion(2, 6, 0)),
+    )
+}
+
+@PreviewLightDark
+@Composable
+internal fun DeviceInfoCardBootloaderUnreportedPreview() {
+    DeviceInfoCardPreviewContent(bootloader = null)
 }
 
 @PreviewLightDark
@@ -116,6 +272,23 @@ internal fun BootloaderReviewPreview() {
                     onUpgrade = {},
                     onSkip = {},
                 )
+            }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+internal fun BootloaderLastFaultPreview() {
+    AppTheme {
+        Surface {
+            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                BootloaderReviewState(
+                    versions = BootloaderVersions(installed = "2.6.0", available = "2.6.0"),
+                    onUpgrade = {},
+                    onSkip = {},
+                )
+                BootloaderFaultLine(BootloaderFault(id = 0x1, pc = 0x2b5f4, info = 0x0))
             }
         }
     }
@@ -174,6 +347,12 @@ internal fun AwaitingEraseFileSavePreview() {
             }
         }
     }
+}
+
+@PreviewLightDark
+@Composable
+private fun AwaitingFirmwareFileSavePreview() {
+    UsbFirmwareSaveSample()
 }
 
 @PreviewLightDark

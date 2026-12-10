@@ -17,6 +17,7 @@
 
 plugins {
     alias(libs.plugins.meshtastic.kmp.feature)
+    alias(libs.plugins.meshtastic.kmp.web)
     alias(libs.plugins.meshtastic.kotlinx.serialization)
 }
 
@@ -36,6 +37,7 @@ kotlin {
             implementation(projects.core.ui)
             implementation(projects.core.di)
 
+            implementation(libs.kotlinx.serialization.json)
             implementation(libs.markdown.renderer)
             implementation(libs.markdown.renderer.m3)
             implementation(libs.vico.compose)
@@ -48,7 +50,24 @@ kotlin {
             implementation(libs.jetbrains.compose.material3.adaptive.navigation3)
         }
 
-        androidMain.dependencies { implementation(libs.markdown.renderer.android) }
+        // sceneview-compose publishes no wasmJs variant.
+        getByName("nonWebMain").dependencies {
+            // The desktop renderer's POM drags a mac-only Compose runtime onto every OS's classpath. The
+            // string form is the one overload that takes an exclude; the version still comes from the catalog.
+            implementation("io.github.sceneview:sceneview-compose:${libs.versions.sceneview.get()}") {
+                exclude(group = "org.jetbrains.compose.desktop", module = "desktop-jvm-macos-arm64")
+            }
+        }
+
+        androidMain.dependencies {
+            implementation(libs.markdown.renderer.android)
+            // The Android renderer under sceneview-compose, which only ships it at runtime scope.
+            implementation("io.github.sceneview:sceneview:${libs.versions.sceneview.get()}")
+        }
+
+        // PacketRepository returns PagingData, which core:repository takes as implementation. A mock of it needs the
+        // type on the test classpath, and on wasmJs nothing else puts it there.
+        commonTest.dependencies { implementation(libs.androidx.paging.common) }
 
         // Compose UI tests live in jvmTest, not commonTest: this module enables android host tests, and the
         // androidHostTest stubs leave Build.FINGERPRINT null, which the Compose Robolectric idling strategy NPEs on.
@@ -58,3 +77,7 @@ kotlin {
         }
     }
 }
+
+// Chrome rejects the test binary at instantiate ("CompileError ... call[0] expected type"), so no test starts. Its
+// wasmJs tests compile, but nothing runs them until that is diagnosed.
+meshtasticWeb.browserTests = false

@@ -31,11 +31,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.meshtastic.core.ble.BleConnectionState
 import org.meshtastic.core.ble.BleDevice
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.DeviceType
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.repository.LiveUpdateMode
 import org.meshtastic.core.ui.theme.AppTheme
-import org.meshtastic.core.ui.viewmodel.ConnectionStatus
 import org.meshtastic.feature.connections.model.DeviceListEntry
 import org.meshtastic.feature.connections.model.UsbDeviceData
 import org.meshtastic.feature.connections.ui.components.ConnectingDeviceInfo
@@ -43,8 +42,11 @@ import org.meshtastic.feature.connections.ui.components.DeviceList
 import org.meshtastic.feature.connections.ui.components.DeviceListItem
 import org.meshtastic.feature.connections.ui.components.DeviceSectionHeader
 import org.meshtastic.feature.connections.ui.components.DisconnectButton
+import org.meshtastic.feature.connections.ui.components.LiveUpdateCard
 import org.meshtastic.feature.connections.ui.components.TransportSelector
 import org.meshtastic.proto.User
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.MeshtasticException
 
 private const val PREVIEW_BLE_RSSI = -60
 
@@ -88,8 +90,20 @@ fun ConnectingDeviceInfoPreview() {
         ConnectingDeviceInfo(
             deviceName = "Meshtastic_abcd",
             deviceAddress = "AA:BB:CC:DD:EE:FF",
-            connectionStatus = ConnectionStatus.CONNECTING,
-            connectionProgress = "Discovering services...",
+            connectionState = ConnectionState.Connecting(attempt = 1),
+            onClickDisconnect = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ConnectingDeviceInfoFailedPreview() {
+    AppTheme {
+        ConnectingDeviceInfo(
+            deviceName = "Meshtastic_abcd",
+            deviceAddress = "192.168.1.20",
+            connectionState = ConnectionState.Failed(MeshtasticException.Transport("Connection refused")),
             onClickDisconnect = {},
         )
     }
@@ -290,6 +304,49 @@ fun DemoModeSectionPreview() {
             onAddManualAddress = { _, _ -> },
             onRemoveRecentAddress = {},
             virtualDevices = listOf(DeviceListEntry.Mock("Demo Mode"), DeviceListEntry.Replay("Demo Mode (Replay)")),
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+@Suppress("PreviewPublic") // public so :screenshot-tests can reference it
+fun LiveUpdateCardOffPreview() {
+    AppTheme {
+        LiveUpdateCard(
+            mode = LiveUpdateMode.Off,
+            trackedNode = null,
+            turnedOffInSettings = false,
+            onClick = {},
+            onStop = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+@Suppress("PreviewPublic") // public so :screenshot-tests can reference it
+fun LiveUpdateCardTrackingPreview() {
+    val node =
+        Node(
+            num = 13444,
+            user =
+            User.Builder()
+                .also { wb ->
+                    wb.short_name = "AB12"
+                    wb.long_name = "Rooftop Solar Repeater"
+                }
+                .build(),
+        )
+    AppTheme {
+        LiveUpdateCard(
+            mode = LiveUpdateMode.TrackNode(node.num),
+            trackedNode = node,
+            turnedOffInSettings = false,
+            onClick = {},
+            onStop = {},
+            onOpenSettings = {},
         )
     }
 }

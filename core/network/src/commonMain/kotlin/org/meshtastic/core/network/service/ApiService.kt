@@ -16,6 +16,9 @@
  */
 package org.meshtastic.core.network.service
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -23,11 +26,11 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
-import org.koin.core.annotation.Single
 import org.meshtastic.core.model.BootloaderOtaQuirksResponse
 import org.meshtastic.core.model.EventFirmwareResponse
 import org.meshtastic.core.model.FirmwareReleaseManifest
 import org.meshtastic.core.model.MaintenanceUf2Manifest
+import org.meshtastic.core.model.MqttRootsResponse
 import org.meshtastic.core.model.NetworkDeviceHardware
 import org.meshtastic.core.model.NetworkDeviceLinksResponse
 import org.meshtastic.core.model.NetworkFirmwareNightly
@@ -80,9 +83,8 @@ interface ApiService {
     suspend fun getEventFirmware(): EventFirmwareResponse
 
     /**
-     * Fetches the nRF52 bootloader/OTA quirk catalog (advisory bootloader-upgrade flags and the SoftDevice-variant
-     * gating table) from the Meshtastic API. Decodes directly to the same model the bundled asset seed uses — the
-     * server serves this file verbatim, so there is nothing to transform.
+     * Fetches the nRF52 bootloader/OTA quirk catalog (advisory bootloader-upgrade flags) from the Meshtastic API.
+     * Decodes directly to the same model the bundled asset seed uses, so there is nothing to transform.
      */
     suspend fun getBootloaderOtaQuirks(): BootloaderOtaQuirksResponse
 
@@ -93,17 +95,24 @@ interface ApiService {
      * bytes before any write; that is unaffected by how this manifest itself is fetched.
      */
     suspend fun getMaintenanceUf2Manifest(): MaintenanceUf2Manifest
+
+    /**
+     * Fetches the MQTT root directory (community roots, subdivision neighbors and geocoder segment names) the topic
+     * finder places a user with. Decodes directly to the same model the bundled asset seed uses.
+     */
+    suspend fun getMqttRoots(): MqttRootsResponse
 }
 
 /**
  * Ktor-based [ApiService] implementation.
  *
- * Uses relative paths — the base URL is set via the `DefaultRequest` plugin in the platform Koin modules.
+ * Uses relative paths — the base URL is set via the `DefaultRequest` plugin in the platform HTTP client bindings.
  *
- * Registered with `binds = []` to prevent Koin from auto-binding to [ApiService]; host modules (`app`, `desktop`)
- * provide their own explicit `ApiService` binding to allow platform-specific `HttpClient` engines.
+ * Deliberately not bound to [ApiService]; host modules (`app`, `desktop`) provide their own explicit `ApiService`
+ * binding to allow platform-specific `HttpClient` engines.
  */
-@Single(binds = [])
+@SingleIn(AppScope::class)
+@Inject
 class ApiServiceImpl(private val client: HttpClient) : ApiService {
     override suspend fun getDeviceHardware(): List<NetworkDeviceHardware> = client.get("resource/deviceHardware").body()
 
@@ -130,4 +139,6 @@ class ApiServiceImpl(private val client: HttpClient) : ApiService {
 
     override suspend fun getMaintenanceUf2Manifest(): MaintenanceUf2Manifest =
         client.get("resource/maintenanceUf2").body()
+
+    override suspend fun getMqttRoots(): MqttRootsResponse = client.get("resource/mqttRoots").body()
 }

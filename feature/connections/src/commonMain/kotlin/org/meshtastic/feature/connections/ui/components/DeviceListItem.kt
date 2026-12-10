@@ -16,14 +16,11 @@
  */
 package org.meshtastic.feature.connections.ui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -35,25 +32,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
-import org.meshtastic.core.model.ConnectionState
+import org.jetbrains.compose.resources.rememberResourceEnvironment
+import org.meshtastic.core.model.effectiveLongName
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.action_select_device
 import org.meshtastic.core.resources.add
 import org.meshtastic.core.resources.bluetooth
+import org.meshtastic.core.resources.getStringSuspend
 import org.meshtastic.core.resources.network
+import org.meshtastic.core.resources.remove
+import org.meshtastic.core.resources.rssi
 import org.meshtastic.core.resources.serial
 import org.meshtastic.core.ui.component.NodeChip
 import org.meshtastic.core.ui.component.Rssi
@@ -65,10 +65,12 @@ import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.Usb
 import org.meshtastic.core.ui.icon.Wifi
 import org.meshtastic.feature.connections.model.DeviceListEntry
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.isInProgress
+import kotlin.time.Duration.Companion.seconds
 
-private const val RSSI_UPDATE_RATE_MS = 2000L
+private val RSSI_UPDATE_RATE = 2.seconds
 
-@OptIn(ExperimentalFoundationApi::class)
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun DeviceListItem(
@@ -86,7 +88,7 @@ fun DeviceListItem(
     val currentRssi by rememberUpdatedState(rssi)
     LaunchedEffect(device.address) {
         while (true) {
-            delay(RSSI_UPDATE_RATE_MS)
+            delay(RSSI_UPDATE_RATE)
             displayedRssi = currentRssi
         }
     }
@@ -96,7 +98,7 @@ fun DeviceListItem(
             is DeviceListEntry.Ble ->
                 if (connectionState is ConnectionState.Connected) {
                     MeshtasticIcons.BluetoothConnected
-                } else if (connectionState is ConnectionState.Connecting) {
+                } else if (connectionState.isInProgress) {
                     MeshtasticIcons.BluetoothSearching
                 } else {
                     MeshtasticIcons.Bluetooth
@@ -111,29 +113,33 @@ fun DeviceListItem(
             is DeviceListEntry.Replay -> MeshtasticIcons.Add
         }
 
-    val contentDescription =
+    // getStringSuspend, as in ConnectionsScreen, so composition never blocks on the resource cache.
+    val resourceEnvironment = rememberResourceEnvironment()
+    val descriptionRes =
         when (device) {
-            is DeviceListEntry.Ble -> stringResource(Res.string.bluetooth)
-            is DeviceListEntry.Usb -> stringResource(Res.string.serial)
-            is DeviceListEntry.Tcp -> stringResource(Res.string.network)
-            is DeviceListEntry.Mock -> stringResource(Res.string.add)
-            is DeviceListEntry.Replay -> stringResource(Res.string.add)
+            is DeviceListEntry.Ble -> Res.string.bluetooth
+            is DeviceListEntry.Usb -> Res.string.serial
+            is DeviceListEntry.Tcp -> Res.string.network
+            is DeviceListEntry.Mock -> Res.string.add
+            is DeviceListEntry.Replay -> Res.string.add
         }
-
-    val selectLabel = stringResource(Res.string.action_select_device)
+    val contentDescription by
+        produceState<String?>(null, descriptionRes, resourceEnvironment) {
+            value = getStringSuspend(resourceEnvironment, descriptionRes)
+        }
+    val selectLabel by
+        produceState<String?>(null, resourceEnvironment) {
+            value = getStringSuspend(resourceEnvironment, Res.string.action_select_device)
+        }
+    val rssiLabel by
+        produceState<String?>(null, resourceEnvironment) {
+            value = getStringSuspend(resourceEnvironment, Res.string.rssi)
+        }
+    val removeLabel by
+        produceState<String?>(null, resourceEnvironment) {
+            value = getStringSuspend(resourceEnvironment, Res.string.remove)
+        }
     val isSelected = connectionState is ConnectionState.Connected
-    val clickableModifier =
-        if (onDelete != null) {
-            Modifier.semantics { selected = isSelected }
-                .combinedClickable(
-                    onClickLabel = selectLabel,
-                    role = Role.RadioButton,
-                    onClick = onSelect,
-                    onLongClick = onDelete,
-                )
-        } else {
-            Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onSelect)
-        }
 
     val iconTint =
         if (connectionState is ConnectionState.Connected) {
@@ -143,8 +149,14 @@ fun DeviceListItem(
         }
 
     ListItem(
-        modifier = modifier.fillMaxWidth().then(clickableModifier).padding(vertical = 4.dp),
-        headlineContent = { DeviceHeadline(device = device) },
+        selected = isSelected,
+        onClick = onSelect,
+        onLongClick = onDelete,
+        onLongClickLabel = if (onDelete != null) removeLabel else null,
+        modifier =
+        modifier.fillMaxWidth().padding(vertical = 4.dp).semantics {
+            onClick(label = selectLabel, action = null)
+        },
         leadingContent = {
             Icon(
                 imageVector = icon,
@@ -153,22 +165,32 @@ fun DeviceListItem(
                 tint = iconTint,
             )
         },
-        supportingContent = { Text(text = device.address, style = MaterialTheme.typography.bodyLarge) },
+        supportingContent = { Text(text = device.displayAddress, style = MaterialTheme.typography.bodyLarge) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (rssi != null) {
-                    Rssi(rssi = displayedRssi)
+                    Rssi(rssi = displayedRssi, label = rssiLabel.orEmpty())
                 }
 
-                if (connectionState is ConnectionState.Connecting) {
+                if (connectionState.isInProgress) {
                     CircularWavyProgressIndicator(modifier = Modifier.size(32.dp))
                 } else {
                     RadioButton(selected = connectionState is ConnectionState.Connected, onClick = null)
                 }
             }
         },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+        colors =
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            selectedContainerColor = Color.Transparent,
+            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+            selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        DeviceHeadline(device = device)
+    }
 }
 
 /**
@@ -183,7 +205,7 @@ private fun DeviceHeadline(device: DeviceListEntry) {
     if (node != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NodeChip(node = node)
-            DeviceName(text = node.user.long_name.ifBlank { device.name }, modifier = Modifier.weight(1f))
+            DeviceName(text = node.effectiveLongName.ifBlank { device.name }, modifier = Modifier.weight(1f))
         }
     } else {
         DeviceName(text = device.name)

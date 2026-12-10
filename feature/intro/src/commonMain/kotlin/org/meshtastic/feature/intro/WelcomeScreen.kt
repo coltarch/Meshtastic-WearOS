@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -45,6 +44,9 @@ import org.meshtastic.core.resources.meshtastic
 import org.meshtastic.core.resources.share_your_location_in_real_time
 import org.meshtastic.core.resources.stay_connected_anywhere
 import org.meshtastic.core.resources.track_and_share_locations
+import org.meshtastic.core.ui.component.OnboardingBottomBar
+import org.meshtastic.core.ui.component.OnboardingFeature
+import org.meshtastic.core.ui.component.OnboardingFeatureRow
 import org.meshtastic.core.ui.icon.Antenna
 import org.meshtastic.core.ui.icon.MeshHub
 import org.meshtastic.core.ui.icon.MeshtasticIcons
@@ -62,17 +64,17 @@ internal fun WelcomeScreen(onGetStarted: () -> Unit) {
     val analyticsIntro = LocalAnalyticsIntroProvider.current
     val features =
         listOf(
-            FeatureUIData(
+            OnboardingFeature(
                 icon = MeshtasticIcons.Antenna,
                 titleRes = Res.string.stay_connected_anywhere,
                 subtitleRes = Res.string.communicate_off_the_grid,
             ),
-            FeatureUIData(
+            OnboardingFeature(
                 icon = MeshtasticIcons.MeshHub,
                 titleRes = Res.string.create_your_own_networks,
                 subtitleRes = Res.string.easily_set_up_private_mesh_networks,
             ),
-            FeatureUIData(
+            OnboardingFeature(
                 icon = MeshtasticIcons.NearMe,
                 titleRes = Res.string.track_and_share_locations,
                 subtitleRes = Res.string.share_your_location_in_real_time,
@@ -81,13 +83,7 @@ internal fun WelcomeScreen(onGetStarted: () -> Unit) {
 
     Scaffold(
         bottomBar = {
-            IntroBottomBar(
-                onSkip = {},
-                onConfigure = onGetStarted,
-                skipButtonText = "",
-                configureButtonText = stringResource(Res.string.get_started),
-                showSkipButton = false,
-            )
+            OnboardingBottomBar(primaryText = stringResource(Res.string.get_started), onPrimary = onGetStarted)
         },
     ) { innerPadding ->
         Column(
@@ -97,17 +93,17 @@ internal fun WelcomeScreen(onGetStarted: () -> Unit) {
         ) {
             Text(
                 text = stringResource(Res.string.intro_welcome),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 textAlign = TextAlign.Center,
             )
             Text(
                 text = stringResource(Res.string.meshtastic),
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineLargeEmphasized,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(32.dp))
             features.forEach { feature ->
-                FeatureRow(feature = feature)
+                OnboardingFeatureRow(feature = feature)
                 Spacer(modifier = Modifier.height(16.dp))
             }
             Spacer(modifier = Modifier.weight(1f))
