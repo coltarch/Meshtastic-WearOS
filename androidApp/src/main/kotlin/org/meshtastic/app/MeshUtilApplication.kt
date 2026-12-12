@@ -50,11 +50,12 @@ import org.meshtastic.app.di.AndroidAppGraph
 import org.meshtastic.app.di.AndroidAppMainAccessors
 import org.meshtastic.core.common.ContextServices
 import org.meshtastic.core.common.di.AppGraphHolder
+import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.common.log.RoomPoolTimeoutLog
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.discovery_interrupted_scan_restored
 import org.meshtastic.core.resources.getStringSuspend
-import org.meshtastic.core.service.WearableSyncService
+import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
 import org.meshtastic.core.service.worker.MeshLogCleanupWorker
 import org.meshtastic.feature.widget.LocalStatsWidgetReceiver
 import org.meshtastic.feature.widget.TelemetryWidgetReceiver
@@ -145,9 +146,9 @@ open class MeshUtilApplication :
     protected open fun startBackgroundInit() {
         applicationScope.launch { restoreAppEntryPoints() }
 
-        // Resolve and start the lazy singleton only after androidContext is available. WearableSyncService.start() is
+        // Resolve and start the lazy singleton after installing the Metro graph. WearableSyncService.start() is
         // idempotent, so a listener-service wakeup racing app startup cannot create duplicate Flow collectors.
-        applicationScope.launch { get<WearableSyncService>().start() }
+        applicationScope.launch { graphAccessor<CoreServiceAndroidAccessors>().wearableSyncService.start() }
 
         // Schedule periodic MeshLog cleanup. Off-main: WorkManager uses on-demand init here
         // (the startup provider is removed), so getInstance() opens WorkManager's Room DB.
@@ -230,10 +231,9 @@ open class MeshUtilApplication :
 
     override fun onTerminate() {
         // cancel() not cancelAndJoin(): joining under runBlocking on the main thread can deadlock.
-        // WearableSyncService and the database live behind Koin, which never started on an
-        // unsupported device — guard before resolving either.
+        // The graph is unavailable on an unsupported device; guard before resolving dependencies.
         if (isSupportedDevice) {
-            get<WearableSyncService>().stop()
+            graphAccessor<CoreServiceAndroidAccessors>().wearableSyncService.stop()
         }
         cancelBackgroundInit()
         if (!isSupportedDevice) return super.onTerminate()

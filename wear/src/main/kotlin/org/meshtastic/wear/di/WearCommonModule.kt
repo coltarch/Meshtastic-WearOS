@@ -16,9 +16,9 @@
  */
 package org.meshtastic.wear.di
 
-import org.koin.core.annotation.KoinViewModel
-import org.koin.core.annotation.Module
-import org.koin.core.annotation.Single
+import org.koin.core.module.Module
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.presentation.SettingsViewModel
@@ -28,23 +28,14 @@ import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 
-/** Small graph shared by both modes: startup state, Watch settings, and process-local synchronized-data stores. */
-@Module
-class WearCommonModule {
-    @Single fun provideStartupState(): WearStartupState = WearStartupState()
-
-    @Single fun provideNodeRepository(): WearableNodeRepository = WearableNodeRepository()
-
-    @Single fun provideMessageRepository(): WearableMessageRepository = WearableMessageRepository()
-
-    @Single fun provideChannelRepository(): WearableChannelRepository = WearableChannelRepository()
-
-    @Single fun provideQuickReplyRepository(): WearableQuickReplyRepository = WearableQuickReplyRepository()
-
-    @Single fun provideRadioStatusRepository(): WearableRadioStatusRepository = WearableRadioStatusRepository()
-
-    @Single fun provideCompanionSyncStateHolder(): WearCompanionSyncStateHolder = WearCompanionSyncStateHolder()
-
-    @KoinViewModel
-    fun provideSettingsViewModel(watchPrefs: WatchPrefs): SettingsViewModel = SettingsViewModel(watchPrefs)
+/** Small graph shared by modes: startup state, settings, and synchronized-data stores. */
+internal fun wearCommonModule(): Module = module {
+    single { WearStartupState() }
+    single { WearableNodeRepository() }
+    single { WearableMessageRepository() }
+    single { WearableChannelRepository() }
+    single { WearableQuickReplyRepository() }
+    single { WearableRadioStatusRepository() }
+    single { WearCompanionSyncStateHolder() }
+    viewModel { SettingsViewModel(get<WatchPrefs>()) }
 }

@@ -16,6 +16,7 @@
  */
 package org.meshtastic.core.service
 
+import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.state.RadioOperationLock
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.repository.LiveUpdatePrefs
@@ -26,6 +27,7 @@ import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.RadioLinks
+import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
 
@@ -39,6 +41,15 @@ class FakeCoreServiceAndroidAccessors(
     private val providedRadioController: RadioController? = null,
     private val providedLiveUpdatePrefs: LiveUpdatePrefs? = null,
 ) : CoreServiceAndroidAccessors {
+    override val wearableSyncService: WearableSyncService
+        get() = error("wearableSyncService not provided")
+
+    override val watchPrefs: WatchPrefs
+        get() = error("watchPrefs not provided")
+
+    override val serviceScope: ServiceScope
+        get() = error("serviceScope not provided")
+
     override val meshPrefs: MeshPrefs
         get() = providedMeshPrefs ?: error("meshPrefs not provided")
 

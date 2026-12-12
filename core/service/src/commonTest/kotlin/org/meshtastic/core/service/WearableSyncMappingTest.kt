@@ -16,7 +16,6 @@
  */
 package org.meshtastic.core.service
 
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.repository.WatchSyncPreferences
@@ -24,6 +23,7 @@ import org.meshtastic.core.repository.toSyncPlan
 import org.meshtastic.proto.DeviceMetrics
 import org.meshtastic.proto.EnvironmentMetrics
 import org.meshtastic.proto.User
+import org.meshtastic.sdk.ConnectionState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

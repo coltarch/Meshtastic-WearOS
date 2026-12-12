@@ -26,7 +26,6 @@ plugins {
     alias(libs.plugins.meshtastic.android.application)
     alias(libs.plugins.meshtastic.android.application.flavors)
     alias(libs.plugins.meshtastic.android.application.compose)
-    alias(libs.plugins.meshtastic.koin)
 }
 
 val keystorePropertiesFile = isolated.rootProject.projectDirectory.file("keystore.properties").asFile

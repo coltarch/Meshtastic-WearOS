@@ -16,10 +16,10 @@
  */
 package org.meshtastic.core.service
 
-import org.meshtastic.core.model.ConnectionState
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.model.WearableRadioStatus
+import org.meshtastic.sdk.ConnectionState
 
 /** Builds the privacy-bounded radio snapshot from the local node and connection state. */
 internal fun createWearableRadioStatus(node: Node?, connectionState: ConnectionState): WearableRadioStatus =

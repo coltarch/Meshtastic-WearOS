@@ -16,15 +16,20 @@
  */
 package org.meshtastic.core.prefs.di
 
-import android.content.Context
-import org.koin.core.annotation.Module
-import org.koin.core.annotation.Single
-import org.meshtastic.core.di.CoroutineDispatchers
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.ContributesTo
+import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
+import org.meshtastic.core.common.di.ApplicationCoroutineScope
+import org.meshtastic.core.prefs.watch.WatchPrefsImpl
+import org.meshtastic.core.repository.WatchPrefs
 
-/** Provides only the existing Watch preference store instead of every application preference domain. */
-@Module
-class WatchPrefsAndroidModule {
-    @Single
-    fun provideWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
-        createWatchDataStore(context, dispatchers)
+@ContributesTo(AppScope::class)
+@BindingContainer
+object WatchPrefsBindings {
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideWatchPrefs(dataStore: WatchDataStore, scope: ApplicationCoroutineScope): WatchPrefs =
+        WatchPrefsImpl(dataStore, scope)
 }

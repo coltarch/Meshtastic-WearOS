@@ -24,12 +24,14 @@ import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
+import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.wear.NewMessageDetector
 import org.meshtastic.core.di.CoroutineDispatchers
@@ -52,6 +54,7 @@ import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 
 /** Listener that receives data updates from the phone via the Wearable Data Layer and Message API. */
+@Suppress("TooManyFunctions") // Each synchronized category has its own decoder and clear handler.
 class DataLayerListenerService : WearableListenerService() {
 
     private val nodeRepository: WearableNodeRepository by inject()
@@ -70,8 +73,9 @@ class DataLayerListenerService : WearableListenerService() {
     /** The first snapshot of a run is history, not news: it fills [seenMessageIds] without announcing anything. */
     private var messagesPrimed = false
     private val json = Json { ignoreUnknownKeys = true }
-    private val serviceJob = SupervisorJob()
-    private val scope by lazy { CoroutineScope(serviceJob + dispatchers.default) }
+    private val applicationScope: ApplicationCoroutineScope by inject()
+    private val serviceJob by lazy { SupervisorJob(applicationScope.coroutineContext[Job]) }
+    private val scope by lazy { applicationScope + serviceJob + dispatchers.default }
 
     override fun onCreate() {
         super.onCreate()
@@ -79,45 +83,51 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
-        for (event in dataEvents) {
-            if (event.type == DataEvent.TYPE_CHANGED) {
-                val path = event.dataItem.uri.path
-                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+        try {
+            for (event in dataEvents) handleDataEvent(event)
+        } finally {
+            dataEvents.release()
+        }
+    }
 
-                when (path) {
-                    "/nodes" -> {
-                        val nodesJson = dataMap.getString("nodes_json")
-                        if (nodesJson != null) {
-                            dispatchWhenCompanion { handleNodesJson(nodesJson) }
-                        }
+    private fun handleDataEvent(event: DataEvent) {
+        if (event.type == DataEvent.TYPE_CHANGED) {
+            val path = event.dataItem.uri.path
+            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+
+            when (path) {
+                "/nodes" -> {
+                    val nodesJson = dataMap.getString("nodes_json")
+                    if (nodesJson != null) {
+                        dispatchWhenCompanion { handleNodesJson(nodesJson) }
                     }
+                }
 
-                    "/messages" -> {
-                        val messagesJson = dataMap.getString("messages_json")
-                        if (messagesJson != null) {
-                            dispatchWhenCompanion { handleMessagesJson(messagesJson) }
-                        }
+                "/messages" -> {
+                    val messagesJson = dataMap.getString("messages_json")
+                    if (messagesJson != null) {
+                        dispatchWhenCompanion { handleMessagesJson(messagesJson) }
                     }
+                }
 
-                    "/channels" -> {
-                        val channelsJson = dataMap.getString("channels_json")
-                        if (channelsJson != null) {
-                            dispatchWhenCompanion { handleChannelsJson(channelsJson) }
-                        }
+                "/channels" -> {
+                    val channelsJson = dataMap.getString("channels_json")
+                    if (channelsJson != null) {
+                        dispatchWhenCompanion { handleChannelsJson(channelsJson) }
                     }
+                }
 
-                    "/quick_replies" -> {
-                        val repliesJson = dataMap.getString("quick_replies_json")
-                        if (repliesJson != null) {
-                            dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
-                        }
+                "/quick_replies" -> {
+                    val repliesJson = dataMap.getString("quick_replies_json")
+                    if (repliesJson != null) {
+                        dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
                     }
+                }
 
-                    "/radio_status" -> {
-                        val statusJson = dataMap.getString("radio_status_json")
-                        if (statusJson != null) {
-                            dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
-                        }
+                "/radio_status" -> {
+                    val statusJson = dataMap.getString("radio_status_json")
+                    if (statusJson != null) {
+                        dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
                     }
                 }
             }

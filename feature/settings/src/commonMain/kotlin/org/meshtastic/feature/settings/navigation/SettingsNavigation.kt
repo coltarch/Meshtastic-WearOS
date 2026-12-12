@@ -279,7 +279,7 @@ fun EntryProviderScope<NavKey>.settingsGraph(
     backStack: NavBackStack<NavKey>,
     radioConfigViewModelProvider: @Composable (SettingsRoute.Settings?) -> RadioConfigViewModel,
     includeWatchSettings: Boolean = true,
-    watchViewModelProvider: @Composable () -> WatchViewModel = { koinViewModel() },
+    watchViewModelProvider: @Composable () -> WatchViewModel = { metroViewModel<WatchViewModel>() },
 ) {
     entry<SettingsRoute.Settings> { args ->
         val isTabRoot = backStack.firstOrNull() == args

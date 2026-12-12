@@ -17,23 +17,57 @@
 package org.meshtastic.core.service
 
 import android.content.Context
+import android.net.Uri
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.CapabilityClient
-import com.google.android.gms.wearable.DataClient
-import com.google.android.gms.wearable.MessageClient
+import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
-import org.koin.core.annotation.Single
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
-/** Injectable seam for the Wearable Data Layer clients so synchronization can be tested without Play Services. */
+/** Task-based Data Layer boundary; tests can supply results without constructing GoogleApi clients. */
 interface WearableClients {
-    val dataClient: DataClient
-    val messageClient: MessageClient
-    val capabilityClient: CapabilityClient
+    fun getCapability(name: String, filter: Int): Task<CapabilityInfo>
+
+    fun addListener(listener: CapabilityClient.OnCapabilityChangedListener, capability: String): Task<*>
+
+    fun removeListener(listener: CapabilityClient.OnCapabilityChangedListener, capability: String): Task<Boolean>
+
+    fun deleteDataItems(uri: Uri): Task<Int>
+
+    fun putDataItem(request: PutDataRequest): Task<DataItem>
+
+    fun sendMessage(nodeId: String, path: String, data: ByteArray?): Task<Int>
 }
 
-/** Production implementation backed by the Google Play Services Wearable clients. */
-@Single(binds = [WearableClients::class])
+/** Production implementation backed by Google Play Services. */
+@ContributesBinding(AppScope::class)
+@SingleIn(AppScope::class)
+@Inject
 class GmsWearableClients(context: Context) : WearableClients {
-    override val dataClient: DataClient = Wearable.getDataClient(context.applicationContext)
-    override val messageClient: MessageClient = Wearable.getMessageClient(context.applicationContext)
-    override val capabilityClient: CapabilityClient = Wearable.getCapabilityClient(context.applicationContext)
+    private val dataClient = Wearable.getDataClient(context.applicationContext)
+    private val messageClient = Wearable.getMessageClient(context.applicationContext)
+    private val capabilityClient = Wearable.getCapabilityClient(context.applicationContext)
+
+    override fun getCapability(name: String, filter: Int): Task<CapabilityInfo> =
+        capabilityClient.getCapability(name, filter)
+
+    override fun addListener(listener: CapabilityClient.OnCapabilityChangedListener, capability: String): Task<*> =
+        capabilityClient.addListener(listener, capability)
+
+    override fun removeListener(
+        listener: CapabilityClient.OnCapabilityChangedListener,
+        capability: String,
+    ): Task<Boolean> = capabilityClient.removeListener(listener, capability)
+
+    override fun deleteDataItems(uri: Uri): Task<Int> = dataClient.deleteDataItems(uri)
+
+    override fun putDataItem(request: PutDataRequest): Task<DataItem> = dataClient.putDataItem(request)
+
+    override fun sendMessage(nodeId: String, path: String, data: ByteArray?): Task<Int> =
+        messageClient.sendMessage(nodeId, path, data)
 }

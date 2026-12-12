@@ -138,12 +138,13 @@ object CorePrefsAndroidBindings {
         createPreferencesDataStore(context, dispatchers, legacyName = "filter-prefs", fileName = "filter_ds")
             .asFilterDataStore()
 
-    @Single
+    @Provides
+    @SingleIn(AppScope::class)
     fun provideWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
         createWatchDataStore(context, dispatchers)
 }
 
-internal fun createWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
+fun createWatchDataStore(context: Context, dispatchers: CoroutineDispatchers): WatchDataStore =
     createPreferencesDataStore(context, dispatchers, legacyName = "watch-prefs", fileName = "watch_ds")
         .asWatchDataStore()
 
