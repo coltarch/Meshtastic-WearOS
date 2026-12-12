@@ -138,6 +138,8 @@ private fun Project.registerTypeResolvedDetekt() {
  */
 private fun Project.addJavacClassesToDetektClasspath(variantName: String) {
     val suffix = variantName.replaceFirstChar { char -> char.uppercase() }
+    // With Gradle 9.9.4, the app compile classpath cannot be read until AGP has processed the variant resources.
+    val appResourcesTask = if (plugins.hasPlugin("com.android.application")) "process${suffix}Resources" else null
     fun variantClasspath() = listOf(
         tasks.named<KotlinJvmCompile>("compile${suffix}Kotlin").map { task -> task.libraries },
         tasks.named<JavaCompile>("compile${suffix}JavaWithJavac").flatMap { task -> task.destinationDirectory },
@@ -146,12 +148,14 @@ private fun Project.addJavacClassesToDetektClasspath(variantName: String) {
         .withType<Detekt>()
         .named { name -> name == "detekt$suffix" }
         .configureEach {
+            appResourcesTask?.let { dependsOn(it) }
             libraries.setFrom(variantClasspath())
         }
     tasks
         .withType<DetektCreateBaselineTask>()
         .named { name -> name == "detektBaseline$suffix" }
         .configureEach {
+            appResourcesTask?.let { dependsOn(it) }
             classpath.setFrom(variantClasspath())
         }
 }
