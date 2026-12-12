@@ -75,6 +75,7 @@
     <!-- AIR -->
     <string name="air_quality">Air Quality</string>
     <string name="air_quality_icon">Air quality icon</string>
+    <string name="air_quality_index_aqi">Air Quality Index (AQI)</string>
     <string name="air_quality_metrics_log">Air Quality Metrics Log</string>
     <string name="air_util_definition">Percent of airtime for transmission used within the last hour.</string>
     <string name="air_utilization">AirUtil</string>
@@ -974,6 +975,11 @@
     <string name="free_memory_description">Available system memory in bytes</string>
     <string name="freq">Freq</string>
     <string name="frequency_value_mhz">%1$s MHz</string>
+    <!-- GAS -->
+    <string name="gas_index_high">High</string>
+    <string name="gas_index_moderate">Moderate</string>
+    <string name="gas_index_normal">Normal</string>
+    <string name="gas_index_very_high">Very High</string>
     <string name="gas_resistance">Gas Resistance</string>
     <string name="generate_qr_code">Generate QR Code</string>
     <!-- GEOFENCE -->
@@ -1106,6 +1112,7 @@
     <string name="label_print_include_pin">Include the pairing PIN</string>
     <string name="label_print_length">Label length</string>
     <string name="label_print_length_mm">%1$d mm</string>
+    <string name="label_print_length_round">%1$d mm round</string>
     <string name="label_print_name_tag_title">Print name tag</string>
     <string name="label_print_none_found">No printer found. Turn the printer on and search again.</string>
     <string name="label_print_permission">Meshtastic needs Bluetooth permission to find the printer.</string>
@@ -1117,14 +1124,15 @@
     <string name="label_print_print">Print</string>
     <string name="label_print_print_another">Print another</string>
     <string name="label_print_printer">Printer</string>
-    <string name="label_print_printing">Printingâ€¦</string>
-    <string name="label_print_qr_too_dense_channels">These channels make a QR code too dense for a 12 mm label. Share fewer channels to print one.</string>
-    <string name="label_print_qr_too_dense_connect">This connection makes a QR code too dense for a 12 mm label.</string>
-    <string name="label_print_qr_too_dense_contact">This contact makes a QR code too dense for a 12 mm label.</string>
+    <string name="label_print_printing">Printing…</string>
+    <string name="label_print_qr_too_dense_channels">These channels make a QR code too dense to print on this label. Share fewer channels to print one.</string>
+    <string name="label_print_qr_too_dense_connect">This connection makes a QR code too dense to print on this label.</string>
+    <string name="label_print_qr_too_dense_contact">This contact makes a QR code too dense to print on this label.</string>
     <string name="label_print_replaces_channels">Replaces channels</string>
     <string name="label_print_search_again">Search again</string>
     <string name="label_print_searching">Searchingâ€¦ Turn the printer on and close the Niimbot app.</string>
     <string name="label_print_stock_hint">For 12 mm die-cut labels on a Niimbot D110.</string>
+    <string name="label_print_stock_hint_b1">For 50 mm wide die-cut labels on a Niimbot B1.</string>
     <string name="label_print_wifi">Wi-Fi</string>
     <string name="label_with_unit">%1$s (%2$s)</string>
     <string name="last_heard_filter_label">Filter by Last Heard time: %1$s</string>
@@ -1799,6 +1807,8 @@
     <string name="notifications_turn_on">Turn on notifications</string>
     <string name="notifications_turn_on_summary">The browser asks once. Without it, nothing below can alert you.</string>
     <string name="now">Now</string>
+    <string name="nox">NOx</string>
+    <string name="nox_index">NOx Index</string>
     <!-- OFFLINE -->
     <string name="offline">Offline</string>
     <string name="offline_maps">Offline maps</string>
@@ -1981,6 +1991,7 @@
     <string name="radio_setup_beacons_waiting">Waiting for the radio's beacon settingsâ€¦</string>
     <string name="radio_setup_done_body">The radio transmits with these settings. Change them any time in Radio configuration.</string>
     <string name="radio_setup_done_headline">All set</string>
+    <string name="radio_setup_edit_title">Edit radio settings</string>
     <string name="radio_setup_intro_body">The radio needs a region before it can transmit. The next pages set the region, the modem preset and the name other people see.</string>
     <string name="radio_setup_intro_headline">Set up your radio</string>
     <string name="radio_setup_name_body">Other people see these names in their node lists and on their maps.</string>
@@ -2572,6 +2583,8 @@
     <string name="via_udp">via UDP</string>
     <string name="view_on_map">View on map</string>
     <string name="view_release">View Release</string>
+    <string name="voc">VOC</string>
+    <string name="voc_index">VOC Index</string>
     <string name="voltage">Voltage</string>
     <string name="warning">Warning</string>
     <!-- WATCH -->
@@ -2719,6 +2732,8 @@
     <string name="widget_telemetry_no_readings">No readings to show</string>
     <string name="widget_telemetry_not_found">No node chosen. Tap to choose one.</string>
     <string name="widget_telemetry_page">%1$d/%2$d</string>
+    <string name="widget_telemetry_raw_readings">Raw readings</string>
+    <string name="widget_telemetry_raw_readings_hint">Also show PM and gas resistance while the AQI or IAQ worked out from them shows.</string>
     <string name="widget_telemetry_readings_hint">The widget shows every reading the node reports. Turn off any you don't want.</string>
     <string name="widget_telemetry_stale">Over 2 hours old</string>
     <string name="widget_telemetry_title">Telemetry</string>

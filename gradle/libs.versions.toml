@@ -79,9 +79,9 @@ jetbrains-adaptive = "1.4.0-alpha01"
 # 2.8.0–2.8.1). KML is now read by the app's own xmlutil-based converter and that parser is unused, so
 # the pairing — and the canary test that guarded it — is gone. 7.0.0 is load-bearing again: the map's
 # cluster bubbles use DefaultClusterRenderer.showExactCount, which arrived with it.
-android-maps-utils = "7.0.1"
+android-maps-utils = "8.0.0"
 maplibre-compose = "0.21.0"
-maps-compose = "9.0.1"
+maps-compose = "10.0.0"
 
 # ML Kit
 mlkit-barcode-scanning = "17.3.0"
@@ -101,7 +101,7 @@ aboutlibraries = "15.3.0"
 coil = "3.7.0"
 datadog-gradle = "1.32.0"
 dd-sdk-android = "3.17.0"
-detekt = "2.0.0-alpha.7"
+detekt = "2.0.0-alpha.8"
 dokka = "2.3.1"
 devtools-ksp = "2.3.15"
 firebase-crashlytics-gradle = "3.0.8"
@@ -115,12 +115,12 @@ spotless = "8.12.0"
 sceneview = "4.79.0"
 vico = "3.4.0-next.2"
 kable = "0.46.1"
-mqttastic = "0.9.2"
+mqttastic = "0.10.0"
 # Desktop-only: speaks StatusNotifierItem over D-Bus so the Linux tray icon is clickable (MIT).
 dbus-java = "5.2.2"
 qrcode-kotlin = "4.5.0"
-takpacket-sdk = "0.11.1"
-meshtastic-sdk = "0.8.0"
+takpacket-sdk = "0.11.2"
+meshtastic-sdk = "0.9.0"
 meshtastic-protobufs = "2.8.3"
 
 # Gradle Plugins
@@ -338,13 +338,11 @@ markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-
 markdown-renderer-android = { module = "com.mikepenz:multiplatform-markdown-renderer-android", version.ref = "markdownRenderer" }
 
 kable-core = { module = "com.juul.kable:kable-core", version.ref = "kable" }
-# mqtt-client 0.4.0 split the monolith into a BOM + core + per-transport modules. The BOM pins the
-# versions, so core/transport stay versionless. Both transports are wired: transport-tcp (tcp://-/ssl://,
-# the default) and transport-ws (for user-entered ws://-/wss:// broker addresses).
-meshtastic-mqtt-client-bom = { module = "org.meshtastic:mqtt-client-bom", version.ref = "mqttastic" }
-meshtastic-mqtt-client-core = { module = "org.meshtastic:mqtt-client-core" }
-meshtastic-mqtt-client-transport-tcp = { module = "org.meshtastic:mqtt-client-transport-tcp" }
-meshtastic-mqtt-client-transport-ws = { module = "org.meshtastic:mqtt-client-transport-ws" }
+# One version.ref keeps core and both transports in step: transport-tcp (tcp://-/ssl://, the default)
+# and transport-ws (for user-entered ws://-/wss:// broker addresses).
+meshtastic-mqtt-client-core = { module = "org.meshtastic:mqtt-client-core", version.ref = "mqttastic" }
+meshtastic-mqtt-client-transport-tcp = { module = "org.meshtastic:mqtt-client-transport-tcp", version.ref = "mqttastic" }
+meshtastic-mqtt-client-transport-ws = { module = "org.meshtastic:mqtt-client-transport-ws", version.ref = "mqttastic" }
 
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio" }
@@ -371,7 +369,7 @@ compose-gradlePlugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-
 compose-multiplatform-gradlePlugin = { module = "org.jetbrains.compose:compose-gradle-plugin", version.ref = "compose-multiplatform" }
 datadog-gradlePlugin = { module = "com.datadoghq.dd-sdk-android-gradle-plugin:com.datadoghq.dd-sdk-android-gradle-plugin.gradle.plugin", version.ref = "datadog-gradle" }
 compose-screenshot-gradlePlugin = { module = "com.android.compose.screenshot:screenshot-test-gradle-plugin", version.ref = "compose-screenshot" }
-detekt-compose = { module = "io.nlopez.compose.rules:detekt", version = "0.6.10" }
+detekt-compose = { module = "io.nlopez.compose.rules:detekt", version = "0.7.0" }
 detekt-formatting = { module = "dev.detekt:detekt-rules-ktlint-wrapper", version.ref = "detekt" }
 detekt-gradlePlugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 firebase-crashlytics-gradlePlugin = { module = "com.google.firebase:firebase-crashlytics-gradle", version.ref = "firebase-crashlytics-gradle" }

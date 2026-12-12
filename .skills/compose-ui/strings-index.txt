@@ -54,6 +54,7 @@ advanced_title
 ### AIR ###
 air_quality
 air_quality_icon
+air_quality_index_aqi
 air_quality_metrics_log
 air_util_definition
 air_utilization
@@ -923,6 +924,11 @@ free_memory
 free_memory_description
 freq
 frequency_value_mhz
+### GAS ###
+gas_index_high
+gas_index_moderate
+gas_index_normal
+gas_index_very_high
 gas_resistance
 generate_qr_code
 ### GEOFENCE ###
@@ -1052,6 +1058,7 @@ label_print_ethernet
 label_print_include_pin
 label_print_length
 label_print_length_mm
+label_print_length_round
 label_print_name_tag_title
 label_print_none_found
 label_print_permission
@@ -1071,6 +1078,7 @@ label_print_replaces_channels
 label_print_search_again
 label_print_searching
 label_print_stock_hint
+label_print_stock_hint_b1
 label_print_wifi
 label_with_unit
 last_heard_filter_label
@@ -1736,6 +1744,8 @@ notifications_on_message_receipt
 notifications_turn_on
 notifications_turn_on_summary
 now
+nox
+nox_index
 ### OFFLINE ###
 offline
 offline_maps
@@ -1903,6 +1913,7 @@ radio_setup_beacons_settings
 radio_setup_beacons_waiting
 radio_setup_done_body
 radio_setup_done_headline
+radio_setup_edit_title
 radio_setup_intro_body
 radio_setup_intro_headline
 radio_setup_name_body
@@ -2473,6 +2484,8 @@ via_mqtt
 via_udp
 view_on_map
 view_release
+voc
+voc_index
 voltage
 warning
 ### WATCH ###
@@ -2617,6 +2630,8 @@ widget_telemetry_no_nodes_title
 widget_telemetry_no_readings
 widget_telemetry_not_found
 widget_telemetry_page
+widget_telemetry_raw_readings
+widget_telemetry_raw_readings_hint
 widget_telemetry_readings_hint
 widget_telemetry_stale
 widget_telemetry_title
