@@ -2612,6 +2612,7 @@
     <string name="watch_status_syncing">Syncing</string>
     <string name="watch_sync_channels_description">Channel names needed for watch conversations.</string>
     <string name="watch_sync_channels_label">Channels</string>
+    <string name="watch_sync_cleanup_failed">Some synced data may still be on your watch because the phone could not clear it.</string>
     <string name="watch_sync_enabled_description">Allow this phone and your Wear OS watch to exchange Meshtastic data and commands.</string>
     <string name="watch_sync_enabled_label">Watch connectivity</string>
     <string name="watch_sync_interrupted">Sync was interrupted.</string>

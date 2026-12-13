@@ -74,6 +74,7 @@ import org.meshtastic.core.resources.watch_status_connected
 import org.meshtastic.core.resources.watch_status_disconnected
 import org.meshtastic.core.resources.watch_status_sync_failed
 import org.meshtastic.core.resources.watch_status_syncing
+import org.meshtastic.core.resources.watch_sync_cleanup_failed
 import org.meshtastic.core.resources.watch_sync_interrupted
 import org.meshtastic.core.resources.watch_sync_not_connected
 import org.meshtastic.core.resources.watch_sync_nothing_selected
@@ -126,6 +127,15 @@ private fun WatchConnectionCard(state: WatchConnectionUiState) {
             leadingIconTint = presentation.tint,
             trailingIcon = null,
         )
+        if (state.error == WatchConnectionError.CleanupFailed) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            ListItem(
+                text = syncErrorExplanation(state.error),
+                leadingIcon = MeshtasticIcons.Error,
+                leadingIconTint = MaterialTheme.colorScheme.error,
+                trailingIcon = null,
+            )
+        }
         if (state.watchName != null || state.isReachable) {
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             ListItem(
@@ -298,6 +308,7 @@ private fun syncErrorExplanation(error: WatchConnectionError): String = when (er
     WatchConnectionError.WearServicesUnavailable -> stringResource(Res.string.watch_sync_services_unavailable)
     WatchConnectionError.SynchronizationFailed -> stringResource(Res.string.watch_sync_problem_transfer)
     WatchConnectionError.SynchronizationInterrupted -> stringResource(Res.string.watch_sync_interrupted)
+    WatchConnectionError.CleanupFailed -> stringResource(Res.string.watch_sync_cleanup_failed)
 }
 
 private const val CARD_COLOR_ANIMATION_MILLIS = 350
