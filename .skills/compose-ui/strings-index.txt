@@ -2549,7 +2549,6 @@ waypoint_new
 waypoint_received
 ### WEAR ###
 wear_alternate_colors
-wear_maintenance
 wear_messages_badge_chats
 wear_messages_badge_dms
 wear_mode_change_continue
@@ -2572,9 +2571,7 @@ wear_phone_not_linked_description
 wear_private_messages
 wear_private_messages_description
 wear_quick_reply
-wear_refresh_from_phone
 wear_reply_mic_keys
-wear_sync_badge
 wear_sync_failed
 wear_sync_failed_description
 wear_sync_in_progress

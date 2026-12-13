@@ -38,8 +38,4 @@ class CompanionConnectionViewModel(private val dataLayerClient: WearDataLayerCli
     fun refreshPhoneLink() {
         viewModelScope.launch { dataLayerClient.synchronize() }
     }
-
-    fun requestSync() {
-        refreshPhoneLink()
-    }
 }

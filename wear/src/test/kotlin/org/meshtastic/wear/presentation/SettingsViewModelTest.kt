@@ -48,7 +48,7 @@ class SettingsViewModelTest {
         val client = RecordingDataLayerClient()
         val viewModel = CompanionConnectionViewModel(client)
 
-        viewModel.requestSync()
+        viewModel.refreshPhoneLink()
         advanceUntilIdle()
 
         assertEquals(1, client.syncCalls)

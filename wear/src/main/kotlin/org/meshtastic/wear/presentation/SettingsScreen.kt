@@ -14,27 +14,20 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-@file:Suppress("ModifierMissing", "TooManyFunctions")
+@file:Suppress("ModifierMissing")
 
 package org.meshtastic.wear.presentation
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SwitchButton
@@ -54,12 +46,9 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.display
 import org.meshtastic.core.resources.watch_settings_title
 import org.meshtastic.core.resources.wear_alternate_colors
-import org.meshtastic.core.resources.wear_maintenance
 import org.meshtastic.core.resources.wear_phone_connection
 import org.meshtastic.core.resources.wear_phone_linked
 import org.meshtastic.core.resources.wear_phone_linked_description
-import org.meshtastic.core.resources.wear_refresh_from_phone
-import org.meshtastic.core.resources.wear_sync_badge
 import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
@@ -80,7 +69,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
             item { SectionHeader(stringResource(Res.string.watch_settings_title)) }
 
             item { CompanionConnectionSection() }
-            item { CompanionMaintenanceSection() }
 
             item {
                 DisplaySection(
@@ -98,16 +86,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
 private fun CompanionConnectionSection(viewModel: CompanionConnectionViewModel = koinViewModel()) {
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     PhoneConnectionSection(state = connectionState, onRefreshClick = viewModel::refreshPhoneLink)
-}
-
-@Composable
-private fun CompanionMaintenanceSection(viewModel: CompanionConnectionViewModel = koinViewModel()) {
-    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
-    MaintenanceSection(
-        syncing =
-        connectionState == WearCompanionSyncState.Loading || connectionState == WearCompanionSyncState.Retrying,
-        onSyncClick = viewModel::requestSync,
-    )
 }
 
 @Composable
@@ -173,54 +151,5 @@ private fun DisplaySection(highContrastMode: Boolean, onHighContrastModeChange: 
                 )
             },
         )
-    }
-}
-
-@Composable
-private fun MaintenanceSection(syncing: Boolean, onSyncClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-        Text(
-            text = stringResource(Res.string.wear_maintenance),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = COLOR_TEXT_SECONDARY,
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-        )
-
-        Button(
-            onClick = onSyncClick,
-            enabled = !syncing,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = COLOR_SURFACE2),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier =
-                    Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(COLOR_AMBER.copy(alpha = 0.8f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(Res.string.wear_sync_badge),
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = COLOR_BG_DEEP,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = stringResource(Res.string.wear_sync_now),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = COLOR_TEXT_PRIMARY,
-                    )
-                    Text(
-                        stringResource(Res.string.wear_refresh_from_phone),
-                        fontSize = 9.sp,
-                        color = COLOR_TEXT_SECONDARY,
-                    )
-                }
-            }
-        }
     }
 }
