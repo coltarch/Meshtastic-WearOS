@@ -20,6 +20,12 @@ import kotlinx.serialization.Serializable
 
 /** Stable Data Layer paths shared by the phone and watch synchronization endpoints. */
 object WatchSyncPaths {
+    const val NODES = "/nodes"
+    const val CHANNELS = "/channels"
+    const val MESSAGES = "/messages"
+    const val QUICK_REPLIES = "/quick_replies"
+    const val RADIO_STATUS = "/radio_status"
+    const val CLEAR_CATEGORY = "/clear_sync_category"
     const val SYNC_STARTED = "/sync_started"
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
@@ -27,12 +33,12 @@ object WatchSyncPaths {
 
 /** Independently clearable phone-to-watch synchronization categories. */
 @Serializable
-enum class WatchSyncCategory {
-    Nodes,
-    Channels,
-    RecentMessages,
-    QuickReplies,
-    RadioStatus,
+enum class WatchSyncCategory(val dataPath: String) {
+    Nodes(WatchSyncPaths.NODES),
+    Channels(WatchSyncPaths.CHANNELS),
+    RecentMessages(WatchSyncPaths.MESSAGES),
+    QuickReplies(WatchSyncPaths.QUICK_REPLIES),
+    RadioStatus(WatchSyncPaths.RADIO_STATUS),
 }
 
 /** Privacy-bounded snapshot of the connected radio and its locally reported telemetry. */

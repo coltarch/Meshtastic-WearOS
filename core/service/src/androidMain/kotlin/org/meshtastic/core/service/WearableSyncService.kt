@@ -306,7 +306,12 @@ class WearableSyncService(
                     .filter { it.num != myNodeNum }
                     .map { it.toWearableNode(includeRadioStatus = preferences.syncRadioStatus) }
             allPayloadsSent =
-                sendPayload(PATH_NODES, KEY_NODES, json.encodeToString(wearableNodes), targetNodeIds) && allPayloadsSent
+                sendPayload(
+                    WatchSyncCategory.Nodes.dataPath,
+                    KEY_NODES,
+                    json.encodeToString(wearableNodes),
+                    targetNodeIds,
+                ) && allPayloadsSent
             completedStages++
         }
 
@@ -314,8 +319,12 @@ class WearableSyncService(
             val wearableChannels = createWearableChannels()
             watchSyncStateHolder.syncing(WatchSyncStage.Channels, completedStages, totalStages)
             allPayloadsSent =
-                sendPayload(PATH_CHANNELS, KEY_CHANNELS, json.encodeToString(wearableChannels), targetNodeIds) &&
-                allPayloadsSent
+                sendPayload(
+                    WatchSyncCategory.Channels.dataPath,
+                    KEY_CHANNELS,
+                    json.encodeToString(wearableChannels),
+                    targetNodeIds,
+                ) && allPayloadsSent
             completedStages++
         }
 
@@ -323,8 +332,12 @@ class WearableSyncService(
             val wearableMessages = createWearableMessages(nodesMap, myNodeNum, preferences.recentMessageLimit.count)
             watchSyncStateHolder.syncing(WatchSyncStage.Messages, completedStages, totalStages)
             allPayloadsSent =
-                sendPayload(PATH_MESSAGES, KEY_MESSAGES, json.encodeToString(wearableMessages), targetNodeIds) &&
-                allPayloadsSent
+                sendPayload(
+                    WatchSyncCategory.RecentMessages.dataPath,
+                    KEY_MESSAGES,
+                    json.encodeToString(wearableMessages),
+                    targetNodeIds,
+                ) && allPayloadsSent
             completedStages++
         }
 
@@ -333,8 +346,12 @@ class WearableSyncService(
             val replies =
                 quickChatActionRepository.getAllActions().first().map { it.message }.filter(String::isNotBlank)
             allPayloadsSent =
-                sendPayload(PATH_QUICK_REPLIES, KEY_QUICK_REPLIES, json.encodeToString(replies), targetNodeIds) &&
-                allPayloadsSent
+                sendPayload(
+                    WatchSyncCategory.QuickReplies.dataPath,
+                    KEY_QUICK_REPLIES,
+                    json.encodeToString(replies),
+                    targetNodeIds,
+                ) && allPayloadsSent
             completedStages++
         }
 
@@ -342,7 +359,7 @@ class WearableSyncService(
             watchSyncStateHolder.syncing(WatchSyncStage.RadioStatus, completedStages, totalStages)
             allPayloadsSent =
                 sendPayload(
-                    PATH_RADIO_STATUS,
+                    WatchSyncCategory.RadioStatus.dataPath,
                     KEY_RADIO_STATUS,
                     json.encodeToString(
                         createWearableRadioStatus(
@@ -478,7 +495,7 @@ class WearableSyncService(
                     .map { nodeId ->
                         safeCatching {
                             clients
-                                .sendMessage(nodeId, PATH_CLEAR_CATEGORY, command)
+                                .sendMessage(nodeId, WatchSyncPaths.CLEAR_CATEGORY, command)
                                 .awaitOrThrow(COMMAND_TIMEOUT, "Clear-category command timed out")
                         }
                             .onFailure { failureLogger.log(WearableFailureLog.MessageSynchronization, it) }
@@ -539,12 +556,6 @@ class WearableSyncService(
         .all { it }
 
     companion object {
-        private const val PATH_NODES = "/nodes"
-        private const val PATH_MESSAGES = "/messages"
-        private const val PATH_CHANNELS = "/channels"
-        private const val PATH_QUICK_REPLIES = "/quick_replies"
-        private const val PATH_RADIO_STATUS = "/radio_status"
-        private const val PATH_CLEAR_CATEGORY = "/clear_sync_category"
         private const val KEY_NODES = "nodes_json"
         private const val KEY_MESSAGES = "messages_json"
         private const val KEY_CHANNELS = "channels_json"
@@ -589,13 +600,3 @@ private val MANUAL_CONNECTION_SEARCH_INTERVAL = 1_250.milliseconds
 private val CONNECTION_TIMEOUT = 5.seconds
 private val COMMAND_TIMEOUT = 10.seconds
 private val SYNC_TIMEOUT = 30.seconds
-
-private val WatchSyncCategory.dataPath: String
-    get() =
-        when (this) {
-            WatchSyncCategory.Nodes -> "/nodes"
-            WatchSyncCategory.Channels -> "/channels"
-            WatchSyncCategory.RecentMessages -> "/messages"
-            WatchSyncCategory.QuickReplies -> "/quick_replies"
-            WatchSyncCategory.RadioStatus -> "/radio_status"
-        }
