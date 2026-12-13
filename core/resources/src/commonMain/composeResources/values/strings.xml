@@ -2651,7 +2651,6 @@
     <string name="waypoint_received">Received waypoint: %1$s</string>
     <!-- WEAR -->
     <string name="wear_alternate_colors">Alternate colors</string>
-    <string name="wear_maintenance">Maintenance</string>
     <string name="wear_messages_badge_chats">CHATS</string>
     <string name="wear_messages_badge_dms">DMS</string>
     <string name="wear_mode_change_continue">Continue</string>
@@ -2674,9 +2673,7 @@
     <string name="wear_private_messages">Private Messages</string>
     <string name="wear_private_messages_description">Direct chat with nodes</string>
     <string name="wear_quick_reply">QUICK REPLY</string>
-    <string name="wear_refresh_from_phone">Refresh from phone</string>
     <string name="wear_reply_mic_keys">Reply (Mic / Keys)</string>
-    <string name="wear_sync_badge">SY</string>
     <string name="wear_sync_failed">Sync failed</string>
     <string name="wear_sync_failed_description">The last attempt did not complete. Previously synchronized data is still available.</string>
     <string name="wear_sync_in_progress">Synchronizing…</string>
