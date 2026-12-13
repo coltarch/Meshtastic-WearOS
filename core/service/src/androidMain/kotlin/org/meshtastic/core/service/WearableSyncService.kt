@@ -126,7 +126,9 @@ class WearableSyncService(
             }
                 .onFailure { failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it) }
             if (listenerRegistration.isFailure) {
-                watchSyncStateHolder.reportWearServicesUnavailableUnlessActive()
+                if (watchPrefs.watchConnectivityEnabled.value) {
+                    watchSyncStateHolder.reportWearServicesUnavailableUnlessActive()
+                }
                 return@launch
             }
 
@@ -138,7 +140,9 @@ class WearableSyncService(
                 .onSuccess(::onCapabilityChanged)
                 .onFailure {
                     failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
-                    watchSyncStateHolder.reportWearServicesUnavailableUnlessActive()
+                    if (watchPrefs.watchConnectivityEnabled.value) {
+                        watchSyncStateHolder.reportWearServicesUnavailableUnlessActive()
+                    }
                 }
         }
 
@@ -238,7 +242,6 @@ class WearableSyncService(
     @Suppress("ReturnCount")
     internal suspend fun performSynchronization(targetNodeId: String?, reportDisconnectedAsError: Boolean) {
         if (!watchPrefs.watchConnectivityEnabled.value) {
-            watchSyncStateHolder.disconnected()
             targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it)) }
             return
         }
@@ -368,9 +371,10 @@ class WearableSyncService(
     }
 
     private fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
+        if (!watchPrefs.watchConnectivityEnabled.value) return
         val reachableNodes = capabilityInfo.nodes.toList()
         watchSyncStateHolder.reachableWatchesChanged(reachableNodes.map { it.displayName })
-        if (reachableNodes.isNotEmpty() && watchPrefs.watchConnectivityEnabled.value) {
+        if (reachableNodes.isNotEmpty()) {
             repositoryInvalidations.trySend(Unit)
         }
     }
@@ -429,23 +433,31 @@ class WearableSyncService(
             }
     }
 
-    /** Clears every category on the reachable watch and ends the sync when connectivity is turned off. */
+    /** Clears every category on reachable watches and ends the sync when connectivity is turned off. */
     private suspend fun clearWatchDataOnDisconnect() {
         syncMutex.withLock {
             val reachableNodes =
-                clients
-                    .findReachableWatchNodes(null, retryWhileSearching = false)
-                    .onFailure { failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it) }
-                    .getOrNull()
-            val targetNodeIds = reachableNodes?.map { it.id }.orEmpty()
-            if (targetNodeIds.isEmpty()) {
+                clients.findReachableWatchNodes(null, retryWhileSearching = false).onFailure {
+                    failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
+                }
+
+            val targetNodeIds = reachableNodes.getOrNull()?.map { it.id }.orEmpty()
+            val dataCleared =
+                reachableNodes.isSuccess && (targetNodeIds.isEmpty() || clearWatchDataWithRetry(targetNodeIds))
+            if (targetNodeIds.isNotEmpty()) sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds)
+            if (dataCleared) {
                 watchSyncStateHolder.disconnected()
             } else {
-                clearDisabledCategories(WatchSyncCategory.entries.toList(), targetNodeIds)
-                sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds)
-                watchSyncStateHolder.disconnected()
+                watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
             }
         }
+    }
+
+    private suspend fun clearWatchDataWithRetry(targetNodeIds: List<String>): Boolean {
+        val categories = WatchSyncCategory.entries
+        if (clearDisabledCategories(categories, targetNodeIds)) return true
+        delay(CLEANUP_RETRY_DELAY)
+        return clearDisabledCategories(categories, targetNodeIds)
     }
 
     private suspend fun clearDisabledCategories(
@@ -539,6 +551,7 @@ class WearableSyncService(
         private const val KEY_RADIO_STATUS = "radio_status_json"
         private const val KEY_TIMESTAMP = "timestamp"
         private const val UNKNOWN_SHORT_NAME = "??"
+        private val CLEANUP_RETRY_DELAY = 1.seconds
         private val REPOSITORY_SYNC_DEBOUNCE = 750.milliseconds
     }
 }

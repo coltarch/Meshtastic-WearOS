@@ -25,7 +25,10 @@ import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -34,6 +37,7 @@ import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncPaths
+import org.meshtastic.core.repository.WatchConnectionError
 import org.meshtastic.core.repository.WatchConnectionState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncStateHolder
@@ -46,7 +50,17 @@ import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
 class WearableEmptySyncTest {
+    private val emptyPreferences =
+        WatchSyncPreferences(
+            syncNodes = false,
+            syncChannels = false,
+            syncRecentMessages = false,
+            syncQuickReplies = false,
+            syncRadioStatus = false,
+        )
+
     @Test fun allDisabledClearsEveryCategoryOnEveryReachableWatch() = verifyEmptySync()
 
     @Test fun clearFailureReportsFailureAfterAttemptingEveryCategory() = verifyEmptySync(failClear = true)
@@ -55,23 +69,87 @@ class WearableEmptySyncTest {
 
     @Test fun completionFailureDoesNotPersistSuccessfulSync() = verifyEmptySync(failCompletion = true)
 
+    @Test fun turningConnectivityOffRetriesAFailedClear() = verifyDisconnectCleanup(persistentFailure = false)
+
+    @Test fun turningConnectivityOffReportsPersistentClearFailure() = verifyDisconnectCleanup(persistentFailure = true)
+
+    private fun verifyDisconnectCleanup(persistentFailure: Boolean) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val prefs = FakeWatchPrefs().apply { syncPreferences.value = emptyPreferences }
+        val node = mock<Node>()
+        every { node.id } returns "watch"
+        every { node.displayName } returns "Watch"
+        val capability = mock<CapabilityInfo>()
+        every { capability.nodes } returns setOf(node)
+        val clients = mock<WearableClients>()
+        every { clients.addListener(any(), any()) } returns Tasks.forResult(Unit)
+        every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
+        every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
+        val clearCommands = mutableListOf<WatchSyncCategory>()
+        var failMessageClear = false
+        every { clients.sendMessage(any(), any(), any()) } calls
+            {
+                val path = it.args[1] as String
+                val category =
+                    (it.args[2] as ByteArray?)
+                        ?.takeIf { path == "/clear_sync_category" }
+                        ?.let { bytes ->
+                            Json.decodeFromString<WatchSyncCategory>(bytes.decodeToString())
+                        }
+                category?.let(clearCommands::add)
+                if (category == WatchSyncCategory.RecentMessages && failMessageClear) {
+                    failMessageClear = persistentFailure
+                    Tasks.forException(IllegalStateException("clear failed"))
+                } else {
+                    Tasks.forResult(1)
+                }
+            }
+        val state = WatchSyncStateHolder()
+        val service =
+            WearableSyncService(
+                clients,
+                prefs,
+                mock(),
+                mock(),
+                mock(),
+                mock(),
+                mock(),
+                state,
+                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+                object : ApplicationCoroutineScope {
+                    override val coroutineContext = backgroundScope.coroutineContext
+                },
+            )
+        service.start()
+        runCurrent()
+        clearCommands.clear()
+        failMessageClear = true
+
+        prefs.setWatchConnectivityEnabled(false)
+        runCurrent()
+        assertEquals(WatchSyncCategory.entries.toList(), clearCommands)
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        service.performSynchronization(null, reportDisconnectedAsError = false)
+
+        assertEquals(WatchSyncCategory.entries + WatchSyncCategory.entries, clearCommands)
+        if (persistentFailure) {
+            assertEquals(WatchConnectionState.SyncFailed, state.state.value.connectionState)
+            assertEquals(WatchConnectionError.CleanupFailed, state.state.value.error)
+        } else {
+            assertEquals(WatchConnectionState.Disconnected, state.state.value.connectionState)
+            assertNull(state.state.value.error)
+        }
+    }
+
     private fun verifyEmptySync(
         failClear: Boolean = false,
         failStart: Boolean = false,
         failCompletion: Boolean = false,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val prefs =
-            FakeWatchPrefs().apply {
-                syncPreferences.value =
-                    WatchSyncPreferences(
-                        syncNodes = false,
-                        syncChannels = false,
-                        syncRecentMessages = false,
-                        syncQuickReplies = false,
-                        syncRadioStatus = false,
-                    )
-            }
+        val prefs = FakeWatchPrefs().apply { syncPreferences.value = emptyPreferences }
         val clients = mock<WearableClients>()
         val watches = listOf("watch-a", "watch-b")
         val nodes =

@@ -72,7 +72,7 @@ class WatchViewModel(private val watchPrefs: WatchPrefs, private val watchSyncSt
 
     /** Requests one serialized synchronization unless a connection check or sync is already active. */
     fun requestSync() {
-        if (!watchPrefs.syncPreferences.value.hasEnabledCategory) return
+        if (!watchPrefs.watchConnectivityEnabled.value || !watchPrefs.syncPreferences.value.hasEnabledCategory) return
         if (!watchSyncStateHolder.beginManualSyncRequest()) return
 
         try {
@@ -134,6 +134,7 @@ private fun buildWatchSettingsUiState(
                 canSync = false,
                 nothingSelected = !hasSyncContent,
                 lastSuccessfulSyncMillis = persistedLastSuccessfulSyncMillis,
+                error = syncState.error.takeIf { it == WatchConnectionError.CleanupFailed },
             )
         }
 

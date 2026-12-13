@@ -2510,6 +2510,7 @@ watch_status_sync_failed
 watch_status_syncing
 watch_sync_channels_description
 watch_sync_channels_label
+watch_sync_cleanup_failed
 watch_sync_enabled_description
 watch_sync_enabled_label
 watch_sync_interrupted

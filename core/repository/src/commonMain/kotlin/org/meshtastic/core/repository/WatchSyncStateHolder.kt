@@ -47,6 +47,7 @@ enum class WatchConnectionError {
     WearServicesUnavailable,
     SynchronizationFailed,
     SynchronizationInterrupted,
+    CleanupFailed,
 }
 
 /** Determinate payload-stage progress. */
