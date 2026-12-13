@@ -355,6 +355,7 @@ class WearableSyncService(
         }
 
         if (allPayloadsSent) {
+            watchSyncStateHolder.payloadsSent()
             val completionSent = sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds)
             if (completionSent) {
                 val completedAtMillis = nowMillis

@@ -121,9 +121,23 @@ class WatchSyncStateHolderTest {
     }
 
     @Test
+    fun `sent payloads complete progress while the sync is active`() {
+        holder.syncing(WatchSyncStage.RadioStatus, completedStages = 2, totalStages = 3)
+        holder.payloadsSent()
+
+        val state = holder.state.value
+        assertEquals(WatchConnectionState.Syncing, state.connectionState)
+        assertEquals(
+            WatchSyncProgress(WatchSyncStage.RadioStatus, completedStages = 3, totalStages = 3),
+            state.syncProgress,
+        )
+        assertNull(state.lastSuccessfulSyncMillis)
+    }
+
+    @Test
     fun `progress requires a positive stage count and in-range completion`() {
         WatchSyncProgress(WatchSyncStage.Nodes, completedStages = 0, totalStages = 3)
         assertFailsWith<IllegalArgumentException> { WatchSyncProgress(WatchSyncStage.Nodes, 0, 0) }
-        assertFailsWith<IllegalArgumentException> { WatchSyncProgress(WatchSyncStage.Nodes, 3, 3) }
+        assertFailsWith<IllegalArgumentException> { WatchSyncProgress(WatchSyncStage.Nodes, 4, 3) }
     }
 }

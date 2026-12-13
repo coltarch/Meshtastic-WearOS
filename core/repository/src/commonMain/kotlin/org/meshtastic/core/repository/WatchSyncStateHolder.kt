@@ -54,7 +54,7 @@ enum class WatchConnectionError {
 data class WatchSyncProgress(val stage: WatchSyncStage, val completedStages: Int, val totalStages: Int) {
     init {
         require(totalStages > 0)
-        require(completedStages in 0 until totalStages)
+        require(completedStages in 0..totalStages)
     }
 }
 
@@ -147,6 +147,13 @@ class WatchSyncStateHolder {
                 syncProgress = WatchSyncProgress(stage, completedStages, totalStages),
                 error = null,
             )
+        }
+    }
+
+    fun payloadsSent() {
+        mutableState.update { current ->
+            val progress = current.syncProgress ?: return@update current
+            current.copy(syncProgress = progress.copy(completedStages = progress.totalStages))
         }
     }
 
