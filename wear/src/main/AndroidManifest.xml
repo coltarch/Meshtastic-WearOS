@@ -92,25 +92,25 @@
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" />
                 <data android:host="*" />
-                <data android:pathPrefix="/nodes" />
-                <data android:pathPrefix="/messages" />
-                <data android:pathPrefix="/channels" />
-                <data android:pathPrefix="/quick_replies" />
-                <data android:pathPrefix="/radio_status" />
+                <data android:pathPrefix="${wearSyncPath_NODES}" />
+                <data android:pathPrefix="${wearSyncPath_MESSAGES}" />
+                <data android:pathPrefix="${wearSyncPath_CHANNELS}" />
+                <data android:pathPrefix="${wearSyncPath_QUICK_REPLIES}" />
+                <data android:pathPrefix="${wearSyncPath_RADIO_STATUS}" />
             </intent-filter>
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
                 <data android:scheme="wear" />
                 <data android:host="*" />
-                <data android:pathPrefix="/nodes" />
-                <data android:pathPrefix="/messages" />
-                <data android:pathPrefix="/channels" />
-                <data android:pathPrefix="/quick_replies" />
-                <data android:pathPrefix="/radio_status" />
-                <data android:pathPrefix="/clear_sync_category" />
-                <data android:pathPrefix="/sync_started" />
-                <data android:pathPrefix="/sync_completed" />
-                <data android:pathPrefix="/sync_failed" />
+                <data android:pathPrefix="${wearSyncPath_NODES}" />
+                <data android:pathPrefix="${wearSyncPath_MESSAGES}" />
+                <data android:pathPrefix="${wearSyncPath_CHANNELS}" />
+                <data android:pathPrefix="${wearSyncPath_QUICK_REPLIES}" />
+                <data android:pathPrefix="${wearSyncPath_RADIO_STATUS}" />
+                <data android:pathPrefix="${wearSyncPath_CLEAR_CATEGORY}" />
+                <data android:pathPrefix="${wearSyncPath_SYNC_STARTED}" />
+                <data android:pathPrefix="${wearSyncPath_SYNC_COMPLETED}" />
+                <data android:pathPrefix="${wearSyncPath_SYNC_FAILED}" />
             </intent-filter>
         </service>
 

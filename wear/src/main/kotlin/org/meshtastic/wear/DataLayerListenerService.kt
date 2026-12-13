@@ -96,35 +96,35 @@ class DataLayerListenerService : WearableListenerService() {
             val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
 
             when (path) {
-                "/nodes" -> {
+                WatchSyncPaths.NODES -> {
                     val nodesJson = dataMap.getString("nodes_json")
                     if (nodesJson != null) {
                         dispatchWhenCompanion { handleNodesJson(nodesJson) }
                     }
                 }
 
-                "/messages" -> {
+                WatchSyncPaths.MESSAGES -> {
                     val messagesJson = dataMap.getString("messages_json")
                     if (messagesJson != null) {
                         dispatchWhenCompanion { handleMessagesJson(messagesJson) }
                     }
                 }
 
-                "/channels" -> {
+                WatchSyncPaths.CHANNELS -> {
                     val channelsJson = dataMap.getString("channels_json")
                     if (channelsJson != null) {
                         dispatchWhenCompanion { handleChannelsJson(channelsJson) }
                     }
                 }
 
-                "/quick_replies" -> {
+                WatchSyncPaths.QUICK_REPLIES -> {
                     val repliesJson = dataMap.getString("quick_replies_json")
                     if (repliesJson != null) {
                         dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
                     }
                 }
 
-                "/radio_status" -> {
+                WatchSyncPaths.RADIO_STATUS -> {
                     val statusJson = dataMap.getString("radio_status_json")
                     if (statusJson != null) {
                         dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
@@ -136,32 +136,32 @@ class DataLayerListenerService : WearableListenerService() {
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
         when (messageEvent.path) {
-            "/nodes" -> {
+            WatchSyncPaths.NODES -> {
                 val nodesJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleNodesJson(nodesJson) }
             }
 
-            "/messages" -> {
+            WatchSyncPaths.MESSAGES -> {
                 val messagesJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleMessagesJson(messagesJson) }
             }
 
-            "/channels" -> {
+            WatchSyncPaths.CHANNELS -> {
                 val channelsJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleChannelsJson(channelsJson) }
             }
 
-            "/quick_replies" -> {
+            WatchSyncPaths.QUICK_REPLIES -> {
                 val repliesJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
             }
 
-            "/radio_status" -> {
+            WatchSyncPaths.RADIO_STATUS -> {
                 val statusJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
             }
 
-            "/clear_sync_category" -> {
+            WatchSyncPaths.CLEAR_CATEGORY -> {
                 val categoryJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleClearCategoryJson(categoryJson) }
             }

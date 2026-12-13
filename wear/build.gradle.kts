@@ -31,6 +31,20 @@ plugins {
 val keystorePropertiesFile = isolated.rootProject.projectDirectory.file("keystore.properties").asFile
 val keystoreProperties = Properties()
 
+// Read the shared path constants at configuration time so the manifest uses the same wire paths.
+val watchSyncProtocol =
+    isolated.rootProject.projectDirectory.file(
+        "core/model/src/commonMain/kotlin/org/meshtastic/core/model/WatchSyncProtocol.kt",
+    )
+val watchSyncPathPattern = Regex("""^\s*const val ([A-Z_]+) = "(/[^"]+)"\s*$""", RegexOption.MULTILINE)
+val watchSyncPathPlaceholders =
+    providers.fileContents(watchSyncProtocol).asText.map { source ->
+        watchSyncPathPattern.findAll(source).associate { match ->
+            val (name, path) = match.destructured
+            "wearSyncPath_$name" to path
+        }
+    }
+
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
@@ -57,6 +71,7 @@ configure<ApplicationExtension> {
         applicationId = configProperties.getProperty("APPLICATION_ID")
         versionCode = versionInfo.versionCode
         versionName = versionInfo.versionName
+        manifestPlaceholders.putAll(watchSyncPathPlaceholders.get())
 
         buildConfigField("String", "MIN_FW_VERSION", "\"${versionInfo.minFwVersion}\"")
         buildConfigField("String", "ABS_MIN_FW_VERSION", "\"${versionInfo.absMinFwVersion}\"")
