@@ -81,6 +81,20 @@ class WatchPrefsImplTest {
     }
 
     @Test
+    fun `privacy snapshot reads persisted connectivity and categories together`() = testScope.runTest {
+        dataStore.edit {
+            it[WatchPrefsImpl.KEY_WATCH_CONNECTIVITY] = false
+            it[WatchPrefsImpl.KEY_SYNC_NODES] = false
+            it[WatchPrefsImpl.KEY_SYNC_MESSAGES] = false
+        }
+        val privacy = prefs.syncPrivacy.first()
+        assertFalse(privacy.connectivityEnabled)
+        assertFalse(privacy.preferences.syncNodes)
+        assertFalse(privacy.preferences.syncRecentMessages)
+        assertTrue(privacy.preferences.syncChannels)
+    }
+
+    @Test
     fun `stored operating modes are restored`() = testScope.runTest {
         WearOperatingMode.entries.forEach { mode ->
             prefs.setOperatingModeAndWait(mode)

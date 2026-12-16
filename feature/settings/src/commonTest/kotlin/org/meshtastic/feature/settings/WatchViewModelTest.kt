@@ -209,6 +209,12 @@ class WatchViewModelTest {
         override val operatingMode = MutableStateFlow(WearOperatingMode.COMPANION)
         override val watchConnectivityEnabled = MutableStateFlow(watchConnectivityEnabled)
         override val syncPreferences = MutableStateFlow(syncPreferences)
+        override val syncPrivacy =
+            kotlinx.coroutines.flow.combine(
+                watchConnectivityEnabled,
+                syncPreferences,
+                { enabled, preferences -> org.meshtastic.core.repository.WatchSyncPrivacy(enabled, preferences) },
+            )
         override val highContrastModeEnabled = MutableStateFlow(false)
         override val syncRequest = MutableStateFlow(0L)
         override val lastSuccessfulSyncMillis = MutableStateFlow<Long?>(null)

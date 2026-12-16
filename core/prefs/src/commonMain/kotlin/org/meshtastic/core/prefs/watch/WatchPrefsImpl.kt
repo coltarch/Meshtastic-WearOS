@@ -26,12 +26,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.meshtastic.core.prefs.di.WatchDataStore
+import org.meshtastic.core.prefs.store.PrefsSnapshot
 import org.meshtastic.core.prefs.store.booleanPrefsKey
 import org.meshtastic.core.prefs.store.longPrefsKey
 import org.meshtastic.core.prefs.store.stringPrefsKey
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
+import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
 
 class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: CoroutineScope) : WatchPrefs {
@@ -62,18 +64,24 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     }
 
     override val syncPreferences: StateFlow<WatchSyncPreferences> =
-        dataStore.data
-            .map { preferences ->
-                WatchSyncPreferences(
-                    syncNodes = preferences[KEY_SYNC_NODES] ?: DEFAULT_SYNC_PREFERENCES.syncNodes,
-                    syncChannels = preferences[KEY_SYNC_CHANNELS] ?: DEFAULT_SYNC_PREFERENCES.syncChannels,
-                    syncRecentMessages = preferences[KEY_SYNC_MESSAGES] ?: DEFAULT_SYNC_PREFERENCES.syncRecentMessages,
-                    recentMessageLimit = RecentMessageLimit.fromStoredValue(preferences[KEY_MESSAGE_LIMIT]),
-                    syncQuickReplies = preferences[KEY_SYNC_QUICK_REPLIES] ?: DEFAULT_SYNC_PREFERENCES.syncQuickReplies,
-                    syncRadioStatus = preferences[KEY_SYNC_RADIO_STATUS] ?: DEFAULT_SYNC_PREFERENCES.syncRadioStatus,
-                )
-            }
-            .stateIn(scope, SharingStarted.Eagerly, DEFAULT_SYNC_PREFERENCES)
+        dataStore.data.map(::parseSyncPreferences).stateIn(scope, SharingStarted.Eagerly, DEFAULT_SYNC_PREFERENCES)
+
+    override val syncPrivacy =
+        dataStore.data.map { preferences ->
+            WatchSyncPrivacy(
+                connectivityEnabled = preferences[KEY_WATCH_CONNECTIVITY] ?: DEFAULT_WATCH_CONNECTIVITY_ENABLED,
+                preferences = parseSyncPreferences(preferences),
+            )
+        }
+
+    private fun parseSyncPreferences(preferences: PrefsSnapshot): WatchSyncPreferences = WatchSyncPreferences(
+        syncNodes = preferences[KEY_SYNC_NODES] ?: DEFAULT_SYNC_PREFERENCES.syncNodes,
+        syncChannels = preferences[KEY_SYNC_CHANNELS] ?: DEFAULT_SYNC_PREFERENCES.syncChannels,
+        syncRecentMessages = preferences[KEY_SYNC_MESSAGES] ?: DEFAULT_SYNC_PREFERENCES.syncRecentMessages,
+        recentMessageLimit = RecentMessageLimit.fromStoredValue(preferences[KEY_MESSAGE_LIMIT]),
+        syncQuickReplies = preferences[KEY_SYNC_QUICK_REPLIES] ?: DEFAULT_SYNC_PREFERENCES.syncQuickReplies,
+        syncRadioStatus = preferences[KEY_SYNC_RADIO_STATUS] ?: DEFAULT_SYNC_PREFERENCES.syncRadioStatus,
+    )
 
     override fun setSyncNodesEnabled(enabled: Boolean) {
         scope.launch { dataStore.edit { it[KEY_SYNC_NODES] = enabled } }

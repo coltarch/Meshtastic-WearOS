@@ -32,7 +32,6 @@ import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendResult
-import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
 
@@ -44,9 +43,6 @@ class PhoneWearableListenerService : WearableListenerService() {
 
     private val sendMessageUseCase: SendMessageUseCase
         get() = accessors.sendMessageUseCase
-
-    private val watchPrefs: WatchPrefs
-        get() = accessors.watchPrefs
 
     private val serviceScope: ServiceScope
         get() = accessors.serviceScope
@@ -80,7 +76,8 @@ class PhoneWearableListenerService : WearableListenerService() {
             router.confirmedRequest(request)
                 ?: return Tasks.forException(IllegalArgumentException("Invalid watch send request"))
         val action = router.routeReply(sendRequest.reply)
-        if (!watchPrefs.watchConnectivityEnabled.value || action !is WearableIncomingAction.SendMessage) {
+        syncService.start()
+        if (!syncService.connectivityAllowed || action !is WearableIncomingAction.SendMessage) {
             return Tasks.forResult(encode(WearableSendReceipt(sendRequest.id, WearableSendResult.REFUSED)))
         }
 
@@ -100,7 +97,8 @@ class PhoneWearableListenerService : WearableListenerService() {
     private fun encode(receipt: WearableSendReceipt): ByteArray = Json.encodeToString(receipt).encodeToByteArray()
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
-        if (!watchPrefs.watchConnectivityEnabled.value) {
+        syncService.start()
+        if (!syncService.connectivityAllowed) {
             Logger.d { "Ignored wearable command while watch connectivity is off" }
         } else {
             handleEnabledMessage(messageEvent)

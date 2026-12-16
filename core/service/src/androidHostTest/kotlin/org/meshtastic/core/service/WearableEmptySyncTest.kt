@@ -120,6 +120,7 @@ class WearableEmptySyncTest {
                 object : ApplicationCoroutineScope {
                     override val coroutineContext = backgroundScope.coroutineContext
                 },
+                ApplicationProvider.getApplicationContext(),
             )
         service.performSynchronization(null, reportDisconnectedAsError = false)
 
