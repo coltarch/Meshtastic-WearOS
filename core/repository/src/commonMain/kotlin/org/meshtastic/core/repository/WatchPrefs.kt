@@ -67,6 +67,9 @@ interface WatchPrefs {
     /** Emits only after a consistent persisted snapshot is available; read failures propagate. */
     val syncPrivacy: Flow<WatchSyncPrivacy>
 
+    /** Serializes the permission check and submission of a non-suspending publication with privacy edits. */
+    suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T
+
     val syncPreferences: StateFlow<WatchSyncPreferences>
 
     fun setSyncNodesEnabled(enabled: Boolean)

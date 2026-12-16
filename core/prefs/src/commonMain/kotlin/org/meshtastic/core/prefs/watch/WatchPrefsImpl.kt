@@ -18,13 +18,20 @@
 
 package org.meshtastic.core.prefs.watch
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.store.PrefsSnapshot
 import org.meshtastic.core.prefs.store.booleanPrefsKey
@@ -35,13 +42,40 @@ import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
+import kotlin.time.Duration.Companion.seconds
 
 class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: CoroutineScope) : WatchPrefs {
+    private val privacyMutex = Mutex()
+    private val submissionLock = SynchronizedObject()
+    private var pendingPrivacyEdits = 0
+
+    override suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T = privacyMutex.withLock {
+        val settings = syncPrivacy.first()
+        synchronized(submissionLock) {
+            block(if (pendingPrivacyEdits == 0) settings else settings.copy(connectivityEnabled = false))
+        }
+    }
+
+    private fun editPrivacy(transform: (PrefsSnapshot.Editor) -> Unit) {
+        synchronized(submissionLock) { pendingPrivacyEdits++ }
+        scope.launch {
+            privacyMutex.withLock {
+                dataStore.edit(transform)
+                synchronized(submissionLock) { pendingPrivacyEdits-- }
+            }
+        }
+    }
 
     override val operatingMode: StateFlow<WearOperatingMode> =
         dataStore.data
             .map { preferences -> parseOperatingMode(preferences[KEY_OPERATING_MODE]) }
+            .retryRead()
             .stateIn(scope, SharingStarted.Eagerly, DEFAULT_OPERATING_MODE)
+
+    private fun <T> Flow<T>.retryRead(): Flow<T> = retryWhen { _, _ ->
+        delay(1.seconds)
+        true
+    }
 
     override fun setOperatingMode(mode: WearOperatingMode) {
         scope.launch { dataStore.edit { it[KEY_OPERATING_MODE] = mode.name } }
@@ -57,14 +91,18 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     override val watchConnectivityEnabled: StateFlow<Boolean> =
         dataStore.data
             .map { it[KEY_WATCH_CONNECTIVITY] ?: DEFAULT_WATCH_CONNECTIVITY_ENABLED }
+            .retryRead()
             .stateIn(scope, SharingStarted.Eagerly, DEFAULT_WATCH_CONNECTIVITY_ENABLED)
 
     override fun setWatchConnectivityEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_WATCH_CONNECTIVITY] = enabled } }
+        editPrivacy { it[KEY_WATCH_CONNECTIVITY] = enabled }
     }
 
     override val syncPreferences: StateFlow<WatchSyncPreferences> =
-        dataStore.data.map(::parseSyncPreferences).stateIn(scope, SharingStarted.Eagerly, DEFAULT_SYNC_PREFERENCES)
+        dataStore.data
+            .map(::parseSyncPreferences)
+            .retryRead()
+            .stateIn(scope, SharingStarted.Eagerly, DEFAULT_SYNC_PREFERENCES)
 
     override val syncPrivacy =
         dataStore.data.map { preferences ->
@@ -84,32 +122,33 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     )
 
     override fun setSyncNodesEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_SYNC_NODES] = enabled } }
+        editPrivacy { it[KEY_SYNC_NODES] = enabled }
     }
 
     override fun setSyncChannelsEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_SYNC_CHANNELS] = enabled } }
+        editPrivacy { it[KEY_SYNC_CHANNELS] = enabled }
     }
 
     override fun setSyncRecentMessagesEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_SYNC_MESSAGES] = enabled } }
+        editPrivacy { it[KEY_SYNC_MESSAGES] = enabled }
     }
 
     override fun setRecentMessageLimit(limit: RecentMessageLimit) {
-        scope.launch { dataStore.edit { it[KEY_MESSAGE_LIMIT] = limit.count.toString() } }
+        editPrivacy { it[KEY_MESSAGE_LIMIT] = limit.count.toString() }
     }
 
     override fun setSyncQuickRepliesEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_SYNC_QUICK_REPLIES] = enabled } }
+        editPrivacy { it[KEY_SYNC_QUICK_REPLIES] = enabled }
     }
 
     override fun setSyncRadioStatusEnabled(enabled: Boolean) {
-        scope.launch { dataStore.edit { it[KEY_SYNC_RADIO_STATUS] = enabled } }
+        editPrivacy { it[KEY_SYNC_RADIO_STATUS] = enabled }
     }
 
     override val highContrastModeEnabled: StateFlow<Boolean> =
         dataStore.data
             .map { it[KEY_HIGH_CONTRAST_MODE] ?: DEFAULT_HIGH_CONTRAST_MODE_ENABLED }
+            .retryRead()
             .stateIn(scope, SharingStarted.Eagerly, DEFAULT_HIGH_CONTRAST_MODE_ENABLED)
 
     override fun setHighContrastModeEnabled(enabled: Boolean) {
@@ -119,6 +158,7 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     override val syncRequest: StateFlow<Long> =
         dataStore.data
             .map { it[KEY_SYNC_REQUEST] ?: INITIAL_SYNC_REQUEST }
+            .retryRead()
             .stateIn(scope, SharingStarted.Eagerly, INITIAL_SYNC_REQUEST)
 
     override fun requestSync() {
@@ -130,7 +170,7 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     }
 
     override val lastSuccessfulSyncMillis: StateFlow<Long?> =
-        dataStore.data.map { it[KEY_LAST_SUCCESSFUL_SYNC] }.stateIn(scope, SharingStarted.Eagerly, null)
+        dataStore.data.map { it[KEY_LAST_SUCCESSFUL_SYNC] }.retryRead().stateIn(scope, SharingStarted.Eagerly, null)
 
     override suspend fun setLastSuccessfulSyncMillis(timestampMillis: Long) {
         dataStore.edit { it[KEY_LAST_SUCCESSFUL_SYNC] = timestampMillis }

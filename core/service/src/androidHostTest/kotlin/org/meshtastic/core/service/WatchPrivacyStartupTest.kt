@@ -18,9 +18,11 @@ package org.meshtastic.core.service
 
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
@@ -31,6 +33,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -42,6 +45,8 @@ import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WatchSyncStateHolder
+import org.meshtastic.core.testing.FakeNodeRepository
+import org.meshtastic.core.testing.FakeServiceRepository
 import org.meshtastic.core.testing.FakeWatchPrefs
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -118,6 +123,74 @@ class WatchPrivacyStartupTest {
         assertEquals(connectivityEnabled, service.connectivityAllowed)
         assertEquals(WatchSyncCategory.entries.map { it.revocationPath }.toSet(), paths.toSet())
         assertTrue(paths.none { path -> WatchSyncCategory.entries.any { it.dataPath == path } })
+    }
+
+    @Test
+    fun `late data write after timeout triggers another cleanup`() = runTest {
+        val prefs =
+            FakeWatchPrefs().apply {
+                syncPreferences.value =
+                    WatchSyncPreferences(
+                        syncNodes = false,
+                        syncChannels = false,
+                        syncRecentMessages = false,
+                        syncQuickReplies = false,
+                        syncRadioStatus = true,
+                    )
+            }
+        val pendingWrite = TaskCompletionSource<DataItem>()
+        val watch = mock<Node>()
+        every { watch.id } returns "watch"
+        every { watch.displayName } returns "Watch"
+        val capability = mock<CapabilityInfo>()
+        every { capability.nodes } returns setOf(watch)
+        val clients = mock<WearableClients>()
+        every { clients.addListener(any(), any()) } returns Tasks.forResult(Unit)
+        every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
+        every { clients.sendMessage(any(), any(), any()) } returns Tasks.forResult(1)
+        every { clients.putDataItem(any()) } calls
+            {
+                val path = (it.args[0] as PutDataRequest).uri.path
+                if (path == WatchSyncCategory.RadioStatus.dataPath) {
+                    pendingWrite.task
+                } else {
+                    Tasks.forResult(mock<DataItem>())
+                }
+            }
+        val deletes = mutableListOf<String?>()
+        every { clients.deleteDataItems(any<Uri>()) } calls
+            {
+                deletes.add((it.args[0] as Uri).path)
+                Tasks.forResult(0)
+            }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val service =
+            WearableSyncService(
+                clients,
+                prefs,
+                FakeNodeRepository(),
+                mock(),
+                mock(),
+                mock(),
+                FakeServiceRepository(),
+                WatchSyncStateHolder(),
+                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+                object : ApplicationCoroutineScope {
+                    override val coroutineContext = backgroundScope.coroutineContext
+                },
+                ApplicationProvider.getApplicationContext(),
+            )
+        service.start()
+        runCurrent()
+        prefs.setWatchConnectivityEnabled(false)
+        runCurrent()
+        advanceTimeBy(30_001)
+        runCurrent()
+        val beforeCompletion = deletes.count { it == WatchSyncCategory.RadioStatus.dataPath }
+        assertTrue(beforeCompletion > 0)
+        pendingWrite.setResult(mock<DataItem>())
+        runCurrent()
+        assertTrue(deletes.count { it == WatchSyncCategory.RadioStatus.dataPath } > beforeCompletion)
     }
 
     @Test
