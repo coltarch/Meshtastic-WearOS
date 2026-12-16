@@ -21,6 +21,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -72,7 +74,7 @@ class WatchNotificationManager(private val context: Context) {
                 .setContentIntent(openIntent(contactKey))
                 .addAction(action)
                 .build()
-        NotificationManagerCompat.from(context).notify(id, notification)
+        NotificationManagerCompat.from(context).notify(contactKey, id, notification)
     }
 
     fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
@@ -83,7 +85,13 @@ class WatchNotificationManager(private val context: Context) {
                 .setAction(RETRY_REPLY_ACTION)
                 .putExtra(EXTRA_CONTACT_KEY, contactKey)
                 .putExtra(EXTRA_SEND_REQUEST_ID, requestId)
-        val retry = PendingIntent.getService(context, requestId.hashCode(), intent, PENDING_INTENT_FLAGS)
+        val retry =
+            PendingIntent.getService(
+                context,
+                requestId.hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(drawable.meshtastic_ic_notification)
@@ -99,7 +107,7 @@ class WatchNotificationManager(private val context: Context) {
 
     /** Clears the conversation's notification, whether the reply succeeded or the user dismissed it. */
     fun cancel(contactKey: String) {
-        NotificationManagerCompat.from(context).cancel(contactKey.hashCode())
+        NotificationManagerCompat.from(context).cancel(contactKey, contactKey.hashCode())
     }
 
     private fun ensureChannel() {
@@ -115,16 +123,22 @@ class WatchNotificationManager(private val context: Context) {
     private fun openIntent(contactKey: String): PendingIntent = PendingIntent.getActivity(
         context,
         contactKey.hashCode(),
-        Intent(context, MainActivity::class.java).putExtra(EXTRA_CONTACT_KEY, contactKey),
-        PENDING_INTENT_FLAGS,
+        conversationIntent(MainActivity::class.java, contactKey),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     private fun replyIntent(contactKey: String): PendingIntent = PendingIntent.getService(
         context,
         contactKey.hashCode(),
-        Intent(context, WatchReplyService::class.java).putExtra(EXTRA_CONTACT_KEY, contactKey),
-        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        conversationIntent(WatchReplyService::class.java, contactKey),
+        PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0),
     )
+
+    private fun conversationIntent(component: Class<*>, contactKey: String): Intent = Intent(context, component)
+        // Distinguish conversations even when their request codes collide.
+        .setData(Uri.fromParts("meshtastic-watch-conversation", contactKey, null))
+        .putExtra(EXTRA_CONTACT_KEY, contactKey)
 
     private companion object {
         const val CHANNEL_ID = "watch_messages"
@@ -133,6 +147,5 @@ class WatchNotificationManager(private val context: Context) {
         const val REPLY_LABEL = "Reply"
         const val SELF_NAME = "You"
         val REPLY_ICON = android.R.drawable.ic_menu_send
-        val PENDING_INTENT_FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     }
 }

@@ -16,7 +16,6 @@
  */
 package org.meshtastic.wear.presentation
 
-import kotlinx.coroutines.CancellationException
 import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.wear.data.WearDataLayerClient
 import org.meshtastic.wear.presentation.model.PendingWatchReply
@@ -38,10 +37,12 @@ internal class WearableReplySender(
 
     private suspend fun transmit(reply: PendingWatchReply): WatchReplyResult {
         val id = reply.request.id
+        var completed = false
         try {
             val node = reply.phoneNodeId ?: client.findReplyPhone()
             if (node == null) {
                 val current = repository.updateReply(id, WatchSendStatus.PHONE_UNAVAILABLE)
+                completed = true
                 return WatchReplyResult(id, current)
             }
             repository.updateReply(id, WatchSendStatus.SENDING, phoneNodeId = node)
@@ -59,10 +60,10 @@ internal class WearableReplySender(
                     -> WatchSendStatus.UNCONFIRMED
                 }
             val current = repository.updateReply(id, status, phoneMessageUuid = receipt?.messageUuid)
+            completed = true
             return WatchReplyResult(id, current)
-        } catch (cancellation: CancellationException) {
-            repository.updateReply(id, WatchSendStatus.UNCONFIRMED)
-            throw cancellation
+        } finally {
+            if (!completed) repository.updateReply(id, WatchSendStatus.UNCONFIRMED)
         }
     }
 }

@@ -16,6 +16,7 @@
  */
 package org.meshtastic.wear.presentation
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.meshtastic.core.model.MessageStatus
@@ -28,6 +29,7 @@ import org.meshtastic.wear.presentation.model.WatchSendStatus
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
@@ -100,15 +102,24 @@ class WearableReplySenderTest {
         assertNull(repository.sendStatuses.value[result.id])
     }
 
+    @Test
+    fun `cancellation preserves unconfirmed reply and propagates`() = runTest {
+        transport.cancelSend = true
+        assertFailsWith<CancellationException> { sender.send(CONTACT, "hello") }
+        assertEquals(WatchSendStatus.UNCONFIRMED, repository.sendStatuses.value.values.single())
+    }
+
     private class ReplyTransport : WearDataLayerClient {
         override val syncState = MutableStateFlow<WearCompanionSyncState>(WearCompanionSyncState.Ready)
         var phone: String? = "phone"
         var result: WearableSendResult? = null
+        var cancelSend = false
         val requests = mutableListOf<Pair<String, WearableSendRequest>>()
 
         override suspend fun findReplyPhone(): String? = phone
 
         override suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt? {
+            if (cancelSend) throw CancellationException("cancelled")
             requests += nodeId to request
             return result?.let {
                 WearableSendReceipt(
