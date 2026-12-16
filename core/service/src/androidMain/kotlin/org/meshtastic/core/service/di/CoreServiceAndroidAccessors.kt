@@ -25,6 +25,7 @@ import org.meshtastic.core.repository.LiveUpdatePrefs
 import org.meshtastic.core.repository.MeshConnectionManager
 import org.meshtastic.core.repository.MeshNotificationManager
 import org.meshtastic.core.repository.MeshPrefs
+import org.meshtastic.core.repository.MessageQueue
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.repository.RadioInterfaceService
@@ -46,6 +47,7 @@ interface CoreServiceAndroidAccessors {
     val coroutineDispatchers: CoroutineDispatchers
     val meshNotificationManager: MeshNotificationManager
     val sendMessageUseCase: SendMessageUseCase
+    val messageQueue: MessageQueue
     val packetRepository: PacketRepository
     val radioController: RadioController
     val liveUpdatePrefs: LiveUpdatePrefs

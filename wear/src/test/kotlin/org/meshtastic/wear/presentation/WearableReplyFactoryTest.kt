@@ -36,7 +36,7 @@ class WearableReplyFactoryTest {
 
     @Test
     fun `primary channel routes through channel zero`() {
-        val reply = factory.create(contactKey = "0^all", text = "hello")
+        val reply = factory.create(contactKey = "0^all", text = "hello").request.reply
 
         assertNull(reply.address)
         assertEquals(0, reply.channelIndex)
@@ -46,7 +46,7 @@ class WearableReplyFactoryTest {
     fun `private secondary channel routes without message history`() {
         assertEquals(emptyList(), repository.syncedMessages.value)
 
-        val reply = factory.create(contactKey = "1^all", text = "hello")
+        val reply = factory.create(contactKey = "1^all", text = "hello").request.reply
 
         assertNull(reply.address)
         assertEquals(1, reply.channelIndex)
@@ -55,7 +55,7 @@ class WearableReplyFactoryTest {
 
     @Test
     fun `another secondary channel routes through its selected index`() {
-        val reply = factory.create(contactKey = "2^all", text = "hello")
+        val reply = factory.create(contactKey = "2^all", text = "hello").request.reply
 
         assertNull(reply.address)
         assertEquals(2, reply.channelIndex)
@@ -78,7 +78,7 @@ class WearableReplyFactoryTest {
             ),
         )
 
-        val reply = factory.create(contactKey = "1^all", text = "hello")
+        val reply = factory.create(contactKey = "1^all", text = "hello").request.reply
 
         assertNull(reply.address)
         assertEquals(1, reply.channelIndex)
@@ -87,7 +87,7 @@ class WearableReplyFactoryTest {
 
     @Test
     fun `legacy direct message remains addressed to selected node`() {
-        val reply = factory.create(contactKey = "!a1b2c3d4", text = "hello")
+        val reply = factory.create(contactKey = "!a1b2c3d4", text = "hello").request.reply
 
         assertEquals("!a1b2c3d4", reply.address)
         assertEquals(0, reply.channelIndex)
@@ -95,7 +95,8 @@ class WearableReplyFactoryTest {
 
     @Test
     fun `PKI direct message preserves PKI channel and selected node`() {
-        val reply = factory.create(contactKey = "${NodeAddress.PKC_CHANNEL_INDEX}!a1b2c3d4", text = "hello")
+        val reply =
+            factory.create(contactKey = "${NodeAddress.PKC_CHANNEL_INDEX}!a1b2c3d4", text = "hello").request.reply
 
         assertEquals("!a1b2c3d4", reply.address)
         assertEquals(NodeAddress.PKC_CHANNEL_INDEX, reply.channelIndex)

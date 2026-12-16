@@ -18,7 +18,9 @@ package org.meshtastic.core.service
 
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
+import androidx.work.await
 import androidx.work.workDataOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -31,6 +33,14 @@ import org.meshtastic.core.service.worker.SendMessageWorker
 @ContributesBinding(AppScope::class)
 class AndroidMeshWorkerManager(private val workManager: WorkManager) : MeshWorkerManager {
     override fun enqueueSendMessage(persistedId: PersistedPacketId) {
+        scheduleSendMessage(persistedId)
+    }
+
+    internal suspend fun enqueueAndAwait(persistedId: PersistedPacketId) {
+        scheduleSendMessage(persistedId).await()
+    }
+
+    private fun scheduleSendMessage(persistedId: PersistedPacketId): Operation {
         val workRequest =
             OneTimeWorkRequestBuilder<SendMessageWorker>()
                 .setInputData(
@@ -44,7 +54,7 @@ class AndroidMeshWorkerManager(private val workManager: WorkManager) : MeshWorke
         // This UUID name does not replace a persisted legacy `send_message_<packetId>` job. Both can briefly coexist
         // after upgrade, but their transactional row claim allows only one send owner. KEEP also prevents repeated
         // scheduling of this exact row from cancelling an active worker after it has handed the packet to the radio.
-        workManager.enqueueUniqueWork(
+        return workManager.enqueueUniqueWork(
             "${SendMessageWorker.WORK_NAME_PREFIX}${persistedId.myNodeNum}_${persistedId.uuid}",
             ExistingWorkPolicy.KEEP,
             workRequest,

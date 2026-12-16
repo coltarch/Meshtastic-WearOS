@@ -21,6 +21,8 @@ import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.model.ContactKey
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.WearableReply
+import org.meshtastic.core.model.WearableSendRequest
+import kotlin.uuid.Uuid
 
 sealed interface WearableIncomingAction {
     data class RequestSync(val sourceNodeId: String) : WearableIncomingAction
@@ -46,8 +48,20 @@ class WearableIncomingActionRouter(private val json: Json = Json { ignoreUnknown
         else -> WearableIncomingAction.Unknown
     }
 
+    internal fun confirmedRequest(data: ByteArray): WearableSendRequest? = safeCatching {
+        val request = json.decodeFromString<WearableSendRequest>(data.decodeToString(throwOnInvalidSequence = true))
+        require(Uuid.parse(request.id).toString() == request.id)
+        request
+    }
+        .getOrNull()
+
     private fun parseReply(data: ByteArray): WearableIncomingAction = safeCatching {
         val reply = json.decodeFromString<WearableReply>(data.decodeToString(throwOnInvalidSequence = true))
+        routeReply(reply)
+    }
+        .getOrElse { WearableIncomingAction.Malformed }
+
+    internal fun routeReply(reply: WearableReply): WearableIncomingAction {
         val contactKey =
             reply.address?.let { address ->
                 val normalizedAddress = NodeAddress.fromString(address).toIdString()
@@ -60,13 +74,12 @@ class WearableIncomingActionRouter(private val json: Json = Json { ignoreUnknown
                 }
             } ?: reply.channelIndex.toBroadcastContactKey()
 
-        if (contactKey == null || reply.text.isBlank() || !contactKey.isSupportedContactKey()) {
+        return if (contactKey == null || reply.text.isBlank() || !contactKey.isSupportedContactKey()) {
             WearableIncomingAction.Malformed
         } else {
             WearableIncomingAction.SendMessage(text = reply.text, contactKey = contactKey)
         }
     }
-        .getOrElse { WearableIncomingAction.Malformed }
 
     /**
      * The broadcast key for this channel index, or `null` when no broadcast key can carry it.

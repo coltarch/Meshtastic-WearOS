@@ -23,6 +23,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.meshtastic.core.model.WearableSendReceipt
+import org.meshtastic.core.model.WearableSendRequest
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
 import kotlin.test.AfterTest
@@ -56,6 +58,10 @@ class SettingsViewModelTest {
 }
 
 private class RecordingDataLayerClient : WearDataLayerClient {
+    override suspend fun findReplyPhone(): String? = null
+
+    override suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt? = null
+
     override val syncState = MutableStateFlow<WearCompanionSyncState>(WearCompanionSyncState.PhoneUnavailable)
     var syncCalls = 0
 

@@ -17,6 +17,7 @@
 package org.meshtastic.core.service
 
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
@@ -188,6 +189,7 @@ class WearableEmptySyncTest {
                 object : ApplicationCoroutineScope {
                     override val coroutineContext = backgroundScope.coroutineContext
                 },
+                ApplicationProvider.getApplicationContext(),
             )
         service.start()
         runCurrent()
@@ -275,6 +277,7 @@ class WearableEmptySyncTest {
                 object : ApplicationCoroutineScope {
                     override val coroutineContext = backgroundScope.coroutineContext
                 },
+                ApplicationProvider.getApplicationContext(),
             )
         service.performSynchronization(null, reportDisconnectedAsError = false)
 

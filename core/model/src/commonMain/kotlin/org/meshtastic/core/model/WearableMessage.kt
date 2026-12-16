@@ -30,8 +30,26 @@ data class WearableMessage(
     val address: String? = null,
     val channelIndex: Int = 0,
     val status: MessageStatus = MessageStatus.RECEIVED,
+    val sendRequestId: String? = null,
 )
 
 @Serializable data class WearableChannel(val index: Int, val name: String, val contactKey: String)
 
 @Serializable data class WearableReply(val address: String?, val channelIndex: Int, val text: String)
+
+@Serializable data class WearableSendRequest(val id: String, val reply: WearableReply)
+
+@Serializable
+data class WearableSendReceipt(val id: String, val result: WearableSendResult, val messageUuid: Long? = null) {
+    companion object {
+        const val PATH = "/send_message/confirmed"
+    }
+}
+
+@Serializable
+enum class WearableSendResult {
+    ACCEPTED,
+    REFUSED,
+    FAILED,
+    UNCONFIRMED,
+}

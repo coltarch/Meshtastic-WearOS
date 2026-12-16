@@ -30,7 +30,6 @@ import android.os.Bundle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +38,9 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.model.WearableReply
-import org.meshtastic.core.service.WearableIncomingActionRouter
+import org.meshtastic.core.model.WearableSendReceipt
+import org.meshtastic.core.model.WearableSendRequest
+import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
 import org.meshtastic.wear.presentation.MainActivity
@@ -150,11 +151,14 @@ class WatchNotificationManagerTest {
 
         override suspend fun synchronize() = error("Unexpected synchronization")
 
-        override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean {
-            assertEquals(WearableIncomingActionRouter.PATH_SEND_MESSAGE, path)
-            replies += Json.decodeFromString<WearableReply>(checkNotNull(payload).decodeToString())
-            return true
+        override suspend fun findReplyPhone(): String = "phone"
+
+        override suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt {
+            replies += request.reply
+            return WearableSendReceipt(request.id, WearableSendResult.ACCEPTED)
         }
+
+        override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean = false
     }
 
     private companion object {

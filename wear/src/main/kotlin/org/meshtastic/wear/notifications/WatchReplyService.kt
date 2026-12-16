@@ -20,26 +20,20 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.RemoteInput
-import co.touchlab.kermit.Logger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
-import org.meshtastic.core.service.WearableIncomingActionRouter
+import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.getStringSuspend
+import org.meshtastic.core.resources.retry
 import org.meshtastic.wear.data.WearDataLayerClient
-import org.meshtastic.wear.presentation.WearableReplyFactory
+import org.meshtastic.wear.presentation.WearableReplySender
+import org.meshtastic.wear.presentation.label
+import org.meshtastic.wear.presentation.model.WatchSendStatus
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 
-/**
- * Sends a reply typed into a notification, which opens no UI — through the same path the chat screen uses.
- *
- * A Service rather than a receiver because the platform allowlists a notification action to start one, exactly as the
- * phone's own `ConversationActionService` does. The send runs on the application scope instead of one this class would
- * have to build and cancel, and the notification is cleared once the reply is handed to the data layer — the only
- * feedback the shade gets.
- */
+/** Uses the chat outbox for inline notification replies and retries. */
 class WatchReplyService :
     Service(),
     KoinComponent {
@@ -47,34 +41,39 @@ class WatchReplyService :
     private val repository: WearableMessageRepository by inject()
     private val dataLayerClient: WearDataLayerClient by inject()
     private val applicationScope: ApplicationCoroutineScope by inject()
-    private val json = Json
     private val notifications by lazy { WatchNotificationManager(this) }
-    private val replyFactory by lazy { WearableReplyFactory(repository) }
+    private val sender by lazy { WearableReplySender(repository, dataLayerClient) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val contactKey = intent?.getStringExtra(EXTRA_CONTACT_KEY)
+        val requestId = intent?.takeIf { it.action == RETRY_REPLY_ACTION }?.getStringExtra(EXTRA_SEND_REQUEST_ID)
         val text = intent?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(KEY_REPLY) }?.toString()
 
-        if (contactKey == null || text.isNullOrBlank()) {
+        if (contactKey == null || (requestId == null && text.isNullOrBlank())) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
         applicationScope.launch {
             try {
-                val reply = replyFactory.create(contactKey = contactKey, text = text)
-                val payload = json.encodeToString(reply).encodeToByteArray()
-                if (!dataLayerClient.sendCommand(WearableIncomingActionRouter.PATH_SEND_MESSAGE, payload)) {
-                    Logger.w { "Watch reply could not be sent through the phone" }
+                val reply =
+                    if (requestId != null) sender.retry(requestId) else sender.send(contactKey, checkNotNull(text))
+                if (
+                    reply?.status == WatchSendStatus.ACCEPTED ||
+                    (requestId != null && requestId !in repository.sendStatuses.value)
+                ) {
+                    notifications.cancel(contactKey)
+                } else if (reply != null) {
+                    notifications.replyFailed(
+                        contactKey,
+                        reply.id,
+                        getStringSuspend(reply.status.label),
+                        getStringSuspend(Res.string.retry),
+                    )
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                Logger.w { "Watch reply could not be sent through the phone" }
             } finally {
-                notifications.cancel(contactKey)
                 stopSelf(startId)
             }
         }

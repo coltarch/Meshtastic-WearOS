@@ -51,6 +51,7 @@ internal fun wearCompanionModule(): Module = module {
             get<WearableChannelRepository>(),
             get<WearableQuickReplyRepository>(),
             get<WearDataLayerClient>(),
+            get(),
         )
     }
     viewModel { NodesViewModel(get<WearableNodeRepository>(), get<WearDataLayerClient>()) }

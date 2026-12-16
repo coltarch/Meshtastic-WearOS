@@ -20,12 +20,18 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import co.touchlab.kermit.Logger
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.di.graphAccessor
+import org.meshtastic.core.model.WearableSendReceipt
+import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
@@ -55,6 +61,43 @@ class PhoneWearableListenerService : WearableListenerService() {
             openNode = ::openNode,
         )
     }
+
+    private val confirmedSends by lazy {
+        val store = WearableSendStore(this)
+        WearableSendHandler(
+            read = store::read,
+            write = store::write,
+            send = { action, onSaved -> sendMessageUseCase.sendFromWatch(action.text, action.contactKey, onSaved) },
+            queue = accessors.messageQueue,
+            mutex = WearableSendStore.mutex,
+        )
+    }
+
+    @Suppress("ReturnCount")
+    override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
+        if (path != WearableSendReceipt.PATH) return super.onRequest(nodeId, path, request)
+        val sendRequest =
+            router.confirmedRequest(request)
+                ?: return Tasks.forException(IllegalArgumentException("Invalid watch send request"))
+        val action = router.routeReply(sendRequest.reply)
+        if (!watchPrefs.watchConnectivityEnabled.value || action !is WearableIncomingAction.SendMessage) {
+            return Tasks.forResult(encode(WearableSendReceipt(sendRequest.id, WearableSendResult.REFUSED)))
+        }
+
+        val response = TaskCompletionSource<ByteArray>()
+        serviceScope
+            .launch(accessors.coroutineDispatchers.io) {
+                val receipt = confirmedSends.handle(sendRequest.id, action)
+                response.setResult(encode(receipt))
+                if (receipt.result == WearableSendResult.ACCEPTED) syncService.onWatchSendAccepted()
+            }
+            .invokeOnCompletion { cause ->
+                if (cause != null) response.trySetException(IllegalStateException("Watch send interrupted", cause))
+            }
+        return response.task
+    }
+
+    private fun encode(receipt: WearableSendReceipt): ByteArray = Json.encodeToString(receipt).encodeToByteArray()
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
         if (!watchPrefs.watchConnectivityEnabled.value) {

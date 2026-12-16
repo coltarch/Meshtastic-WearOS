@@ -23,6 +23,7 @@ import org.meshtastic.core.repository.LiveUpdatePrefs
 import org.meshtastic.core.repository.MeshConnectionManager
 import org.meshtastic.core.repository.MeshNotificationManager
 import org.meshtastic.core.repository.MeshPrefs
+import org.meshtastic.core.repository.MessageQueue
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.repository.RadioInterfaceService
@@ -61,6 +62,9 @@ class FakeCoreServiceAndroidAccessors(
 
     override val sendMessageUseCase: SendMessageUseCase
         get() = providedSendMessageUseCase ?: error("sendMessageUseCase not provided")
+
+    override val messageQueue: MessageQueue
+        get() = error("Message queue unavailable in this test")
 
     override val packetRepository: PacketRepository
         get() = providedPacketRepository ?: error("packetRepository not provided")

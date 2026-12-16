@@ -71,6 +71,7 @@ import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.message_delivery_status
 import org.meshtastic.core.resources.open_on_phone
+import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.wear_no_messages
 import org.meshtastic.core.resources.wear_quick_reply
 import org.meshtastic.core.resources.wear_reply_mic_keys
@@ -86,10 +87,13 @@ import org.meshtastic.core.ui.icon.Warning
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.components.PulsingDot
+import org.meshtastic.wear.presentation.model.WatchSendStatus
 
 @Composable
+@Suppress("LongMethod")
 fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val sendStatuses by viewModel.sendStatuses.collectAsStateWithLifecycle()
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val syncedQuickReplies by viewModel.quickReplies.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
@@ -128,7 +132,12 @@ fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
                 item { CompanionSyncStatus(state = syncState, onRetry = viewModel::retrySync) }
             }
 
-            items(displayedMessages) { msg -> MessageBubble(msg) }
+            items(displayedMessages, key = WearableMessage::uuid) { msg ->
+                val requestId = msg.sendRequestId
+                MessageBubble(msg, requestId?.let(sendStatuses::get)) {
+                    if (requestId != null) viewModel.retrySend(requestId)
+                }
+            }
 
             if (chatMessages.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
@@ -276,7 +285,7 @@ private fun ReplyActions(
 }
 
 @Composable
-fun MessageBubble(msg: WearableMessage) {
+fun MessageBubble(msg: WearableMessage, sendStatus: WatchSendStatus? = null, onRetry: () -> Unit = {}) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
         horizontalAlignment = if (msg.isMe) Alignment.End else Alignment.Start,
@@ -294,7 +303,7 @@ fun MessageBubble(msg: WearableMessage) {
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = if (msg.isMe) Arrangement.End else Arrangement.Start,
         ) {
-            if (msg.isMe) {
+            if (msg.isMe && sendStatus == null) {
                 MessageStatusIcon(
                     status = msg.status,
                     modifier = Modifier.padding(end = 4.dp, bottom = 1.dp).size(11.dp),
@@ -320,6 +329,17 @@ fun MessageBubble(msg: WearableMessage) {
                     .padding(horizontal = 9.dp, vertical = 6.dp),
             ) {
                 Text(msg.text, fontSize = 12.sp, color = COLOR_TEXT_PRIMARY)
+            }
+        }
+        if (sendStatus != null) {
+            Text(
+                text = stringResource(sendStatus.label),
+                color = if (sendStatus.canRetry) COLOR_ERROR_RED else COLOR_TEXT_SECONDARY,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (sendStatus.canRetry) {
+                FilledTonalButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
             }
         }
         Text(
