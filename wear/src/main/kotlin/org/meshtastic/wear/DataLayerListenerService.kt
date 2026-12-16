@@ -18,6 +18,7 @@
 
 package org.meshtastic.wear
 
+import android.content.Context
 import co.touchlab.kermit.Logger
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -26,6 +27,7 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -73,9 +75,23 @@ class DataLayerListenerService : WearableListenerService() {
     /** The first snapshot of a run is history, not news: it fills [seenMessageIds] without announcing anything. */
     private var messagesPrimed = false
     private val json = Json { ignoreUnknownKeys = true }
+    private val revocations by lazy { getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE) }
+    private val appliedSnapshots = mutableMapOf<WatchSyncCategory, Long>()
     private val applicationScope: ApplicationCoroutineScope by inject()
     private val serviceJob by lazy { SupervisorJob(applicationScope.coroutineContext[Job]) }
     private val scope by lazy { applicationScope + serviceJob + dispatchers.default }
+    private val companionUpdates by lazy {
+        // Apply snapshots and their deletions in callback order, including while startup is pending.
+        Channel<() -> Unit>(Channel.UNLIMITED).also { updates ->
+            scope.launch {
+                val status = startupState.status.first { it !is WearStartupStatus.Loading }
+                val isCompanion = status is WearStartupStatus.Ready && status.mode == WearOperatingMode.COMPANION
+                for (update in updates) {
+                    if (isCompanion) update()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -83,84 +99,83 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
+        val revocationUpdates = mutableListOf<() -> Unit>()
+        val snapshotUpdates = mutableListOf<() -> Unit>()
         try {
-            for (event in dataEvents) handleDataEvent(event)
+            for (event in dataEvents) copyDataEvent(event, revocationUpdates, snapshotUpdates)
         } finally {
             dataEvents.release()
         }
+        if (revocationUpdates.isNotEmpty() || snapshotUpdates.isNotEmpty()) {
+            dispatchWhenCompanion {
+                revocationUpdates.forEach { it() }
+                snapshotUpdates.forEach { it() }
+            }
+        }
     }
 
-    private fun handleDataEvent(event: DataEvent) {
-        if (event.type == DataEvent.TYPE_CHANGED) {
-            val path = event.dataItem.uri.path
-            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+    private fun copyDataEvent(
+        event: DataEvent,
+        revocationUpdates: MutableList<() -> Unit>,
+        snapshotUpdates: MutableList<() -> Unit>,
+    ) {
+        val type = event.type
+        val path = event.dataItem.uri.path
+        val category =
+            WatchSyncCategory.entries.firstOrNull { path == it.dataPath || path == it.revocationPath } ?: return
+        val isSnapshot = path == category.dataPath
+        when {
+            type == DataEvent.TYPE_DELETED && isSnapshot ->
+                snapshotUpdates.add { revokeCategory(category, appliedSnapshots[category] ?: 0L) }
 
-            when (path) {
-                WatchSyncPaths.NODES -> {
-                    val nodesJson = dataMap.getString("nodes_json")
-                    if (nodesJson != null) {
-                        dispatchWhenCompanion { handleNodesJson(nodesJson) }
-                    }
-                }
-
-                WatchSyncPaths.MESSAGES -> {
-                    val messagesJson = dataMap.getString("messages_json")
-                    if (messagesJson != null) {
-                        dispatchWhenCompanion { handleMessagesJson(messagesJson) }
-                    }
-                }
-
-                WatchSyncPaths.CHANNELS -> {
-                    val channelsJson = dataMap.getString("channels_json")
-                    if (channelsJson != null) {
-                        dispatchWhenCompanion { handleChannelsJson(channelsJson) }
-                    }
-                }
-
-                WatchSyncPaths.QUICK_REPLIES -> {
-                    val repliesJson = dataMap.getString("quick_replies_json")
-                    if (repliesJson != null) {
-                        dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
-                    }
-                }
-
-                WatchSyncPaths.RADIO_STATUS -> {
-                    val statusJson = dataMap.getString("radio_status_json")
-                    if (statusJson != null) {
-                        dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
-                    }
+            type == DataEvent.TYPE_CHANGED -> {
+                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                val timestamp = dataMap.getLong(WatchSyncPaths.TIMESTAMP_KEY)
+                if (isSnapshot) {
+                    val payload = dataMap.getString(category.payloadKey) ?: return
+                    snapshotUpdates.add { applySnapshot(category, timestamp, payload) }
+                } else {
+                    revocationUpdates.add { revokeCategory(category, timestamp) }
                 }
             }
+        }
+    }
+
+    private fun applySnapshot(category: WatchSyncCategory, timestamp: Long, payload: String) {
+        val revokedAt = revocations.getLong(category.dataPath, Long.MIN_VALUE)
+        if (timestamp <= revokedAt || timestamp < (appliedSnapshots[category] ?: Long.MIN_VALUE)) return
+        appliedSnapshots[category] = timestamp
+        when (category) {
+            WatchSyncCategory.Nodes ->
+                handleNodesJson(
+                    payload,
+                    includeRadioStatus =
+                    timestamp > revocations.getLong(WatchSyncCategory.RadioStatus.dataPath, Long.MIN_VALUE),
+                )
+
+            WatchSyncCategory.Channels -> handleChannelsJson(payload)
+
+            WatchSyncCategory.RecentMessages -> handleMessagesJson(payload)
+
+            WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
+
+            WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
+        }
+    }
+
+    private fun revokeCategory(category: WatchSyncCategory, timestamp: Long) {
+        if (timestamp > revocations.getLong(category.dataPath, Long.MIN_VALUE)) {
+            revocations.edit().putLong(category.dataPath, timestamp).apply()
+        }
+        if (timestamp >= (appliedSnapshots[category] ?: Long.MIN_VALUE)) {
+            appliedSnapshots.remove(category)
+            clearCategory(category)
         }
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        // Raw payload messages carry no timestamp and may arrive after a Data Layer revocation.
         when (messageEvent.path) {
-            WatchSyncPaths.NODES -> {
-                val nodesJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleNodesJson(nodesJson) }
-            }
-
-            WatchSyncPaths.MESSAGES -> {
-                val messagesJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleMessagesJson(messagesJson) }
-            }
-
-            WatchSyncPaths.CHANNELS -> {
-                val channelsJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleChannelsJson(channelsJson) }
-            }
-
-            WatchSyncPaths.QUICK_REPLIES -> {
-                val repliesJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleQuickRepliesJson(repliesJson) }
-            }
-
-            WatchSyncPaths.RADIO_STATUS -> {
-                val statusJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleRadioStatusJson(statusJson) }
-            }
-
             WatchSyncPaths.CLEAR_CATEGORY -> {
                 val categoryJson = String(messageEvent.data)
                 dispatchWhenCompanion { handleClearCategoryJson(categoryJson) }
@@ -179,16 +194,13 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     private fun dispatchWhenCompanion(block: () -> Unit) {
-        scope.launch {
-            val status = startupState.status.first { it !is WearStartupStatus.Loading }
-            if (status is WearStartupStatus.Ready && status.mode == WearOperatingMode.COMPANION) block()
-        }
+        companionUpdates.trySend(block)
     }
 
-    private fun handleNodesJson(jsonStr: String) {
+    private fun handleNodesJson(jsonStr: String, includeRadioStatus: Boolean) {
         try {
             val nodes = json.decodeFromString<List<WearableNode>>(jsonStr)
-            nodeRepository.updateNodes(nodes)
+            nodeRepository.updateNodes(if (includeRadioStatus) nodes else nodes.map(WearableNode::withoutRadioStatus))
         } catch (_: Exception) {
             syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized nodes" }
@@ -259,16 +271,36 @@ class DataLayerListenerService : WearableListenerService() {
 
     private fun handleClearCategoryJson(jsonStr: String) {
         try {
-            when (json.decodeFromString<WatchSyncCategory>(jsonStr)) {
-                WatchSyncCategory.Nodes -> nodeRepository.updateNodes(emptyList())
-                WatchSyncCategory.Channels -> channelRepository.updateChannels(emptyList())
-                WatchSyncCategory.RecentMessages -> messageRepository.updateMessages(emptyList())
-                WatchSyncCategory.QuickReplies -> quickReplyRepository.clear()
-                WatchSyncCategory.RadioStatus -> radioStatusRepository.updateStatus(null)
-            }
+            val category = json.decodeFromString<WatchSyncCategory>(jsonStr)
+            revokeCategory(category, appliedSnapshots[category] ?: 0L)
         } catch (_: Exception) {
             syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized category clear command" }
+        }
+    }
+
+    private fun clearCategory(category: WatchSyncCategory) {
+        when (category) {
+            WatchSyncCategory.Nodes -> nodeRepository.updateNodes(emptyList())
+
+            WatchSyncCategory.Channels -> channelRepository.updateChannels(emptyList())
+
+            WatchSyncCategory.RecentMessages -> {
+                messageRepository.updateMessages(emptyList())
+                seenMessageIds.clear()
+                messagesPrimed = false
+                WatchNotificationManager(this).cancelSyncedMessages()
+            }
+
+            WatchSyncCategory.QuickReplies -> {
+                quickReplyRepository.clear()
+                WatchNotificationManager(this).cancelSyncedMessages(withQuickRepliesOnly = true)
+            }
+
+            WatchSyncCategory.RadioStatus -> {
+                radioStatusRepository.updateStatus(null)
+                nodeRepository.updateNodes(nodeRepository.syncedNodes.value.map(WearableNode::withoutRadioStatus))
+            }
         }
     }
 
@@ -277,3 +309,15 @@ class DataLayerListenerService : WearableListenerService() {
         super.onDestroy()
     }
 }
+
+private val WatchSyncCategory.payloadKey: String
+    get() =
+        when (this) {
+            WatchSyncCategory.Nodes -> "nodes_json"
+            WatchSyncCategory.Channels -> "channels_json"
+            WatchSyncCategory.RecentMessages -> "messages_json"
+            WatchSyncCategory.QuickReplies -> "quick_replies_json"
+            WatchSyncCategory.RadioStatus -> "radio_status_json"
+        }
+
+private fun WearableNode.withoutRadioStatus() = copy(online = false, battery = null, snr = null, lastSeen = 0L)

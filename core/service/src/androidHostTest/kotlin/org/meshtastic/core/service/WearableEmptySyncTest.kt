@@ -19,7 +19,9 @@ package org.meshtastic.core.service
 import android.net.Uri
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.Node
+import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
 import dev.mokkery.every
@@ -71,22 +73,90 @@ class WearableEmptySyncTest {
 
     @Test fun turningConnectivityOffRetriesAFailedClear() = verifyDisconnectCleanup(persistentFailure = false)
 
-    @Test fun turningConnectivityOffReportsPersistentClearFailure() = verifyDisconnectCleanup(persistentFailure = true)
+    @Test
+    fun failedLiveClearDoesNotChangeDurableCleanupResult() =
+        verifyDisconnectCleanup(persistentFailure = false, failLiveClear = true)
 
-    private fun verifyDisconnectCleanup(persistentFailure: Boolean) = runTest {
+    @Test
+    fun turningConnectivityOffDeletesSnapshotsWhileWatchIsOffline() =
+        verifyDisconnectCleanup(persistentFailure = false, watchReachable = false)
+
+    @Test
+    fun turningConnectivityOffReportsPersistentOfflineDeleteFailure() =
+        verifyDisconnectCleanup(persistentFailure = true, watchReachable = false)
+
+    @Test
+    fun offlineCategoryCleanupLeavesEnabledSnapshotsAlone() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val prefs = FakeWatchPrefs().apply { syncPreferences.value = emptyPreferences.copy(syncQuickReplies = true) }
+        val capability = mock<CapabilityInfo>()
+        every { capability.nodes } returns emptySet()
+        val clients = mock<WearableClients>()
+        every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
+        val putPaths = mutableListOf<String>()
+        every { clients.putDataItem(any()) } calls
+            {
+                putPaths.add((it.args[0] as PutDataRequest).uri.path.orEmpty())
+                Tasks.forResult(mock<DataItem>())
+            }
+        val deletedUris = mutableListOf<Uri>()
+        every { clients.deleteDataItems(any<Uri>()) } calls
+            {
+                deletedUris.add(it.args[0] as Uri)
+                Tasks.forResult(0)
+            }
+        val service =
+            WearableSyncService(
+                clients,
+                prefs,
+                mock(),
+                mock(),
+                mock(),
+                mock(),
+                mock(),
+                WatchSyncStateHolder(),
+                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+                object : ApplicationCoroutineScope {
+                    override val coroutineContext = backgroundScope.coroutineContext
+                },
+            )
+        service.performSynchronization(null, reportDisconnectedAsError = false)
+
+        val disabled = WatchSyncCategory.entries - WatchSyncCategory.QuickReplies
+        assertEquals(disabled.map { Uri.parse("wear://*${it.dataPath}") }, deletedUris)
+        assertEquals(disabled.map { it.revocationPath }, putPaths)
+    }
+
+    private fun verifyDisconnectCleanup(
+        persistentFailure: Boolean,
+        watchReachable: Boolean = true,
+        failLiveClear: Boolean = false,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val prefs = FakeWatchPrefs().apply { syncPreferences.value = emptyPreferences }
         val node = mock<Node>()
         every { node.id } returns "watch"
         every { node.displayName } returns "Watch"
         val capability = mock<CapabilityInfo>()
-        every { capability.nodes } returns setOf(node)
+        every { capability.nodes } returns if (watchReachable) setOf(node) else emptySet()
         val clients = mock<WearableClients>()
         every { clients.addListener(any(), any()) } returns Tasks.forResult(Unit)
         every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
-        every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
+        every { clients.putDataItem(any()) } returns Tasks.forResult(mock<DataItem>())
+        val deletedUris = mutableListOf<Uri>()
+        var failNextDelete = false
+        every { clients.deleteDataItems(any<Uri>()) } calls
+            {
+                val uri = it.args[0] as Uri
+                deletedUris.add(uri)
+                if (failNextDelete && uri.path == WatchSyncPaths.MESSAGES) {
+                    failNextDelete = persistentFailure
+                    Tasks.forException(IllegalStateException("delete failed"))
+                } else {
+                    Tasks.forResult(1)
+                }
+            }
         val clearCommands = mutableListOf<WatchSyncCategory>()
-        var failMessageClear = false
         every { clients.sendMessage(any(), any(), any()) } calls
             {
                 val path = it.args[1] as String
@@ -97,8 +167,7 @@ class WearableEmptySyncTest {
                             Json.decodeFromString<WatchSyncCategory>(bytes.decodeToString())
                         }
                 category?.let(clearCommands::add)
-                if (category == WatchSyncCategory.RecentMessages && failMessageClear) {
-                    failMessageClear = persistentFailure
+                if (category == WatchSyncCategory.RecentMessages && failLiveClear) {
                     Tasks.forException(IllegalStateException("clear failed"))
                 } else {
                     Tasks.forResult(1)
@@ -123,17 +192,22 @@ class WearableEmptySyncTest {
         service.start()
         runCurrent()
         clearCommands.clear()
-        failMessageClear = true
+        deletedUris.clear()
+        val shouldRetry = persistentFailure || (watchReachable && !failLiveClear)
+        failNextDelete = shouldRetry
 
         prefs.setWatchConnectivityEnabled(false)
         runCurrent()
-        assertEquals(WatchSyncCategory.entries.toList(), clearCommands)
+        val expectedUris = WatchSyncCategory.entries.map { Uri.parse("wear://*${it.dataPath}") }
+        val expectedCommands = if (watchReachable) WatchSyncCategory.entries.toList() else emptyList()
+        assertEquals(expectedUris, deletedUris)
 
         advanceTimeBy(1_000)
         runCurrent()
         service.performSynchronization(null, reportDisconnectedAsError = false)
 
-        assertEquals(WatchSyncCategory.entries + WatchSyncCategory.entries, clearCommands)
+        assertEquals(expectedCommands, clearCommands)
+        assertEquals(if (shouldRetry) expectedUris + expectedUris else expectedUris, deletedUris)
         if (persistentFailure) {
             assertEquals(WatchConnectionState.SyncFailed, state.state.value.connectionState)
             assertEquals(WatchConnectionError.CleanupFailed, state.state.value.error)
@@ -163,7 +237,9 @@ class WearableEmptySyncTest {
                 .toSet()
         val capability = mock<CapabilityInfo>()
         every { capability.nodes } returns nodes
+        val state = WatchSyncStateHolder()
         every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
+        every { clients.putDataItem(any()) } returns Tasks.forResult(mock<DataItem>())
         val deletedPaths = mutableListOf<String?>()
         every { clients.deleteDataItems(any<Uri>()) } calls
             {
@@ -184,7 +260,6 @@ class WearableEmptySyncTest {
                     Tasks.forResult(1)
                 }
             }
-        val state = WatchSyncStateHolder()
         // Strict, unused repositories ensure an empty plan never reads or transfers enabled-category payloads.
         val service =
             WearableSyncService(
@@ -217,7 +292,7 @@ class WearableEmptySyncTest {
                     .toSet(),
             )
             assertEquals(WatchSyncCategory.entries.size, clears.size)
-            assertEquals(WatchSyncPaths.SYNC_STARTED, sent.first().second)
+            if (!failClear) assertEquals(WatchSyncPaths.SYNC_STARTED, sent.first().second)
             assertEquals(
                 if (failClear || failStart || failCompletion) {
                     WatchSyncPaths.SYNC_FAILED

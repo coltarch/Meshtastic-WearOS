@@ -35,6 +35,8 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.repository.WearOperatingMode
 import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
@@ -44,7 +46,6 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -52,7 +53,11 @@ class DataLayerListenerServiceTest {
     @After fun tearDown() = stopKoin()
 
     @Test
-    fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = runTest {
+    fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = verifyQuickReplyEvents(deleteBeforeStartup = false)
+
+    @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(deleteBeforeStartup = true)
+
+    private fun verifyQuickReplyEvents(deleteBeforeStartup: Boolean) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val startup = WearStartupState()
         val replies = WearableQuickReplyRepository()
@@ -70,57 +75,90 @@ class DataLayerListenerServiceTest {
                 },
             )
         }
+        val category = WatchSyncCategory.QuickReplies
         val buffer = TestEventBuffer()
-        val item =
-            object : DataItem {
-                override fun getUri(): Uri = Uri.parse("wear://phone/quick_replies")
-
-                override fun getData(): ByteArray {
-                    check(!buffer.isClosed) { "Data accessed after release" }
-                    return DataMap().apply { putString("quick_replies_json", "[\"Hello\"]") }.toByteArray()
-                }
-
-                override fun getAssets(): MutableMap<String, DataItemAsset> = mutableMapOf()
-
-                override fun setData(data: ByteArray?): DataItem = error("Not used")
-
-                override fun freeze(): DataItem = this
-
-                override fun isDataValid(): Boolean = !buffer.isClosed
-            }
+        val snapshot = quickReplyEvent(buffer, category.dataPath, timestamp = 10L)
         buffer.events =
-            listOf(
-                object : DataEvent {
-                    override fun getType(): Int = DataEvent.TYPE_CHANGED
-
-                    override fun getDataItem(): DataItem = item
-
-                    override fun freeze(): DataEvent = this
-
-                    override fun isDataValid(): Boolean = !buffer.isClosed
-                },
-            )
+            if (deleteBeforeStartup) {
+                listOf(
+                    snapshot,
+                    quickReplyEvent(buffer, category.dataPath, timestamp = 10L, type = DataEvent.TYPE_DELETED),
+                )
+            } else {
+                listOf(snapshot)
+            }
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         val service = controller.get()
         try {
             service.onDataChanged(buffer)
-            assertTrue(buffer.isClosed)
+            assertEquals(1, buffer.releaseCount)
             runCurrent()
             assertNull(replies.replies.value)
             startup.initialize(WearOperatingMode.COMPANION, standaloneSupported = false)
             runCurrent()
-            assertEquals(listOf("Hello"), replies.replies.value)
+            assertEquals(if (deleteBeforeStartup) emptyList() else listOf("Hello"), replies.replies.value)
             assertEquals(1, buffer.releaseCount)
+            if (deleteBeforeStartup) {
+                val reconnect = TestEventBuffer()
+                reconnect.events =
+                    listOf(
+                        quickReplyEvent(reconnect, category.dataPath, timestamp = 15L),
+                        quickReplyEvent(reconnect, category.revocationPath, timestamp = 20L),
+                    )
+                service.onDataChanged(reconnect)
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+
+                val reenabled = TestEventBuffer()
+                reenabled.events = listOf(quickReplyEvent(reenabled, category.dataPath, timestamp = 30L))
+                service.onDataChanged(reenabled)
+                runCurrent()
+                assertEquals(listOf("Hello"), replies.replies.value)
+            }
         } finally {
             controller.destroy()
         }
+    }
+
+    private fun quickReplyEvent(
+        buffer: TestEventBuffer,
+        path: String,
+        timestamp: Long,
+        type: Int = DataEvent.TYPE_CHANGED,
+    ): DataEvent = object : DataEvent {
+        override fun getType(): Int = type
+
+        override fun getDataItem(): DataItem = object : DataItem {
+            override fun getUri(): Uri = Uri.parse("wear://phone$path")
+
+            override fun getData(): ByteArray {
+                check(buffer.releaseCount == 0 && type == DataEvent.TYPE_CHANGED)
+                return DataMap()
+                    .apply {
+                        putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
+                        if (path == WatchSyncPaths.QUICK_REPLIES) putString("quick_replies_json", "[\"Hello\"]")
+                    }
+                    .toByteArray()
+            }
+
+            override fun getAssets(): MutableMap<String, DataItemAsset> = mutableMapOf()
+
+            override fun setData(data: ByteArray?): DataItem = error("Not used")
+
+            override fun freeze(): DataItem = this
+
+            override fun isDataValid(): Boolean = buffer.releaseCount == 0
+        }
+
+        override fun freeze(): DataEvent = this
+
+        override fun isDataValid(): Boolean = buffer.releaseCount == 0
     }
 
     @Test
     fun emptyBufferIsReleased() {
         val buffer = TestEventBuffer()
         DataLayerListenerService().onDataChanged(buffer)
-        assertTrue(buffer.isClosed)
         assertEquals(1, buffer.releaseCount)
     }
 
@@ -142,7 +180,6 @@ class DataLayerListenerServiceTest {
                     )
             }
         assertFailsWith<IllegalStateException> { DataLayerListenerService().onDataChanged(buffer) }
-        assertTrue(buffer.isClosed)
         assertEquals(1, buffer.releaseCount)
     }
 }
