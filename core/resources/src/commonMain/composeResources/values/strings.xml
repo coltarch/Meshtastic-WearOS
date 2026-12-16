@@ -57,15 +57,15 @@
     <string name="adc_voltage">ADC Voltage</string>
     <!-- ADD -->
     <string name="add">Add</string>
-    <string name="add_a_note">Add a private noteâ€¦</string>
+    <string name="add_a_note">Add a private note…</string>
     <string name="add_custom_tile_source">Add Network Tile Source</string>
     <string name="add_favorite">Add to favorites</string>
     <string name="add_layer">Add Layer</string>
     <string name="add_local_mbtiles_file">Add Local MBTiles File</string>
     <string name="add_network_device">Add</string>
-    <string name="add_network_device_manually">Add device manuallyâ€¦</string>
+    <string name="add_network_device_manually">Add device manually…</string>
     <string name="add_network_layer">Add Network Layer</string>
-    <string name="add_usb_device">Add serial deviceâ€¦</string>
+    <string name="add_usb_device">Add serial device…</string>
     <string name="address">Address</string>
     <string name="admin_keys">Admin Keys</string>
     <string name="administration">Administration</string>
@@ -177,8 +177,8 @@
     <string name="bluetooth_permission_browser">Your browser asks which radio to use each time you connect over Bluetooth or USB, so there is nothing to allow now. Bluetooth works in Chrome, Edge and Opera.</string>
     <string name="bluetooth_permission_denied_notice">Without Nearby devices access, Meshtastic cannot find or connect to your radio over Bluetooth. You can still connect over Wi-Fi or USB.</string>
     <string name="bluetooth_permission_denied_notice_pre31">Without Location permission, Android blocks Bluetooth scanning, so Meshtastic cannot find your radio. You can still connect over Wi-Fi or USB.</string>
-    <string name="bluetooth_permission_rationale">Meshtastic needs Nearby devices access to find your radio and connect to it. It is used only to talk to your own devices, never to work out where you are. Without it, Bluetooth is unavailable â€” Wi-Fi and USB still work.</string>
-    <string name="bluetooth_permission_rationale_pre31">Meshtastic needs Location permission because this version of Android treats Bluetooth scanning as a location capability. Your position is never read or shared for this. Without it, Bluetooth is unavailable â€” Wi-Fi and USB still work.</string>
+    <string name="bluetooth_permission_rationale">Meshtastic needs Nearby devices access to find your radio and connect to it. It is used only to talk to your own devices, never to work out where you are. Without it, Bluetooth is unavailable — Wi-Fi and USB still work.</string>
+    <string name="bluetooth_permission_rationale_pre31">Meshtastic needs Location permission because this version of Android treats Bluetooth scanning as a location capability. Your position is never read or shared for this. Without it, Bluetooth is unavailable — Wi-Fi and USB still work.</string>
     <string name="bluetooth_scan_location_services_disabled">Location services are off. Turn them on to scan for nearby devices.</string>
     <string name="bluetooth_scan_missing_permission">Bluetooth scan needs permission. Grant the Nearby devices (or Location) permission to find devices.</string>
     <string name="bluetooth_scan_start_failed">Bluetooth scan couldn't start. Try again, or toggle Bluetooth if the problem continues.</string>
@@ -196,7 +196,7 @@
         <item quantity="one">Lowering this will permanently delete the saved history for %1$d device.</item>
         <item quantity="other">Lowering this will permanently delete the saved history for %1$d devices.</item>
     </plurals>
-    <string name="calculating">Calculatingâ€¦</string>
+    <string name="calculating">Calculating…</string>
     <string name="call_sign">Call sign</string>
     <string name="call_sign_summary">Your amateur radio call sign, up to 7 characters</string>
     <string name="camera_blocked_in_browser">Camera access is blocked for this site. Allow it in the browser's site settings, or scan a QR code from an image.</string>
@@ -270,16 +270,16 @@
     <!-- CHIRPY -->
     <string name="chirpy">Chirpy</string>
     <string name="chirpy_assistant_title">Chirpy Assistant</string>
-    <string name="chirpy_checking">Checking Chirpy availabilityâ€¦</string>
-    <string name="chirpy_downloading">Chirpy is downloadingâ€¦</string>
+    <string name="chirpy_checking">Checking Chirpy availability…</string>
+    <string name="chirpy_downloading">Chirpy is downloading…</string>
     <string name="chirpy_downloading_progress">Downloading Chirpy model: %1$d%</string>
     <string name="chirpy_downloading_subtitle">This only happens once. Chirpy will be ready soon!</string>
-    <string name="chirpy_error_busy">Whoa! The channel is totally congested right now with heavy traffic! ðŸ“¶ Let's wait for a clear slot and retry our transmission.</string>
-    <string name="chirpy_error_model_unavailable">My battery is charging or my firmware is still downloading! ðŸ”‹ Give me a few moments to sync up and boot!</string>
-    <string name="chirpy_error_token_budget_exceeded">That payload is too large for my transmission budget! ðŸ“± Try shortening your message so we can route it smoothly.</string>
-    <string name="chirpy_error_unknown">Oops! We hit some heavy packet loss or signal interference! ðŸ“¡ Let's re-transmit that query and see if we can get through.</string>
-    <string name="chirpy_error_unsupported_flavor">I'm operating on a limited frequency on this app flavor! ðŸ”Œ Try using a version with full AI Core integration.</string>
-    <string name="chirpy_error_unsupported_platform">Oh no! My antenna can't seem to establish a connection on this platform. ðŸ“¡ Please double-check your hardware compatibility!</string>
+    <string name="chirpy_error_busy">Whoa! The channel is totally congested right now with heavy traffic! 📶 Let's wait for a clear slot and retry our transmission.</string>
+    <string name="chirpy_error_model_unavailable">My battery is charging or my firmware is still downloading! 🔋 Give me a few moments to sync up and boot!</string>
+    <string name="chirpy_error_token_budget_exceeded">That payload is too large for my transmission budget! 📱 Try shortening your message so we can route it smoothly.</string>
+    <string name="chirpy_error_unknown">Oops! We hit some heavy packet loss or signal interference! 📡 Let's re-transmit that query and see if we can get through.</string>
+    <string name="chirpy_error_unsupported_flavor">I'm operating on a limited frequency on this app flavor! 🔌 Try using a version with full AI Core integration.</string>
+    <string name="chirpy_error_unsupported_platform">Oh no! My antenna can't seem to establish a connection on this platform. 📡 Please double-check your hardware compatibility!</string>
     <string name="chirpy_fallback_unavailable">AI assistant is not available on this platform. Here are pages that may help:</string>
     <string name="chirpy_hop">Chirpy Hop</string>
     <string name="chirpy_hop_back_to_update">Back to update</string>
@@ -291,11 +291,11 @@
     <string name="chirpy_hop_tap_to_start">TAP TO START</string>
     <string name="chirpy_hop_update_complete">Update complete</string>
     <string name="chirpy_hop_update_interrupted">Update interrupted</string>
-    <string name="chirpy_intro">Hey there! ðŸ“¡ I'm Chirpy, your on-device Meshtastic assistant! I can help with setup, configuration, troubleshooting, and mesh networking tips. What can I help you with?</string>
+    <string name="chirpy_intro">Hey there! 📡 I'm Chirpy, your on-device Meshtastic assistant! I can help with setup, configuration, troubleshooting, and mesh networking tips. What can I help you with?</string>
     <string name="chirpy_ready">Ask Chirpy</string>
-    <string name="chirpy_search_placeholder">Ask about Meshtasticâ€¦</string>
+    <string name="chirpy_search_placeholder">Ask about Meshtastic…</string>
     <string name="chirpy_suggested_pages_help">Here are some documentation pages that might help:</string>
-    <string name="chirpy_thinking">Chirpy is routing through the meshâ€¦ ðŸ“¡</string>
+    <string name="chirpy_thinking">Chirpy is routing through the mesh… 📡</string>
     <string name="choose_contrast">Contrast level</string>
     <string name="choose_theme">Choose theme</string>
     <string name="choose_units">Choose units</string>
@@ -406,7 +406,7 @@
     <string name="conversations">Conversations</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="copy">Copy</string>
-    <string name="copyright_notice">MeshtasticÂ® Copyright Meshtastic LLC</string>
+    <string name="copyright_notice">Meshtastic® Copyright Meshtastic LLC</string>
     <string name="create_your_own_networks">Create Your Own Networks</string>
     <string name="critical_alert">Critical Alert!</string>
     <string name="critical_alerts">Critical Alerts</string>
@@ -427,7 +427,7 @@
     <string name="debug_clear">Clear Logs</string>
     <string name="debug_clear_logs_confirm">This will remove all log packets and database entries from your device - It is a full reset, and is permanent.</string>
     <string name="debug_decoded_payload">Decoded Payload:</string>
-    <string name="debug_default_search">Search in logsâ€¦</string>
+    <string name="debug_default_search">Search in logs…</string>
     <string name="debug_export_failed">Failed to write log file: %1$s</string>
     <string name="debug_export_success">%1$d logs exported</string>
     <string name="debug_filter_add">Add filter</string>
@@ -496,7 +496,7 @@
     <string name="device_db_cache_limit_summary">Max device databases to keep on this phone</string>
     <string name="device_gps">Device GPS</string>
     <string name="device_links">Device Links</string>
-    <string name="device_links_affiliate_disclosure">Product links may be affiliate links â€” purchases may earn Meshtastic a commission.</string>
+    <string name="device_links_affiliate_disclosure">Product links may be affiliate links — purchases may earn Meshtastic a commission.</string>
     <string name="device_links_i_want_one">I want one</string>
     <string name="device_links_open_in_browser">Open in browser</string>
     <string name="device_metrics_label_value">%1$s: %2$s</string>
@@ -531,7 +531,7 @@
     <string name="discard_changes">Discard</string>
     <string name="disconnect">Disconnect</string>
     <string name="disconnected">Disconnected</string>
-    <string name="disconnecting">Disconnectingâ€¦</string>
+    <string name="disconnecting">Disconnecting…</string>
     <string name="discovered_network_devices">Discovered Network Devices</string>
     <!-- DISCOVERY -->
     <string name="discovery_analysing_results">Analyzing results</string>
@@ -564,7 +564,7 @@
     <string name="discovery_scan_complete">Session complete</string>
     <string name="discovery_scan_failed">Scan failed: %1$s</string>
     <string name="discovery_scan_history">Scan History</string>
-    <string name="discovery_scan_in_progress">Scanning LoRa presetsâ€¦</string>
+    <string name="discovery_scan_in_progress">Scanning LoRa presets…</string>
     <string name="discovery_scan_incomplete">Session incomplete</string>
     <string name="discovery_scan_progress">Scan Progress</string>
     <string name="discovery_scan_summary">Scan Summary</string>
@@ -648,14 +648,14 @@
     <string name="doc_keywords_translate">translate,crowdin,localization,language,i18n,contribute</string>
     <string name="doc_keywords_units">units,locale,metric,imperial,temperature,distance</string>
     <string name="doc_keywords_widget">widget,home screen,local stats,node tracker,glance,battery,utilization</string>
-    <string name="doc_loading">Loading documentationâ€¦</string>
+    <string name="doc_loading">Loading documentation…</string>
     <string name="doc_no_content">No content available.</string>
     <string name="doc_no_documentation">No documentation available</string>
     <string name="doc_no_results">No results found</string>
     <string name="doc_open_page">Open %1$s</string>
     <string name="doc_page_not_found">Page not found: %1$s</string>
     <string name="doc_page_not_found_detail">This page may have been moved or removed.</string>
-    <string name="doc_search_placeholder">Search documentationâ€¦</string>
+    <string name="doc_search_placeholder">Search documentation…</string>
     <string name="doc_section_developer">Developer Guide</string>
     <string name="doc_section_user">User Guide</string>
     <string name="doc_title_app_functions">App Functions</string>
@@ -673,8 +673,8 @@
     <string name="doc_title_nodes">Nodes</string>
     <string name="doc_title_notifications">Notifications</string>
     <string name="doc_title_onboarding">Getting Started</string>
-    <string name="doc_title_settings_module">Settings â€” Modules &amp; Admin</string>
-    <string name="doc_title_settings_radio">Settings â€” Radio &amp; User</string>
+    <string name="doc_title_settings_module">Settings — Modules &amp; Admin</string>
+    <string name="doc_title_settings_radio">Settings — Radio &amp; User</string>
     <string name="doc_title_signal_meter">Signal Meter</string>
     <string name="doc_title_tak">TAK Integration</string>
     <string name="doc_title_telemetry">Telemetry &amp; Sensors</string>
@@ -691,14 +691,14 @@
     <string name="duplicated_public_key_title">Duplicate Public Key Detected</string>
     <!-- DURATION -->
     <string name="duration_ago">%1$s ago</string>
-    <string name="duration_custom_option">Customâ€¦</string>
+    <string name="duration_custom_option">Custom…</string>
     <string name="duration_days_short">%1$dd</string>
     <string name="duration_error_invalid_number">Enter a whole number between 0 and %1$d</string>
     <string name="duration_hint_max">Maximum: %1$s</string>
     <string name="duration_hint_min">Minimum: %1$s</string>
     <string name="duration_hint_min_or_unset">Minimum: %1$s (or 0 for Unset)</string>
-    <string name="duration_hint_range">Allowed range: %1$s â€“ %2$s</string>
-    <string name="duration_hint_range_or_unset">Allowed range: %1$s â€“ %2$s (or 0 for Unset)</string>
+    <string name="duration_hint_range">Allowed range: %1$s – %2$s</string>
+    <string name="duration_hint_range_or_unset">Allowed range: %1$s – %2$s (or 0 for Unset)</string>
     <string name="duration_hours_short">%1$dh</string>
     <string name="duration_minutes_short">%1$dm</string>
     <string name="duration_seconds_short">%1$ds</string>
@@ -736,7 +736,7 @@
     <string name="error_duty_cycle">Duty Cycle limit reached. Cannot send messages right now, please try again later.</string>
     <string name="error_recovery_exhausted">Could not establish a stable connection after repeated attempts. Please re-select the node to retry.</string>
     <string name="establish_session">Connect &amp; administer</string>
-    <string name="establishing_session">Establishing remote sessionâ€¦</string>
+    <string name="establishing_session">Establishing remote session…</string>
     <string name="ethernet_config">Ethernet Options</string>
     <string name="ethernet_ip">Ethernet IP:</string>
     <string name="event_firmware_running">Running event firmware</string>
@@ -858,7 +858,7 @@
     <string name="firmware_update_filename_unavailable">Could not read the selected file name. Choose a local firmware file with a visible filename.</string>
     <string name="firmware_update_flashing">The radio is installing the file</string>
     <string name="firmware_update_hash_rejected">Firmware hash rejected. Device may require hash provisioning or bootloader update.</string>
-    <string name="firmware_update_in_progress">Updating firmwareâ€¦</string>
+    <string name="firmware_update_in_progress">Updating firmware…</string>
     <string name="firmware_update_interrupted">The update stopped before it finished. Details shows what the radio or the app reported.</string>
     <string name="firmware_update_invalid_local_file_detail">The selected file "%1$s" does not match %2$s (%3$s). Choose the firmware file for this target.</string>
     <string name="firmware_update_keep_going">Keep going</string>
@@ -970,7 +970,7 @@
     <string name="format_italic">Italic</string>
     <string name="format_link">Link</string>
     <string name="format_strikethrough">Strikethrough</string>
-    <string name="fr_HT" translatable="false">KreyÃ²l ayisyen</string>
+    <string name="fr_HT" translatable="false">Kreyòl ayisyen</string>
     <string name="free_memory">Free memory</string>
     <string name="free_memory_description">Available system memory in bytes</string>
     <string name="freq">Freq</string>
@@ -1026,7 +1026,7 @@
     <string name="i_know_what_i_m_doing">I know what I'm doing.</string>
     <!-- IAQ -->
     <string name="iaq">IAQ</string>
-    <string name="iaq_definition">(Indoor Air Quality) relative scale IAQ value as measured by Bosch BME680. Value Range 0â€“500.</string>
+    <string name="iaq_definition">(Indoor Air Quality) relative scale IAQ value as measured by Bosch BME680. Value Range 0–500.</string>
     <string name="iaq_level_excellent">Excellent</string>
     <string name="iaq_level_extremely_polluted">Extremely Polluted</string>
     <string name="iaq_level_good">Good</string>
@@ -1076,7 +1076,7 @@
     <string name="key_backup_deleted">Key backup deleted</string>
     <string name="key_backup_not_found">No key backup found for this node</string>
     <string name="key_backup_restore_failed">Failed to restore keys from backup</string>
-    <string name="key_backup_restored">Keys restored â€” saving to device</string>
+    <string name="key_backup_restored">Keys restored — saving to device</string>
     <string name="key_backup_saved">Keys backed up securely</string>
     <string name="key_verification_final_title">Key Verification Complete</string>
     <string name="key_verification_request_title">Key Verification Request</string>
@@ -1092,7 +1092,7 @@
     <string name="label_print_band_name_tag">HELLO MY NODE IS</string>
     <string name="label_print_channel_title">Print channel label</string>
     <string name="label_print_connect_title">Print connect label</string>
-    <string name="label_print_connecting">Connecting to %1$sâ€¦</string>
+    <string name="label_print_connecting">Connecting to %1$s…</string>
     <string name="label_print_default_channel">Default channel</string>
     <string name="label_print_error_bluetooth">Bluetooth isn't available. Turn it on and search again.</string>
     <string name="label_print_error_busy">The printer is busy. Try again in a moment.</string>
@@ -1130,7 +1130,7 @@
     <string name="label_print_qr_too_dense_contact">This contact makes a QR code too dense to print on this label.</string>
     <string name="label_print_replaces_channels">Replaces channels</string>
     <string name="label_print_search_again">Search again</string>
-    <string name="label_print_searching">Searchingâ€¦ Turn the printer on and close the Niimbot app.</string>
+    <string name="label_print_searching">Searching… Turn the printer on and close the Niimbot app.</string>
     <string name="label_print_stock_hint">For 12 mm die-cut labels on a Niimbot D110.</string>
     <string name="label_print_stock_hint_b1">For 50 mm wide die-cut labels on a Niimbot B1.</string>
     <string name="label_print_wifi">Wi-Fi</string>
@@ -1142,7 +1142,7 @@
     <string name="latest_stable_firmware">Latest stable</string>
     <string name="latitude">Latitude</string>
     <!-- LAYER -->
-    <string name="layer_subtitle">%1$s â€¢ %2$s</string>
+    <string name="layer_subtitle">%1$s • %2$s</string>
     <string name="layer_type_coverage">Coverage estimate</string>
     <string name="layer_type_geojson" translatable="false">GeoJSON</string>
     <string name="layer_type_kml" translatable="false">KML</string>
@@ -1157,8 +1157,8 @@
     <string name="licensed_amateur_radio_text">Enabling this option disables encryption and is not compatible with the default Meshtastic network.</string>
     <string name="licensed_mode_enable_confirm">Enable licensed mode</string>
     <string name="licensed_mode_enable_title">Enable licensed (Ham) mode?</string>
-    <string name="licensed_mode_enable_warning">Licensed mode removes channel encryption keys and disables the admin channel, so all traffic is sent as plaintext that anyone can read â€” and this firmware cannot sign it, so other nodes cannot verify it came from you. This is not compatible with the default Meshtastic network, and you remain responsible for meeting your amateur radio license requirements and local regulations.</string>
-    <string name="licensed_mode_enable_warning_signed">Licensed mode removes channel encryption keys and disables the admin channel, so all traffic is sent as plaintext that anyone can read â€” but it is digitally signed, letting other nodes verify it came from you. Your node number may change once to match your identity key, so favorites, message history, remote admin, and other nodes may initially treat it as new; you remain responsible for meeting your amateur radio license requirements and local regulations.</string>
+    <string name="licensed_mode_enable_warning">Licensed mode removes channel encryption keys and disables the admin channel, so all traffic is sent as plaintext that anyone can read — and this firmware cannot sign it, so other nodes cannot verify it came from you. This is not compatible with the default Meshtastic network, and you remain responsible for meeting your amateur radio license requirements and local regulations.</string>
+    <string name="licensed_mode_enable_warning_signed">Licensed mode removes channel encryption keys and disables the admin channel, so all traffic is sent as plaintext that anyone can read — but it is digitally signed, letting other nodes verify it came from you. Your node number may change once to match your identity key, so favorites, message history, remote admin, and other nodes may initially treat it as new; you remain responsible for meeting your amateur radio license requirements and local regulations.</string>
     <string name="lightning_distance">Storm Distance</string>
     <string name="lightning_strikes_1h">Lightning (1h)</string>
     <!-- LIVE -->
@@ -1223,7 +1223,7 @@
     <string name="location_permission_blocked_notice">Location access is turned off and Android will not ask again. Turn it on in app settings whenever you want the map and position sharing back.</string>
     <string name="location_permission_blocked_toast">Location permission is off. Turn it on in app settings to share your position.</string>
     <string name="location_permission_denied_notice">Without location access, the map will not show where you are and Meshtastic cannot share your position with the mesh. Everything else keeps working, and you can turn it on later.</string>
-    <string name="location_permission_rationale">Meshtastic uses your location to place you on the map, measure distance to nodes, and â€” only if you turn it on â€” share your position with the mesh. Declining leaves everything else working.</string>
+    <string name="location_permission_rationale">Meshtastic uses your location to place you on the map, measure distance to nodes, and — only if you turn it on — share your position with the mesh. Declining leaves everything else working.</string>
     <string name="location_precise_blocked_toast">Precise location is off. Turn on Use precise location in app settings to share your position.</string>
     <string name="location_precise_rationale">Sharing your position with the mesh needs precise location, so other nodes see where you are rather than a rough area. When Android asks, choose Precise. The map and everything else keep working with approximate location.</string>
     <string name="location_sharing">Location Sharing</string>
@@ -1243,10 +1243,10 @@
     <string name="lockdown_lock_now">Lock Now</string>
     <string name="lockdown_lock_reason">Reason: %1$s</string>
     <string name="lockdown_mode">Lockdown mode</string>
-    <string name="lockdown_mode_setting_up">Setting upâ€¦</string>
-    <string name="lockdown_mode_summary_locked">Active â€” enter your passphrase to unlock this connection.</string>
+    <string name="lockdown_mode_setting_up">Setting up…</string>
+    <string name="lockdown_mode_summary_locked">Active — enter your passphrase to unlock this connection.</string>
     <string name="lockdown_mode_summary_off">Encrypt device storage and require a passphrase per connection.</string>
-    <string name="lockdown_mode_summary_unlocked">Active â€” storage encrypted, this connection authenticated.</string>
+    <string name="lockdown_mode_summary_unlocked">Active — storage encrypted, this connection authenticated.</string>
     <string name="lockdown_passphrase">Passphrase</string>
     <string name="lockdown_passphrases_do_not_match">Passphrases do not match</string>
     <string name="lockdown_session_boots_remaining">Session: %1$d reboots remaining</string>
@@ -1290,7 +1290,7 @@
     <string name="lora_field_transparent_mode">Transparent Mode</string>
     <string name="lora_field_unrecognized">Other LoRa settings also change</string>
     <string name="lora_preset_custom">Custom</string>
-    <string name="lora_preset_region">%1$s Â· %2$s</string>
+    <string name="lora_preset_region">%1$s · %2$s</string>
     <string name="lora_value_none">None</string>
     <string name="lora_value_not_used">Not used</string>
     <string name="low_battery">Low Battery</string>
@@ -1331,23 +1331,23 @@
     <string name="map_layer_too_detailed">%1$s has too much detail to draw on the map.</string>
     <string name="map_layer_too_large">Map files over %1$d MB can't be imported.</string>
     <string name="map_node_popup_details">%1$s&lt;br&gt;Last heard: %2$s&lt;br&gt;Last position: %3$s&lt;br&gt;Battery: %4$s</string>
-    <string name="map_offline_banner">Offline â€” showing cached map data</string>
+    <string name="map_offline_banner">Offline — showing cached map data</string>
     <string name="map_offline_create_failed">Couldn't save this area for offline use</string>
-    <string name="map_offline_download_failed_build">No offline map data available right now â€” try again later</string>
-    <string name="map_offline_download_failed_io">Download failed â€” check your connection and try again</string>
-    <string name="map_offline_download_failed_region_limit">Too many offline regions downloaded already â€” delete one first</string>
-    <string name="map_offline_download_failed_storage">Downloaded regions are using too much storage â€” delete one first</string>
-    <string name="map_offline_download_failed_tile_limit">Selected area is too large â€” zoom in or pick a smaller region</string>
+    <string name="map_offline_download_failed_build">No offline map data available right now — try again later</string>
+    <string name="map_offline_download_failed_io">Download failed — check your connection and try again</string>
+    <string name="map_offline_download_failed_region_limit">Too many offline regions downloaded already — delete one first</string>
+    <string name="map_offline_download_failed_storage">Downloaded regions are using too much storage — delete one first</string>
+    <string name="map_offline_download_failed_tile_limit">Selected area is too large — zoom in or pick a smaller region</string>
     <string name="map_offline_download_terrain">Download Terrain</string>
-    <string name="map_offline_downloading_progress">Downloadingâ€¦ %1$d / %2$d tiles</string>
+    <string name="map_offline_downloading_progress">Downloading… %1$d / %2$d tiles</string>
     <string name="map_offline_manager">Offline Manager</string>
     <string name="map_offline_region_label">%1$s, %2$s  %3$s</string>
     <string name="map_offline_show_on_map">Show on map</string>
     <string name="map_offline_terrain_contours">Contours</string>
     <string name="map_offline_terrain_download_complete">Terrain download complete</string>
-    <string name="map_offline_terrain_download_failed_io">Terrain download failed â€” check your connection and try again</string>
-    <string name="map_offline_terrain_download_failed_tile_limit">Selected area is too large for terrain â€” zoom in or pick a smaller region</string>
-    <string name="map_offline_terrain_downloading_progress">Downloading terrainâ€¦ %1$d / %2$d tiles</string>
+    <string name="map_offline_terrain_download_failed_io">Terrain download failed — check your connection and try again</string>
+    <string name="map_offline_terrain_download_failed_tile_limit">Selected area is too large for terrain — zoom in or pick a smaller region</string>
+    <string name="map_offline_terrain_downloading_progress">Downloading terrain… %1$d / %2$d tiles</string>
     <string name="map_offline_terrain_shade_valleys">Shade Valleys</string>
     <string name="map_offline_unavailable">Offline maps are unavailable on this device</string>
     <string name="map_overlay_hillshade">Hillshade</string>
@@ -1356,11 +1356,11 @@
     <string name="map_purge_fail">SQL Cache purge failed, see logcat for details</string>
     <string name="map_purge_success">SQL Cache purged for %1$s</string>
     <string name="map_reporting_consent_header">Consent to Share Unencrypted Node Data via MQTT</string>
-    <string name="map_reporting_consent_text">By enabling this feature, you acknowledge and expressly consent to the transmission of your deviceâ€™s real-time geographic location over the MQTT protocol without encryption. This location data may be used for purposes such as live map reporting, device tracking, and related telemetry functions.</string>
+    <string name="map_reporting_consent_text">By enabling this feature, you acknowledge and expressly consent to the transmission of your device’s real-time geographic location over the MQTT protocol without encryption. This location data may be used for purposes such as live map reporting, device tracking, and related telemetry functions.</string>
     <string name="map_select_download_region">Select download region</string>
     <string name="map_start_download">Start Download</string>
     <string name="map_style_selection">Map style selection</string>
-    <string name="map_subDescription">bearing: %1$dÂ° distance: %2$s</string>
+    <string name="map_subDescription">bearing: %1$d° distance: %2$s</string>
     <string name="map_tile_download_estimate">Tile download estimate:</string>
     <string name="map_tile_download_estimate_detail">%1$s %2$s %3$s</string>
     <string name="map_tile_limit_reached">Tile limit reached (%1$d)</string>
@@ -1369,7 +1369,7 @@
     <string name="map_type_normal">Normal</string>
     <string name="map_type_satellite">Satellite</string>
     <string name="map_type_terrain">Terrain</string>
-    <string name="map_zoom_levels" translatable="false">(z%1$dâ€“%2$d)</string>
+    <string name="map_zoom_levels" translatable="false">(z%1$d–%2$d)</string>
     <string name="mark_as_read">Mark as read</string>
     <string name="mark_unread_selected">Mark unread</string>
     <string name="match_all">Match All | Any</string>
@@ -1423,22 +1423,22 @@
     <string name="mesh_hud_cardinal_south">S</string>
     <string name="mesh_hud_cardinal_west">W</string>
     <string name="mesh_hud_chip_description">%1$s, %2$s, at %3$d o'clock</string>
-    <string name="mesh_hud_chirpy_glyphs" translatable="false">ðŸ”‹ðŸ”¥</string>
+    <string name="mesh_hud_chirpy_glyphs" translatable="false">🔋🔥</string>
     <string name="mesh_hud_chirpy_says">Chirpy says, "This'll use your battery and make your phone hot!"</string>
     <string name="mesh_hud_coach_dismiss">Got it</string>
     <string name="mesh_hud_coach_find">Long-press a node to find it.</string>
     <string name="mesh_hud_coach_point">Hold the phone up and point it toward the horizon.</string>
     <string name="mesh_hud_coach_tap">Tap a node to open it.</string>
-    <string name="mesh_hud_distance_no_altitude">%1$s Â· no altitude</string>
+    <string name="mesh_hud_distance_no_altitude">%1$s · no altitude</string>
     <string name="mesh_hud_elevation_approximate">Elevation is approximate</string>
     <string name="mesh_hud_find">Find</string>
-    <string name="mesh_hud_finding">Finding %1$s Â· %2$s</string>
+    <string name="mesh_hud_finding">Finding %1$s · %2$s</string>
     <string name="mesh_hud_heading">Heading %1$s</string>
-    <string name="mesh_hud_heading_accuracy">Heading %1$s Â± %2$s</string>
+    <string name="mesh_hud_heading_accuracy">Heading %1$s ± %2$s</string>
     <string name="mesh_hud_heading_low_accuracy">Low heading accuracy. Move the phone in a figure eight to calibrate.</string>
     <string name="mesh_hud_inside_geofence">Inside %1$s</string>
     <string name="mesh_hud_inside_unnamed_geofence">Inside a geofence</string>
-    <string name="mesh_hud_joined">%1$s Â· %2$s</string>
+    <string name="mesh_hud_joined">%1$s · %2$s</string>
     <string name="mesh_hud_location_rationale">The mesh view uses your location to place nodes around you.</string>
     <string name="mesh_hud_more">+%1$d</string>
     <string name="mesh_hud_nearby">Nearby</string>
@@ -1447,7 +1447,7 @@
     <string name="mesh_hud_open">Open mesh view</string>
     <string name="mesh_hud_open_node">Open node</string>
     <string name="mesh_hud_open_waypoint">Open waypoint</string>
-    <string name="mesh_hud_own_accuracy">You Â± %1$s</string>
+    <string name="mesh_hud_own_accuracy">You ± %1$s</string>
     <string name="mesh_hud_radar_description">%1$s, %2$s</string>
     <string name="mesh_hud_rise_above">â–² %1$s</string>
     <string name="mesh_hud_rise_above_spoken">%1$s above you</string>
@@ -1456,17 +1456,17 @@
     <string name="mesh_hud_snr">%1$s dB</string>
     <string name="mesh_hud_thermal_critical">Phone is too hot. Camera paused.</string>
     <string name="mesh_hud_thermal_hot">Phone is hot. Updating less often.</string>
-    <string name="mesh_hud_tilt_down">Tilt down %1$dÂ°</string>
-    <string name="mesh_hud_tilt_up">Tilt up %1$dÂ°</string>
+    <string name="mesh_hud_tilt_down">Tilt down %1$d°</string>
+    <string name="mesh_hud_tilt_up">Tilt up %1$d°</string>
     <string name="mesh_hud_track_empty">No positions in the track window</string>
-    <string name="mesh_hud_track_newest">%1$s Â· newest %2$s</string>
+    <string name="mesh_hud_track_newest">%1$s · newest %2$s</string>
     <plurals name="mesh_hud_track_points">
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="mesh_hud_track_summary">%1$s over %2$s Â· newest %3$s</string>
-    <string name="mesh_hud_turn_left">Turn left %1$dÂ°</string>
-    <string name="mesh_hud_turn_right">Turn right %1$dÂ°</string>
+    <string name="mesh_hud_track_summary">%1$s over %2$s · newest %3$s</string>
+    <string name="mesh_hud_turn_left">Turn left %1$d°</string>
+    <string name="mesh_hud_turn_right">Turn right %1$d°</string>
     <string name="mesh_hud_waiting_sensor">Waiting for the orientation sensor</string>
     <string name="mesh_hud_watch_step">Watch where you walk</string>
     <string name="mesh_map_location">Mesh Map Location</string>
@@ -1539,23 +1539,23 @@
     <string name="message_status_enroute">Sending...</string>
     <string name="message_status_queued">Queued for sending</string>
     <string name="message_status_recipient_delivered">Delivered to recipient</string>
-    <string name="message_status_recipient_delivered_proven">Delivered to recipient Â· proven</string>
+    <string name="message_status_recipient_delivered_proven">Delivered to recipient · proven</string>
     <string name="message_status_relayed_not_confirmed">Relayed, not confirmed by recipient</string>
     <string name="message_status_sfpp_confirmed">Confirmed on SF++ chain</string>
-    <string name="message_status_sfpp_routing">Routing via SF++ chainâ€¦</string>
+    <string name="message_status_sfpp_routing">Routing via SF++ chain…</string>
     <string name="message_status_unknown">Unknown</string>
     <string name="message_translated_label">Translated</string>
     <string name="messages">Messages</string>
     <string name="metric_channel_label">%1$s %2$d</string>
-    <string name="micrograms_per_cubic_meter">Âµg/mÂ³</string>
+    <string name="micrograms_per_cubic_meter">µg/m³</string>
     <string name="min">Min</string>
     <!-- MIRROR -->
     <string name="mirror_active">Mirroring</string>
     <string name="mirror_back">Back</string>
     <string name="mirror_device_screen">Device screen</string>
     <string name="mirror_eink_hint">E-ink display: refresh is slow, so prefer one-shot Refresh over continuous mirroring.</string>
-    <string name="mirror_frame_info">%1$dÃ—%2$d Â· frame #%3$d</string>
-    <string name="mirror_hint_keyboard_active">Arrows Â· Enter = OK Â· Esc = back</string>
+    <string name="mirror_frame_info">%1$d×%2$d · frame #%3$d</string>
+    <string name="mirror_hint_keyboard_active">Arrows · Enter = OK · Esc = back</string>
     <string name="mirror_hint_tap_keyboard">Click the screen for keyboard control, or swipe it to navigate</string>
     <string name="mirror_hint_tap_touch">Tap the screen to touch the device, or swipe to navigate</string>
     <string name="mirror_key_down">Down</string>
@@ -1589,7 +1589,7 @@
     <string name="mqtt_probe_dns_failure">Host not found</string>
     <string name="mqtt_probe_other_failure">Connection failed</string>
     <string name="mqtt_probe_rejected">Broker rejected: %1$s</string>
-    <string name="mqtt_probe_running">Probing brokerâ€¦</string>
+    <string name="mqtt_probe_running">Probing broker…</string>
     <string name="mqtt_probe_success">Reachable. Broker accepted credentials.</string>
     <string name="mqtt_probe_success_with_info">Reachable (%1$s)</string>
     <string name="mqtt_probe_tcp_failure">Cannot reach broker (TCP)</string>
@@ -1601,23 +1601,23 @@
     <string name="mqtt_root_problem_empty">Enter a topic.</string>
     <string name="mqtt_root_problem_empty_segment">Topics cannot contain two slashes in a row.</string>
     <string name="mqtt_root_problem_ends_with_version">Topics cannot end with /2.</string>
-    <string name="mqtt_root_problem_too_long">Topics are limited to 31 bytes (Ã¦, Ã¸ and Ã¥ use two).</string>
+    <string name="mqtt_root_problem_too_long">Topics are limited to 31 bytes (æ, ø and å use two).</string>
     <string name="mqtt_root_problem_trailing_slash">Topics cannot end with a slash.</string>
     <string name="mqtt_root_problem_whitespace">Topics cannot contain spaces or control characters.</string>
     <string name="mqtt_root_problem_wildcard">Topics cannot contain + or #.</string>
     <string name="mqtt_status_connected">Connected</string>
-    <string name="mqtt_status_connecting">Connectingâ€¦</string>
+    <string name="mqtt_status_connecting">Connecting…</string>
     <string name="mqtt_status_disconnected">Disconnected</string>
-    <string name="mqtt_status_disconnected_with_reason">Disconnected â€” %1$s</string>
+    <string name="mqtt_status_disconnected_with_reason">Disconnected — %1$s</string>
     <string name="mqtt_status_inactive">Inactive</string>
-    <string name="mqtt_status_reconnecting">Reconnectingâ€¦</string>
-    <string name="mqtt_status_reconnecting_with_attempt">Reconnecting (attempt %1$d) â€” %2$s</string>
+    <string name="mqtt_status_reconnecting">Reconnecting…</string>
+    <string name="mqtt_status_reconnecting_with_attempt">Reconnecting (attempt %1$d) — %2$s</string>
     <string name="mqtt_status_topics_refused_all">Connected, but the broker refused every topic: %1$s</string>
     <string name="mqtt_status_topics_refused_some">Connected, but the broker refused %1$s</string>
     <string name="mqtt_test_connection">Test connection</string>
     <string name="mqtt_topic_finder">Find topics near you</string>
     <string name="mqtt_topic_finder_active">Active topics</string>
-    <string name="mqtt_topic_finder_connecting">Connectingâ€¦</string>
+    <string name="mqtt_topic_finder_connecting">Connecting…</string>
     <string name="mqtt_topic_finder_counts">Counts are nodes heard during the sample. Busy topics fill in within seconds; quiet ones may stay at zero.</string>
     <string name="mqtt_topic_finder_custom">Custom topic</string>
     <string name="mqtt_topic_finder_custom_example" translatable="false">msh/US/WA/seattle</string>
@@ -1634,7 +1634,7 @@
     <string name="mqtt_topic_finder_level_country">Country</string>
     <string name="mqtt_topic_finder_level_region">Region</string>
     <string name="mqtt_topic_finder_level_subdivision">State or province</string>
-    <string name="mqtt_topic_finder_listening">Listeningâ€¦</string>
+    <string name="mqtt_topic_finder_listening">Listening…</string>
     <string name="mqtt_topic_finder_near_you">Near you</string>
     <string name="mqtt_topic_finder_nearby">Nearby</string>
     <string name="mqtt_topic_finder_nearest">nearest %1$s</string>
@@ -1645,7 +1645,7 @@
     <string name="mqtt_topic_finder_nothing_yet">Nothing heard yet</string>
     <string name="mqtt_topic_finder_only_above">Only the topics above were active during the sample.</string>
     <string name="mqtt_topic_finder_sample_again">Sample again</string>
-    <string name="mqtt_topic_finder_subscribing">Subscribingâ€¦</string>
+    <string name="mqtt_topic_finder_subscribing">Subscribing…</string>
     <string name="mqtt_topic_finder_summary">Listen to the broker for a minute and list the root topics in use around you.</string>
     <string name="mqtt_topic_finder_use">Use this topic</string>
     <string name="must_set_region">You must set a region!</string>
@@ -1757,7 +1757,7 @@
     <string name="node_not_heard_on_current_lora">Not heard on your current LoRa settings</string>
     <string name="node_number">Node Number</string>
     <string name="node_request_send_failed">Couldn't send request. Try again.</string>
-    <string name="node_restarting">Restartingâ€¦</string>
+    <string name="node_restarting">Restarting…</string>
     <string name="node_sort_alpha">A-Z</string>
     <string name="node_sort_button">Node sorting options</string>
     <string name="node_sort_channel">Channel</string>
@@ -1796,7 +1796,7 @@
     <string name="notification_permission_denied_notice">Without notifications, Meshtastic cannot alert you to new messages, new nodes, or a low battery while the app is in the background.</string>
     <string name="notification_permission_rationale">Notifications are how Meshtastic reaches you when the app is not open: new messages, newly discovered nodes, and a radio running low on battery. Nothing else changes if you decline.</string>
     <string name="notification_permissions_description">Meshtastic uses notifications to keep you updated on new messages and other important events. You can update your notification permissions at any time from settings.</string>
-    <string name="notification_reaction_to">%1$s to â€œ%2$sâ€</string>
+    <string name="notification_reaction_to">%1$s to “%2$s”</string>
     <!-- NOTIFICATIONS -->
     <string name="notifications_blocked_by_browser">The browser is blocking notifications from Meshtastic. Allow them in the browser's site settings.</string>
     <string name="notifications_for_channel_and_direct_messages">Notifications for channel and direct messages.</string>
@@ -1813,7 +1813,7 @@
     <string name="offline">Offline</string>
     <string name="offline_maps">Offline maps</string>
     <string name="offline_maps_empty">No areas downloaded yet</string>
-    <string name="offline_terrain_cache_detail">%1$s: %2$s Â· %3$s</string>
+    <string name="offline_terrain_cache_detail">%1$s: %2$s · %3$s</string>
     <string name="offline_terrain_empty">No terrain downloaded yet</string>
     <string name="offline_terrain_manager">Offline Terrain</string>
     <string name="offline_terrain_regional_detail">Includes high-detail regional terrain</string>
@@ -1842,12 +1842,12 @@
     <string name="overflow_menu">Overflow menu</string>
     <!-- PACKET -->
     <string name="packet_authenticity">Packet authenticity</string>
-    <string name="packet_authenticity_balanced">Balanced â€” Prefer authenticated</string>
+    <string name="packet_authenticity_balanced">Balanced — Prefer authenticated</string>
     <string name="packet_authenticity_balanced_summary">Reject unsigned downgrade attempts from nodes known to sign.</string>
-    <string name="packet_authenticity_compatible">Compatible â€” Accept unsigned</string>
+    <string name="packet_authenticity_compatible">Compatible — Accept unsigned</string>
     <string name="packet_authenticity_compatible_summary">Accept unsigned traffic for maximum compatibility. A signature that can be checked and is wrong still drops the packet.</string>
     <string name="packet_authenticity_level">Protection level</string>
-    <string name="packet_authenticity_strict">Strict â€” Require authentication</string>
+    <string name="packet_authenticity_strict">Strict — Require authentication</string>
     <string name="packet_authenticity_strict_confirm">Enable Strict</string>
     <string name="packet_authenticity_strict_confirmation">Strict ignores every remote mesh packet that is not cryptographically authenticated. Older firmware, licensed or ham nodes without PKI keys, and oversized packets may disappear. PKI-authenticated direct messages remain available.</string>
     <string name="packet_authenticity_strict_summary">Only show and process cryptographically authenticated mesh packets. Older nodes and oversized packets may disappear.</string>
@@ -1878,8 +1878,8 @@
     <string name="permission_notifications_summary">Alert you to messages, new nodes and low battery</string>
     <string name="permission_state_allowed">Allowed</string>
     <string name="permission_state_approximate_only">Approximate only. Sharing your position with the mesh needs precise location.</string>
-    <string name="permission_state_blocked">Blocked â€” tap to open system settings</string>
-    <string name="permission_state_denied">Denied â€” tap to allow</string>
+    <string name="permission_state_blocked">Blocked — tap to open system settings</string>
+    <string name="permission_state_denied">Denied — tap to allow</string>
     <string name="permission_state_not_applicable">Not required on this version of Android</string>
     <string name="permission_state_not_asked">Not asked yet</string>
     <!-- PERMISSIONS -->
@@ -1967,7 +1967,7 @@
     <string name="provide_location_to_mesh">Provide phone location to mesh</string>
     <string name="provider_name_exists">Provider name exists.</string>
     <string name="psk">PSK</string>
-    <string name="pt_BR" translatable="false">PortuguÃªs do Brasil</string>
+    <string name="pt_BR" translatable="false">Português do Brasil</string>
     <string name="public_key">Public Key</string>
     <string name="public_key_changed">Public Key Changed</string>
     <string name="qr_code">QR code</string>
@@ -1988,7 +1988,7 @@
     <string name="radio_setup_beacons_listening">Listens for beacons</string>
     <string name="radio_setup_beacons_none">No invitations heard yet.</string>
     <string name="radio_setup_beacons_settings">Mesh Beacon settings</string>
-    <string name="radio_setup_beacons_waiting">Waiting for the radio's beacon settingsâ€¦</string>
+    <string name="radio_setup_beacons_waiting">Waiting for the radio's beacon settings…</string>
     <string name="radio_setup_done_body">The radio transmits with these settings. Change them any time in Radio configuration.</string>
     <string name="radio_setup_done_headline">All set</string>
     <string name="radio_setup_edit_title">Edit radio settings</string>
@@ -1998,7 +1998,7 @@
     <string name="radio_setup_name_headline">Name</string>
     <string name="radio_setup_preset_body">The preset sets the range and speed of the mesh. Everyone on a mesh uses the same one.</string>
     <string name="radio_setup_preset_custom">This radio uses custom modem settings. They stay unless you pick a preset.</string>
-    <string name="radio_setup_reconnecting">Waiting for the radio to reconnectâ€¦</string>
+    <string name="radio_setup_reconnecting">Waiting for the radio to reconnect…</string>
     <string name="radio_setup_region_body">Pick the region where this radio is used. It sets the frequencies and the power the radio may use.</string>
     <string name="radio_setup_region_none">No region matches.</string>
     <string name="radio_setup_region_search">Search regions</string>
@@ -2014,7 +2014,7 @@
     <string name="reboot_into_dfu">Reboot into DFU mode</string>
     <string name="reboot_into_dfu_warning">The node stays in its bootloader and off the mesh until new firmware is flashed or it is reset.</string>
     <string name="recent_network_devices">Recent Network Devices</string>
-    <string name="reconnecting">Reconnectingâ€¦</string>
+    <string name="reconnecting">Reconnecting…</string>
     <string name="redacted" translatable="false">***[REDACTED]***</string>
     <string name="refresh">Refresh</string>
     <string name="refresh_metadata">Refresh metadata</string>
@@ -2029,7 +2029,7 @@
     <!-- REMOTE -->
     <string name="remote">Remote</string>
     <string name="remote_admin">Remote Administration</string>
-    <string name="remote_admin_unreachable">Could not reach node â€” try again or move closer.</string>
+    <string name="remote_admin_unreachable">Could not reach node — try again or move closer.</string>
     <string name="remote_contacts">Contacts and favorites</string>
     <string name="remote_contacts_add_needs_key">Your radio has no trusted public key for this node, so it can't be sent as a contact.</string>
     <string name="remote_contacts_explainer">Changes %1$s's node database over the mesh, not your radio's.</string>
@@ -2045,7 +2045,7 @@
     <string name="remote_contacts_remove_confirm">Remove %1$s from %2$s's node database? %2$s forgets its public key and favorite until it hears %1$s again.</string>
     <string name="remote_contacts_self">That contact is %1$s itself.</string>
     <string name="remote_contacts_send_contact">Send contact &amp; favorite</string>
-    <string name="remote_contacts_sending">Sending to %1$sâ€¦</string>
+    <string name="remote_contacts_sending">Sending to %1$s…</string>
     <string name="remote_contacts_sent">%1$s acknowledged</string>
     <string name="remote_contacts_target">Sending to %1$s</string>
     <string name="remote_contacts_unfavorite">Unfavorite</string>
@@ -2089,10 +2089,10 @@
     <string name="remote_shell_session_closed_reason">Session closed: %1$s</string>
     <string name="remote_shell_show_keyboard">Show keyboard</string>
     <string name="remote_shell_status_closed">Session closed</string>
-    <string name="remote_shell_status_closing">Closingâ€¦</string>
+    <string name="remote_shell_status_closing">Closing…</string>
     <string name="remote_shell_status_failed">Session failed</string>
     <string name="remote_shell_status_not_connected">Not connected</string>
-    <string name="remote_shell_status_opening">Opening sessionâ€¦</string>
+    <string name="remote_shell_status_opening">Opening session…</string>
     <string name="remote_shell_subtitle_round_trip">%1$s, %2$d ms round trip</string>
     <string name="remotely_administrating">"[Remote] %1$s"</string>
     <!-- REMOVE -->
@@ -2202,11 +2202,11 @@
     <string name="scan_qr_from_image">Scan from image</string>
     <string name="scan_shared_contact_nfc">Scan Shared Contact NFC</string>
     <string name="scan_shared_contact_qr">Scan Shared Contact QR Code</string>
-    <string name="scanning_bluetooth">Scanningâ€¦</string>
-    <string name="scanning_network">Scanningâ€¦</string>
+    <string name="scanning_bluetooth">Scanning…</string>
+    <string name="scanning_network">Scanning…</string>
     <string name="scroll_to_bottom">Scroll to bottom</string>
     <string name="search_emoji">Search emoji...</string>
-    <string name="search_messages">Search messagesâ€¦</string>
+    <string name="search_messages">Search messages…</string>
     <string name="secondary">Secondary</string>
     <string name="secondary_channel_position_feature">Disabling position on the primary channel allows periodic position broadcasts on the first secondary channel with the position enabled, otherwise manual position request required.</string>
     <string name="secondary_no_telemetry">No periodic telemetry broadcast</string>
@@ -2242,7 +2242,7 @@
     <string name="security_signed_node">Signed node</string>
     <string name="security_signed_node_desc">Verified automatically</string>
     <string name="security_signed_node_help">The radio verified this node's signed broadcasts using its identity key, so its identity is consistent over time, but you have not verified it in person. Every node on firmware 2.8 or later signs its broadcasts.</string>
-    <string name="security_signed_verified">Signed Â· verified</string>
+    <string name="security_signed_verified">Signed · verified</string>
     <string name="security_verified_contact">Verified contact</string>
     <string name="security_verified_contact_help">You verified this node's key in person, by exchanging contact QR codes, so its identity is confirmed. The strongest trust the list shows, and shown at any firmware version.</string>
     <string name="select">Select</string>
@@ -2279,13 +2279,13 @@
     <string name="share_location">Share Location</string>
     <string name="share_location_description">Use your phone GPS to send locations to your node instead of using a hardware GPS on your node.</string>
     <string name="share_qr_subtext">Scan this code with another device's Meshtastic app to add it there.</string>
-    <string name="share_to">Share toâ€¦</string>
+    <string name="share_to">Share to…</string>
     <string name="share_your_location_in_real_time">Share your location in real-time and keep your group coordinated with integrated GPS features.</string>
     <string name="shared_contact_no_public_key">This contact has no public key, so it cannot be imported. A contact without one clears any key your radio already holds for that node. Ask the sender to share it again once their node has exchanged keys.</string>
     <string name="short_name">Short Name</string>
     <!-- SHOW -->
     <string name="show_all_key_title">Encryption Key Meanings</string>
-    <string name="show_all_serial_ports">Show all serial portsâ€¦</string>
+    <string name="show_all_serial_ports">Show all serial ports…</string>
     <string name="show_full_message_timestamps">Show full message timestamps</string>
     <string name="show_full_message_timestamps_summary">Always show the date and time in conversation headers and message actions</string>
     <string name="show_iaq_legend">Show air quality legend</string>
@@ -2306,7 +2306,7 @@
     <string name="signal_survey_export">Export CSV</string>
     <string name="signal_survey_heard_directly">Heard directly here</string>
     <string name="signal_survey_heatmap">Show as heatmap</string>
-    <string name="signal_survey_hud_recording">Recording survey Â· %1$s</string>
+    <string name="signal_survey_hud_recording">Recording survey · %1$s</string>
     <string name="signal_survey_last_reading">Last reading %1$s</string>
     <string name="signal_survey_location_off">Turn on location to log readings</string>
     <string name="signal_survey_location_permission">Allow location access to log readings</string>
@@ -2331,7 +2331,7 @@
     <string name="site_planner_antenna_height_meters">Antenna height (m)</string>
     <string name="site_planner_color_scale">Color palette</string>
     <string name="site_planner_estimate">Estimate coverage</string>
-    <string name="site_planner_estimating">Estimating coverageâ€¦</string>
+    <string name="site_planner_estimating">Estimating coverage…</string>
     <string name="site_planner_failed">Couldn't estimate coverage. The terrain may not have downloaded, so check your connection and try again.</string>
     <string name="site_planner_frequency_mhz">Frequency (MHz)</string>
     <string name="site_planner_invalid_frequency">Enter 30 to 6000 MHz</string>
@@ -2348,7 +2348,7 @@
     <string name="site_planner_section_simulation">Simulation Options</string>
     <string name="site_planner_section_transmitter">Site / Transmitter</string>
     <string name="site_planner_subtitle">Estimate RF coverage for a transmitter</string>
-    <string name="site_planner_terrain_credit">Terrain data Â© Mapterhorn</string>
+    <string name="site_planner_terrain_credit">Terrain data © Mapterhorn</string>
     <string name="site_planner_tx_power_watts">TX power (W)</string>
     <string name="site_planner_use_current_location">Use current location</string>
     <string name="site_planner_use_map_center">Use map center</string>
@@ -2393,10 +2393,10 @@
     <string name="tak_server_enabled_desc">Starts a local TLS server on port 8089 for ATAK connections</string>
     <string name="tak_server_export_data_package_desc">Generate .zip for ATAK to connect to this server</string>
     <string name="tak_server_export_failed">Could not export the TAK data package: the server certificates are unavailable.</string>
-    <string name="tak_server_loading">â€¦</string>
+    <string name="tak_server_loading">…</string>
     <string name="tak_server_mesh_to_cot">Mesh to CoT Converter</string>
     <string name="tak_server_mesh_to_cot_desc">Show Meshtastic nodes on the ATAK map as contacts</string>
-    <string name="tak_server_permission_blocked">The TAK server needs local network access to accept connections, and Android will not ask again. It has been turned off for now â€” turn the permission on in app settings and switch it back on.</string>
+    <string name="tak_server_permission_blocked">The TAK server needs local network access to accept connections, and Android will not ask again. It has been turned off for now — turn the permission on in app settings and switch it back on.</string>
     <string name="tak_server_regenerate_certs">Regenerate Certificates</string>
     <string name="tak_server_regenerate_certs_confirm">Regenerate</string>
     <string name="tak_server_regenerate_certs_desc">Issue a new server and client identity for this install</string>
@@ -2414,10 +2414,10 @@
     <string name="tak_server_status_off">Off</string>
     <string name="tak_server_status_starting">Starting TAK Server</string>
     <string name="tak_server_status_unavailable">Local TAK Server is available in Meshtastic for Android</string>
-    <string name="tak_server_status_waiting">Listening on 127.0.0.1:8089 â€” waiting for ATAK</string>
+    <string name="tak_server_status_waiting">Listening on 127.0.0.1:8089 — waiting for ATAK</string>
     <string name="tak_server_test_card_title">TAK Mesh Test (Debug)</string>
     <string name="tak_server_test_idle">Send all %1$d test fixtures to mesh</string>
-    <string name="tak_server_test_protocol_v1_label">V1 (legacy firmware &lt; 2.8.0 â€” PLI + chat only)</string>
+    <string name="tak_server_test_protocol_v1_label">V1 (legacy firmware &lt; 2.8.0 — PLI + chat only)</string>
     <string name="tak_server_test_protocol_v2_label">V2 (firmware â‰¥ 2.8.0)</string>
     <string name="tak_server_test_result_bytes">%1$dB âœ“</string>
     <string name="tak_server_test_result_expected_drop">Not in v1 schema (expected)</string>
@@ -2425,7 +2425,7 @@
     <string name="tak_server_test_results_v2">%1$d passed, %2$d expected drop, %3$d failed of %4$d/%5$d</string>
     <string name="tak_server_test_run">Run</string>
     <string name="tak_server_test_running">Running: %1$s</string>
-    <string name="tak_server_v1_fallback_notice">Connected node firmware doesn't support full TAK integration â€” only location and chat messages will bridge to ATAK. Markers and other event types need firmware 2.8.0 or newer.</string>
+    <string name="tak_server_v1_fallback_notice">Connected node firmware doesn't support full TAK integration — only location and chat messages will bridge to ATAK. Markers and other event types need firmware 2.8.0 or newer.</string>
     <string name="telemetry">Telemetry</string>
     <string name="telemetry_config">Telemetry Config</string>
     <string name="temperature">Temp</string>
@@ -2488,7 +2488,7 @@
     <!-- TRANSLATION -->
     <string name="translation_download_message">Translating messages requires a one-time language model download (about %1$d MB).</string>
     <string name="translation_download_title">Download translation model?</string>
-    <string name="translation_downloading">Downloading translation modelâ€¦</string>
+    <string name="translation_downloading">Downloading translation model…</string>
     <string name="translation_failed">Unable to translate message</string>
     <string name="translation_model_download_failed">Translation model download failed</string>
     <string name="translation_not_required">Message is already in your language</string>
@@ -2509,7 +2509,7 @@
     <string name="transparent_mode_turn_off">Turn off</string>
     <string name="transparent_mode_turn_on_unconfirmed">The node did not confirm that transparent mode is on.</string>
     <string name="transparent_mode_turned_off">Transparent mode is off. This node works normally again.</string>
-    <string name="transparent_mode_turning_off">Turning off transparent modeâ€¦</string>
+    <string name="transparent_mode_turning_off">Turning off transparent mode…</string>
     <string name="transparent_mode_unconfirmed">The node did not confirm the change. Transparent mode may still be on.</string>
     <string name="transparent_mode_unsupported">This node's firmware does not support transparent mode. The setting was not applied.</string>
     <!-- TRANSPORT -->
@@ -2683,7 +2683,7 @@
     <string name="wear_waiting_first_sync_description">Nodes, channels, and messages appear after synchronization.</string>
     <!-- WEB -->
     <string name="web_bluetooth_unsupported">This browser has no Bluetooth access. Bluetooth works in Chrome, Edge and Opera on Windows, macOS, ChromeOS and Android, and on Linux with Chrome's experimental web platform features flag on.</string>
-    <string name="web_database_asking_other_tab">Asking the other tab to let goâ€¦</string>
+    <string name="web_database_asking_other_tab">Asking the other tab to let go…</string>
     <string name="web_database_busy">Meshtastic is open in another tab. Close that tab and this one continues on its own.</string>
     <string name="web_database_moved">Meshtastic is now open in another tab.</string>
     <string name="web_database_other_tab_silent">The other tab did not answer. Close it, or every other Meshtastic tab, and this one continues on its own.</string>
@@ -2763,9 +2763,9 @@
     <string name="wifi_provision_rescan">Scan again</string>
     <string name="wifi_provision_scan_failed">Failed to scan for Wi-Fi networks: %1$s</string>
     <string name="wifi_provision_scan_networks">Scan for networks</string>
-    <string name="wifi_provision_scanning_ble">Searching for deviceâ€¦</string>
-    <string name="wifi_provision_scanning_wifi">Scanningâ€¦</string>
-    <string name="wifi_provision_sending_credentials">Applying Wi-Fi configurationâ€¦</string>
+    <string name="wifi_provision_scanning_ble">Searching for device…</string>
+    <string name="wifi_provision_scanning_wifi">Scanning…</string>
+    <string name="wifi_provision_sending_credentials">Applying Wi-Fi configuration…</string>
     <string name="wifi_provision_signal_dbm">Signal strength %1$d dBm</string>
     <string name="wifi_provision_signal_strength">%1$d%</string>
     <string name="wifi_provision_ssid_label">Network name (SSID)</string>
@@ -2809,18 +2809,18 @@
     <string name="xr_home_space">Home Space</string>
     <string name="xr_link_blocked">No line of sight</string>
     <string name="xr_link_clear">Clear</string>
-    <string name="xr_link_details">%1$s Â· assumed %2$s MHz Â· estimated antenna heights</string>
+    <string name="xr_link_details">%1$s · assumed %2$s MHz · estimated antenna heights</string>
     <string name="xr_link_marginal">Fresnel zone partly blocked</string>
     <string name="xr_link_title">%1$s â†’ %2$s</string>
     <string name="xr_link_unknown">Elevation unavailable</string>
-    <string name="xr_relay_details">%1$s mast Â· assumed %2$s MHz Â· long-press to move</string>
+    <string name="xr_relay_details">%1$s mast · assumed %2$s MHz · long-press to move</string>
     <string name="xr_relay_title">Relay here sees %1$d of %2$d</string>
     <string name="xr_table_gestures">Tap a surface to place. Pinch to resize, drag to turn. Tap two node labels to check a link; long-press the terrain to plan a relay.</string>
     <string name="xr_terrain_buildings">Buildings</string>
     <string name="xr_terrain_empty">No nodes with a position yet, so there is no area to show.</string>
     <string name="xr_terrain_flat">No terrain data for this area, so the ground is flat.</string>
     <string name="xr_terrain_layer_elevation">Elevation</string>
-    <string name="xr_terrain_loading">Building the terrainâ€¦</string>
+    <string name="xr_terrain_loading">Building the terrain…</string>
     <string name="xr_terrain_map">3D map</string>
     <string name="xr_terrain_on_desk">View on your desk</string>
     <string name="xr_terrain_unavailable">The terrain could not be loaded. Check the connection and try again.</string>
