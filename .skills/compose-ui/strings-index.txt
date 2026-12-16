@@ -2572,6 +2572,12 @@ wear_private_messages
 wear_private_messages_description
 wear_quick_reply
 wear_reply_mic_keys
+wear_send_accepted
+wear_send_failed
+wear_send_no_phone
+wear_send_refused
+wear_send_sending
+wear_send_unconfirmed
 wear_sync_failed
 wear_sync_failed_description
 wear_sync_in_progress

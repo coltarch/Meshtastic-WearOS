@@ -26,6 +26,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import org.meshtastic.core.common.util.safeCatching
+import org.meshtastic.core.model.WearableSendReceipt
+import org.meshtastic.core.model.WearableSendRequest
+import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.core.service.WearableIncomingActionRouter
 import kotlin.time.Duration.Companion.seconds
 
@@ -88,6 +93,10 @@ class WearCompanionSyncStateHolder {
 /** Companion-mode boundary for phone reachability and Wear Message API commands. */
 interface WearDataLayerClient {
     val syncState: StateFlow<WearCompanionSyncState>
+
+    suspend fun findReplyPhone(): String?
+
+    suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt?
 
     suspend fun synchronize()
 
@@ -166,9 +175,31 @@ class PlayServicesWearDataLayerClient(
         false
     }
 
+    override suspend fun findReplyPhone(): String? = safeCatching {
+        withTimeoutOrNull(CONNECTION_TIMEOUT) {
+            val nodes = nodeClient.connectedNodes.await()
+            (nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull())?.id
+        }
+    }
+        .getOrNull()
+
+    override suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt? = safeCatching {
+        withTimeoutOrNull(REPLY_TIMEOUT) {
+            val payload = Json.encodeToString(request).encodeToByteArray()
+            val response = messageClient.sendRequest(nodeId, WearableSendReceipt.PATH, payload).await()
+            val receipt =
+                Json.decodeFromString<WearableSendReceipt>(response.decodeToString(throwOnInvalidSequence = true))
+            receipt.takeIf {
+                it.id == request.id && (it.result != WearableSendResult.ACCEPTED || it.messageUuid != null)
+            }
+        }
+    }
+        .getOrNull()
+
     private companion object {
         val CONNECTION_TIMEOUT = 5.seconds
         val COMMAND_TIMEOUT = 10.seconds
+        val REPLY_TIMEOUT = 15.seconds
         val SYNC_TIMEOUT = 30.seconds
     }
 }

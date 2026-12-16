@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.text.QuickReplySelector
 import org.meshtastic.core.model.WearableChannel
 import org.meshtastic.core.model.WearableMessage
@@ -43,9 +43,11 @@ class ChatViewModel(
     channelRepository: WearableChannelRepository,
     quickReplyRepository: WearableQuickReplyRepository,
     private val dataLayerClient: WearDataLayerClient,
+    private val applicationScope: ApplicationCoroutineScope,
 ) : ViewModel() {
-    private val json = Json
-    private val replyFactory = WearableReplyFactory(repository)
+    private val replies = WearableReplySender(repository, dataLayerClient)
+
+    val sendStatuses = repository.sendStatuses
 
     val messages: StateFlow<List<WearableMessage>> = repository.syncedMessages
     val channels: StateFlow<List<WearableChannel>> = channelRepository.syncedChannels
@@ -59,23 +61,11 @@ class ChatViewModel(
     }
 
     fun sendMessage(contactKey: String, text: String) {
-        val reply = replyFactory.create(contactKey = contactKey, text = text)
-        viewModelScope.launch {
-            try {
-                val replyJson = json.encodeToString(reply)
+        if (text.isNotBlank()) applicationScope.launch { replies.send(contactKey, text) }
+    }
 
-                val path = WearableIncomingActionRouter.PATH_SEND_MESSAGE
-                if (dataLayerClient.sendCommand(path, replyJson.encodeToByteArray())) {
-                    Logger.d { "Wear reply sent through the phone" }
-                } else {
-                    Logger.w { "Wear reply could not be sent through the phone" }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                Logger.w { "Wear reply could not be sent through the phone" }
-            }
-        }
+    fun retrySend(id: String) {
+        applicationScope.launch { replies.retry(id) }
     }
 
     fun openOnPhone(contactKey: String) {

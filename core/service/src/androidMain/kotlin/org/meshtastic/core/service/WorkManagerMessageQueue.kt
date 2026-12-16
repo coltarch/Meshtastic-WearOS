@@ -19,14 +19,15 @@ package org.meshtastic.core.service
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
-import org.meshtastic.core.repository.MeshWorkerManager
 import org.meshtastic.core.repository.MessageQueue
 import org.meshtastic.core.repository.PersistedPacketId
 
-/** Android [MessageQueue] that hands each persisted message to [MeshWorkerManager] for background transmission. */
+/** Android [MessageQueue] that hands each persisted message to WorkManager for background transmission. */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class WorkManagerMessageQueue(private val workerManager: MeshWorkerManager) : MessageQueue {
+class WorkManagerMessageQueue(private val workerManager: AndroidMeshWorkerManager) : MessageQueue {
 
     override suspend fun enqueue(persistedId: PersistedPacketId) = workerManager.enqueueSendMessage(persistedId)
+
+    override suspend fun enqueueConfirmed(persistedId: PersistedPacketId) = workerManager.enqueueAndAwait(persistedId)
 }

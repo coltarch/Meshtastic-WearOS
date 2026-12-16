@@ -367,6 +367,10 @@
                 <data android:pathPrefix="/open_on_phone" />
                 <data android:pathPrefix="/open_node_on_phone" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/send_message/confirmed" />
+            </intent-filter>
         </service>
 
         <receiver android:name="org.meshtastic.core.service.BootCompleteReceiver"

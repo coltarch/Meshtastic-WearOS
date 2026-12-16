@@ -19,6 +19,7 @@
 
 package org.meshtastic.core.service
 
+import android.content.Context
 import android.net.Uri
 import co.touchlab.kermit.Logger
 import com.google.android.gms.wearable.CapabilityClient
@@ -96,7 +97,9 @@ class WearableSyncService(
     private val watchSyncStateHolder: WatchSyncStateHolder,
     dispatchers: CoroutineDispatchers,
     applicationScope: ApplicationCoroutineScope,
+    context: Context,
 ) {
+    private val sendStore by lazy { WearableSendStore(context) }
     private val failureLogger = WearableFailureLogger(Logger.withTag("WearableSyncService"))
     private val serviceJob: Job = SupervisorJob(applicationScope.coroutineContext[Job])
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -197,6 +200,11 @@ class WearableSyncService(
                 .debounce(REPOSITORY_SYNC_DEBOUNCE)
                 .collect { repositoryInvalidations.trySend(Unit) }
         }
+    }
+
+    internal fun onWatchSendAccepted() {
+        start()
+        repositoryInvalidations.trySend(Unit)
     }
 
     /** Requests a full sync, optionally targeted to the Wear node that requested it. */
@@ -436,6 +444,9 @@ class WearableSyncService(
                             (contactNode?.user?.short_name ?: UNKNOWN_SHORT_NAME)
                     }
 
+                val watchSend = if (message.fromLocal) sendStore.requestForRow(myNodeNum ?: 0, message.uuid) else null
+                if (watchSend?.second == false && message.status == MessageStatus.QUEUED) return@mapNotNull null
+
                 WearableMessage(
                     uuid = message.uuid,
                     contactKey = contactKeyValue,
@@ -447,6 +458,7 @@ class WearableSyncService(
                     address = address.takeUnless { isBroadcast },
                     channelIndex = contactKey.channel,
                     status = message.status ?: MessageStatus.RECEIVED,
+                    sendRequestId = watchSend?.first,
                 )
             }
     }

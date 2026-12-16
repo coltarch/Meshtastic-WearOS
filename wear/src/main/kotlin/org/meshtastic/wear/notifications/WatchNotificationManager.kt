@@ -30,6 +30,8 @@ import org.meshtastic.wear.presentation.MainActivity
 
 /** The extra a notification's tap carries; the conversation the notification belongs to. */
 const val EXTRA_CONTACT_KEY = "extra_contact_key"
+internal const val EXTRA_SEND_REQUEST_ID = "extra_send_request_id"
+internal const val RETRY_REPLY_ACTION = "org.meshtastic.wear.RETRY_REPLY"
 
 /**
  * The reply action's `RemoteInput` key — deliberately the one the in-app "Reply (Mic / Keys)" button already uses, so a
@@ -73,6 +75,28 @@ class WatchNotificationManager(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id, notification)
     }
 
+    fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        ensureChannel()
+        val intent =
+            Intent(context, WatchReplyService::class.java)
+                .setAction(RETRY_REPLY_ACTION)
+                .putExtra(EXTRA_CONTACT_KEY, contactKey)
+                .putExtra(EXTRA_SEND_REQUEST_ID, requestId)
+        val retry = PendingIntent.getService(context, requestId.hashCode(), intent, PENDING_INTENT_FLAGS)
+        val notification =
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(drawable.meshtastic_ic_notification)
+                .setContentTitle(description)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(description))
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(openIntent(contactKey))
+                .addAction(REPLY_ICON, retryLabel, retry)
+                .build()
+        NotificationManagerCompat.from(context).notify(contactKey.hashCode(), notification)
+    }
+
     /** Clears the conversation's notification, whether the reply succeeded or the user dismissed it. */
     fun cancel(contactKey: String) {
         NotificationManagerCompat.from(context).cancel(contactKey.hashCode())
@@ -99,7 +123,7 @@ class WatchNotificationManager(private val context: Context) {
         context,
         contactKey.hashCode(),
         Intent(context, WatchReplyService::class.java).putExtra(EXTRA_CONTACT_KEY, contactKey),
-        PENDING_INTENT_FLAGS,
+        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     private companion object {

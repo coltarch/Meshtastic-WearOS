@@ -31,6 +31,7 @@ import org.meshtastic.core.repository.HomoglyphPrefs
 import org.meshtastic.core.repository.MessageQueue
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.PacketRepository
+import org.meshtastic.core.repository.PersistedPacketId
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.repository.TransparentModeController
@@ -54,6 +55,13 @@ interface SendMessageUseCase {
         text: String,
         contactKey: String = "0${NodeAddress.ID_BROADCAST}",
         replyId: Int? = null,
+    ): SendMessageOutcome
+
+    /** Records the saved row before scheduling it so a watch retry can reuse the same row. */
+    suspend fun sendFromWatch(
+        text: String,
+        contactKey: String,
+        onSaved: (PersistedPacketId) -> Unit,
     ): SendMessageOutcome
 
     /**
@@ -100,8 +108,24 @@ class SendMessageUseCaseImpl(
      * @param contactKey The identifier of the target contact or channel (e.g., "0!ffffffff" for broadcast).
      * @param replyId Optional ID of a message being replied to.
      */
+    override suspend operator fun invoke(text: String, contactKey: String, replyId: Int?): SendMessageOutcome =
+        send(text, contactKey, replyId)
+
+    override suspend fun sendFromWatch(
+        text: String,
+        contactKey: String,
+        onSaved: (PersistedPacketId) -> Unit,
+    ): SendMessageOutcome =
+        send(text, contactKey, replyId = null, onSaved = onSaved, enqueue = messageQueue::enqueueConfirmed)
+
     @Suppress("NestedBlockDepth", "LongMethod", "CyclomaticComplexMethod")
-    override suspend operator fun invoke(text: String, contactKey: String, replyId: Int?): SendMessageOutcome {
+    private suspend fun send(
+        text: String,
+        contactKey: String,
+        replyId: Int?,
+        onSaved: (PersistedPacketId) -> Unit = {},
+        enqueue: suspend (PersistedPacketId) -> Unit = messageQueue::enqueue,
+    ): SendMessageOutcome {
         val parsedKey = ContactKey(contactKey)
         refusalFor(parsedKey)?.let {
             return it
@@ -141,8 +165,10 @@ class SendMessageUseCaseImpl(
                     receivedTime = nowMillis,
                 )
 
+            onSaved(persistedId)
+
             // Enqueue for durable transmission via the platform-specific queue
-            messageQueue.enqueue(persistedId)
+            enqueue(persistedId)
             // Reported here rather than at transmission: the queue worker can run long after the RUM
             // session ended, and re-runs the send on retry.
             analytics.trackAction(

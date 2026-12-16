@@ -22,4 +22,7 @@ package org.meshtastic.core.repository
  */
 interface MessageQueue {
     suspend fun enqueue(persistedId: PersistedPacketId)
+
+    /** Waits for scheduling to complete if the platform queue exposes separate confirmation. */
+    suspend fun enqueueConfirmed(persistedId: PersistedPacketId) = enqueue(persistedId)
 }

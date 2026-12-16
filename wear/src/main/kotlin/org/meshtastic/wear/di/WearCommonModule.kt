@@ -16,12 +16,17 @@
  */
 package org.meshtastic.wear.di
 
+import android.app.Application
+import android.content.Context
+import kotlinx.serialization.json.Json
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.presentation.SettingsViewModel
+import org.meshtastic.wear.presentation.model.PendingWatchReply
 import org.meshtastic.wear.presentation.model.WearableChannelRepository
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
@@ -32,7 +37,18 @@ import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 internal fun wearCommonModule(): Module = module {
     single { WearStartupState() }
     single { WearableNodeRepository() }
-    single { WearableMessageRepository() }
+    single {
+        val preferences = get<Application>().getSharedPreferences("watch_outbox", Context.MODE_PRIVATE)
+        val json = Json { ignoreUnknownKeys = true }
+        val replies = safeCatching {
+            preferences.getString("replies", null)?.let { json.decodeFromString<List<PendingWatchReply>>(it) }
+        }
+            .getOrNull()
+            .orEmpty()
+        WearableMessageRepository(replies) { pending ->
+            preferences.edit().putString("replies", json.encodeToString(pending)).apply()
+        }
+    }
     single { WearableChannelRepository() }
     single { WearableQuickReplyRepository() }
     single { WearableRadioStatusRepository() }
