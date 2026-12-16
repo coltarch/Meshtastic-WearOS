@@ -21,6 +21,7 @@ import android.net.Uri
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
@@ -64,7 +65,7 @@ class GmsWearableClients(context: Context) : WearableClients {
         capability: String,
     ): Task<Boolean> = capabilityClient.removeListener(listener, capability)
 
-    override fun deleteDataItems(uri: Uri): Task<Int> = dataClient.deleteDataItems(uri)
+    override fun deleteDataItems(uri: Uri): Task<Int> = dataClient.deleteDataItems(uri, DataClient.FILTER_LITERAL)
 
     override fun putDataItem(request: PutDataRequest): Task<DataItem> = dataClient.putDataItem(request)
 

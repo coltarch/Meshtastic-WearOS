@@ -106,6 +106,11 @@ internal fun ConnectionSection(state: WatchConnectionUiState, connectivityEnable
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text = stringResource(Res.string.watch_connection_section), style = MaterialTheme.typography.titleMedium)
         WatchConnectionCard(state)
+        if (state.error == WatchConnectionError.CleanupFailed && !connectivityEnabled) {
+            Button(onClick = onSyncNow, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.watch_sync_retry))
+            }
+        }
         AnimatedVisibility(visible = connectivityEnabled) {
             ManualSyncCard(state = state, onSyncNow = onSyncNow)
         }
@@ -229,7 +234,11 @@ private fun ManualSyncCard(state: WatchConnectionUiState, onSyncNow: () -> Unit)
                 }
             }
 
-            Button(onClick = onSyncNow, modifier = Modifier.fillMaxWidth(), enabled = state.canSync) {
+            Button(
+                onClick = onSyncNow,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state.canSync || state.error == WatchConnectionError.CleanupFailed,
+            ) {
                 Icon(imageVector = MeshtasticIcons.Refresh, contentDescription = null)
                 Text(
                     text =

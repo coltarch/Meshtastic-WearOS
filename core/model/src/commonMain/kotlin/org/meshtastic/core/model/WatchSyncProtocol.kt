@@ -26,9 +26,11 @@ object WatchSyncPaths {
     const val QUICK_REPLIES = "/quick_replies"
     const val RADIO_STATUS = "/radio_status"
     const val CLEAR_CATEGORY = "/clear_sync_category"
+    const val CATEGORY_REVOCATION = "/watch_sync_revoked/"
     const val SYNC_STARTED = "/sync_started"
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
+    const val TIMESTAMP_KEY = "timestamp"
 }
 
 /** Independently clearable phone-to-watch synchronization categories. */
@@ -39,6 +41,10 @@ enum class WatchSyncCategory(val dataPath: String) {
     RecentMessages(WatchSyncPaths.MESSAGES),
     QuickReplies(WatchSyncPaths.QUICK_REPLIES),
     RadioStatus(WatchSyncPaths.RADIO_STATUS),
+    ;
+
+    val revocationPath: String
+        get() = WatchSyncPaths.CATEGORY_REVOCATION + dataPath.removePrefix("/")
 }
 
 /** Privacy-bounded snapshot of the connected radio and its locally reported telemetry. */

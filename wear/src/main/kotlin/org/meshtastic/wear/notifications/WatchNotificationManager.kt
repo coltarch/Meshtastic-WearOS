@@ -78,6 +78,20 @@ class WatchNotificationManager(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(contactKey.hashCode())
     }
 
+    /** Removes message previews and suggested replies already posted to the notification shade. */
+    fun cancelSyncedMessages(withQuickRepliesOnly: Boolean = false) {
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        manager.activeNotifications
+            .filter { it.notification.channelId == CHANNEL_ID }
+            .filter { active ->
+                !withQuickRepliesOnly ||
+                    active.notification.actions.orEmpty().any { action ->
+                        action.remoteInputs.orEmpty().any { !it.choices.isNullOrEmpty() }
+                    }
+            }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
+
     private fun ensureChannel() {
         val manager = NotificationManagerCompat.from(context)
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return

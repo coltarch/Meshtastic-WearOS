@@ -35,7 +35,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,6 +74,7 @@ import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncStage
 import org.meshtastic.core.repository.WatchSyncStateHolder
 import org.meshtastic.core.repository.toSyncPlan
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import com.google.android.gms.wearable.Node as DataLayerNode
@@ -147,27 +147,29 @@ class WearableSyncService(
         }
 
         scope.launch {
-            repositoryInvalidations.receiveAsFlow().collectLatest {
-                syncMutex.withLock { synchronizeConnectedWatch(reportDisconnectedAsError = false) }
+            repositoryInvalidations.receiveAsFlow().collect {
+                if (watchPrefs.watchConnectivityEnabled.value) {
+                    syncMutex.withLock { synchronizeConnectedWatch(reportDisconnectedAsError = false) }
+                } else {
+                    clearWatchDataOnDisconnect()
+                }
             }
         }
 
         scope.launch {
             manualSyncRequests.receiveAsFlow().collect {
-                syncMutex.withLock { synchronizeConnectedWatch(reportDisconnectedAsError = true) }
+                if (watchPrefs.watchConnectivityEnabled.value) {
+                    syncMutex.withLock { synchronizeConnectedWatch(reportDisconnectedAsError = true) }
+                } else {
+                    clearWatchDataOnDisconnect()
+                }
             }
         }
 
         scope.launch {
             combine(watchPrefs.watchConnectivityEnabled, watchPrefs.syncPreferences, ::Pair)
                 .distinctUntilChanged()
-                .collectLatest { (connectivityEnabled, _) ->
-                    if (connectivityEnabled) {
-                        repositoryInvalidations.trySend(Unit)
-                    } else {
-                        clearWatchDataOnDisconnect()
-                    }
-                }
+                .collect { repositoryInvalidations.trySend(Unit) }
         }
 
         scope.launch { watchPrefs.syncRequest.drop(1).collect { manualSyncRequests.trySend(Unit) } }
@@ -195,7 +197,7 @@ class WearableSyncService(
                     if (invalidations.isEmpty()) emptyFlow() else merge(*invalidations.toTypedArray())
                 }
                 .debounce(REPOSITORY_SYNC_DEBOUNCE)
-                .collect { repositoryInvalidations.trySend(Unit) }
+                .collect { if (watchPrefs.watchConnectivityEnabled.value) repositoryInvalidations.trySend(Unit) }
         }
     }
 
@@ -247,11 +249,32 @@ class WearableSyncService(
         }
 
         val preferences = watchPrefs.syncPreferences.value
+        val syncPlan = preferences.toSyncPlan()
         watchSyncStateHolder.checkingConnection()
+        val categoriesCleared = clearStoredCategories(syncPlan.disabledCategories)
+        // The node snapshot also carries radio telemetry when both categories are enabled.
+        val nodesSanitized =
+            if (preferences.syncNodes && !preferences.syncRadioStatus) {
+                val nodes =
+                    createWearableNodes(nodeRepository.nodeDBbyNum.value, nodeRepository.ourNodeInfo.value?.num, false)
+                putSnapshot(
+                    snapshot(WatchSyncCategory.Nodes.dataPath, KEY_NODES, json.encodeToString(nodes)),
+                    SYNC_TIMEOUT,
+                )
+            } else {
+                true
+            }
         val reachableNodes =
             clients.findReachableWatchNodes(targetNodeId, retryWhileSearching = reportDisconnectedAsError).onFailure {
                 failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
             }
+        if (!categoriesCleared || !nodesSanitized) {
+            val nodeIds = reachableNodes.getOrNull().orEmpty().map { it.id }
+            sendCategoryClears(syncPlan.disabledCategories, nodeIds)
+            sendSyncStatus(WatchSyncPaths.SYNC_FAILED, nodeIds)
+            watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
+            return
+        }
         if (reachableNodes.isFailure) {
             watchSyncStateHolder.syncFailed(WatchConnectionError.WearServicesUnavailable)
             targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it)) }
@@ -271,11 +294,10 @@ class WearableSyncService(
         watchSyncStateHolder.connectionVerified(targetNodes.map { it.displayName })
         val targetNodeIds = targetNodes.map { it.id }
 
-        val syncPlan = preferences.toSyncPlan()
         if (!preferences.hasEnabledCategory) {
             val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds)
-            val allClearsSent = clearDisabledCategories(syncPlan.disabledCategories, targetNodeIds)
-            if (startSent && allClearsSent) {
+            sendCategoryClears(syncPlan.disabledCategories, targetNodeIds)
+            if (startSent) {
                 val completedAtMillis = nowMillis
                 if (sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds)) {
                     watchSyncStateHolder.syncSucceeded(completedAtMillis)
@@ -297,14 +319,11 @@ class WearableSyncService(
         val myNodeNum = nodeRepository.ourNodeInfo.value?.num
         var completedStages = 0
         var allPayloadsSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds)
-        allPayloadsSent = clearDisabledCategories(syncPlan.disabledCategories, targetNodeIds) && allPayloadsSent
+        sendCategoryClears(syncPlan.disabledCategories, targetNodeIds)
 
         if (preferences.syncNodes) {
             watchSyncStateHolder.syncing(WatchSyncStage.Nodes, completedStages, totalStages)
-            val wearableNodes =
-                nodesMap.values
-                    .filter { it.num != myNodeNum }
-                    .map { it.toWearableNode(includeRadioStatus = preferences.syncRadioStatus) }
+            val wearableNodes = createWearableNodes(nodesMap, myNodeNum, preferences.syncRadioStatus)
             allPayloadsSent =
                 sendPayload(
                     WatchSyncCategory.Nodes.dataPath,
@@ -389,13 +408,17 @@ class WearableSyncService(
     }
 
     private fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
-        if (!watchPrefs.watchConnectivityEnabled.value) return
         val reachableNodes = capabilityInfo.nodes.toList()
-        watchSyncStateHolder.reachableWatchesChanged(reachableNodes.map { it.displayName })
+        if (watchPrefs.watchConnectivityEnabled.value) {
+            watchSyncStateHolder.reachableWatchesChanged(reachableNodes.map { it.displayName })
+        }
         if (reachableNodes.isNotEmpty()) {
             repositoryInvalidations.trySend(Unit)
         }
     }
+
+    private fun createWearableNodes(nodes: Map<Int, Node>, localNodeNum: Int?, includeRadioStatus: Boolean) =
+        nodes.values.filter { it.num != localNodeNum }.map { it.toWearableNode(includeRadioStatus) }
 
     private suspend fun createWearableChannels(): List<WearableChannel> {
         val channelSet = radioConfigRepository.channelSetFlow.first()
@@ -451,17 +474,18 @@ class WearableSyncService(
             }
     }
 
-    /** Clears every category on reachable watches and ends the sync when connectivity is turned off. */
+    /** Deletes stored snapshots and clears the cache on reachable watches when connectivity is turned off. */
     private suspend fun clearWatchDataOnDisconnect() {
         syncMutex.withLock {
+            if (watchPrefs.watchConnectivityEnabled.value) return
+            val dataCleared = clearWatchDataWithRetry()
             val reachableNodes =
                 clients.findReachableWatchNodes(null, retryWhileSearching = false).onFailure {
                     failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
                 }
 
             val targetNodeIds = reachableNodes.getOrNull()?.map { it.id }.orEmpty()
-            val dataCleared =
-                reachableNodes.isSuccess && (targetNodeIds.isEmpty() || clearWatchDataWithRetry(targetNodeIds))
+            sendCategoryClears(WatchSyncCategory.entries, targetNodeIds)
             if (targetNodeIds.isNotEmpty()) sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds)
             if (dataCleared) {
                 watchSyncStateHolder.disconnected()
@@ -471,40 +495,48 @@ class WearableSyncService(
         }
     }
 
-    private suspend fun clearWatchDataWithRetry(targetNodeIds: List<String>): Boolean {
+    private suspend fun clearWatchDataWithRetry(): Boolean {
         val categories = WatchSyncCategory.entries
-        if (clearDisabledCategories(categories, targetNodeIds)) return true
+        if (clearStoredCategories(categories)) return true
         delay(CLEANUP_RETRY_DELAY)
-        return clearDisabledCategories(categories, targetNodeIds)
+        return clearStoredCategories(categories)
     }
 
-    private suspend fun clearDisabledCategories(
-        disabledCategories: List<WatchSyncCategory>,
-        targetNodeIds: List<String>,
-    ): Boolean = disabledCategories
+    private suspend fun clearStoredCategories(disabledCategories: List<WatchSyncCategory>): Boolean = disabledCategories
         .map { category ->
-            val uri = Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).path(category.dataPath).build()
+            val revoked =
+                putSnapshot(
+                    PutDataMapRequest.create(category.revocationPath).apply {
+                        dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+                    },
+                )
+            val uri =
+                Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).authority("*").path(category.dataPath).build()
             val dataCleared = safeCatching {
                 clients.deleteDataItems(uri).awaitOrThrow(COMMAND_TIMEOUT, "Data Layer delete timed out")
             }
                 .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
                 .isSuccess
-            val command = json.encodeToString(category).encodeToByteArray()
-            val commandSent =
-                targetNodeIds
-                    .map { nodeId ->
-                        safeCatching {
-                            clients
-                                .sendMessage(nodeId, WatchSyncPaths.CLEAR_CATEGORY, command)
-                                .awaitOrThrow(COMMAND_TIMEOUT, "Clear-category command timed out")
-                        }
-                            .onFailure { failureLogger.log(WearableFailureLog.MessageSynchronization, it) }
-                            .isSuccess
-                    }
-                    .all { it }
-            dataCleared && commandSent
+            revoked && dataCleared
         }
         .all { it }
+
+    /**
+     * Live commands support older watches. Queuing these messages does not confirm that the watch cleared its cache.
+     */
+    private suspend fun sendCategoryClears(categories: List<WatchSyncCategory>, targetNodeIds: List<String>) {
+        for (category in categories) {
+            val command = json.encodeToString(category).encodeToByteArray()
+            for (nodeId in targetNodeIds) {
+                safeCatching {
+                    clients
+                        .sendMessage(nodeId, WatchSyncPaths.CLEAR_CATEGORY, command)
+                        .awaitOrThrow(COMMAND_TIMEOUT, "Clear-category command timed out")
+                }
+                    .onFailure { failureLogger.log(WearableFailureLog.MessageSynchronization, it) }
+            }
+        }
+    }
 
     private suspend fun sendPayload(
         path: String,
@@ -512,20 +544,7 @@ class WearableSyncService(
         payload: String,
         targetNodeIds: List<String>,
     ): Boolean {
-        val dataRequest =
-            PutDataMapRequest.create(path)
-                .apply {
-                    dataMap.putString(dataKey, payload)
-                    dataMap.putLong(KEY_TIMESTAMP, nowMillis)
-                }
-                .asPutDataRequest()
-                .setUrgent()
-
-        val dataSent = safeCatching {
-            clients.putDataItem(dataRequest).awaitOrThrow(SYNC_TIMEOUT, "Data item send timed out")
-        }
-            .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
-            .isSuccess
+        val dataSent = putSnapshot(snapshot(path, dataKey, payload), SYNC_TIMEOUT)
 
         val bytes = payload.encodeToByteArray()
         val messagesSent =
@@ -542,6 +561,21 @@ class WearableSyncService(
                 .all { it }
         return dataSent && messagesSent
     }
+
+    private fun snapshot(path: String, key: String, payload: String): PutDataMapRequest =
+        PutDataMapRequest.create(path).apply {
+            dataMap.putString(key, payload)
+            dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+        }
+
+    private suspend fun putSnapshot(request: PutDataMapRequest, timeout: Duration = COMMAND_TIMEOUT): Boolean =
+        safeCatching {
+            clients
+                .putDataItem(request.asPutDataRequest().setUrgent())
+                .awaitOrThrow(timeout, "Data item send timed out")
+        }
+            .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
+            .isSuccess
 
     private suspend fun sendSyncStatus(path: String, targetNodeIds: List<String>): Boolean = targetNodeIds
         .map { nodeId ->
@@ -561,7 +595,6 @@ class WearableSyncService(
         private const val KEY_CHANNELS = "channels_json"
         private const val KEY_QUICK_REPLIES = "quick_replies_json"
         private const val KEY_RADIO_STATUS = "radio_status_json"
-        private const val KEY_TIMESTAMP = "timestamp"
         private const val UNKNOWN_SHORT_NAME = "??"
         private val CLEANUP_RETRY_DELAY = 1.seconds
         private val REPOSITORY_SYNC_DEBOUNCE = 750.milliseconds

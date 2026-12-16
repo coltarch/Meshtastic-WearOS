@@ -42,6 +42,7 @@ import org.meshtastic.core.resources.watch_sync_enabled_label
 import org.meshtastic.core.resources.watch_sync_messages_label
 import org.meshtastic.core.resources.watch_sync_nodes_label
 import org.meshtastic.core.resources.watch_sync_now_label
+import org.meshtastic.core.resources.watch_sync_retry
 import org.meshtastic.core.testing.FakeWatchPrefs
 import org.meshtastic.core.ui.theme.AppTheme
 import kotlin.test.AfterTest
@@ -85,7 +86,7 @@ class WatchConfigurationScreenTest {
     }
 
     @Test
-    fun `failed watch cleanup is visible while connectivity is off`() = runComposeUiTest {
+    fun `failed watch cleanup can be retried while connectivity is off`() = runComposeUiTest {
         val watchPrefs = FakeWatchPrefs().apply { setWatchConnectivityEnabled(false) }
         val stateHolder = WatchSyncStateHolder().apply { syncFailed(WatchConnectionError.CleanupFailed) }
         val viewModel = WatchViewModel(watchPrefs, stateHolder)
@@ -93,6 +94,10 @@ class WatchConfigurationScreenTest {
 
         onNodeWithText(getString(Res.string.watch_sync_cleanup_failed)).assertExists()
         onNodeWithText(getString(Res.string.watch_sync_now_label)).assertDoesNotExist()
+        onNodeWithText(getString(Res.string.watch_sync_retry)).performClick()
+
+        assertEquals(1L, watchPrefs.syncRequest.value)
+        assertFalse(watchPrefs.watchConnectivityEnabled.value)
     }
 
     @Test
