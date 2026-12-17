@@ -17,6 +17,7 @@
 package org.meshtastic.core.service
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import co.touchlab.kermit.Logger
@@ -26,10 +27,14 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.meshtastic.core.common.di.ServiceScope
 import org.meshtastic.core.common.di.graphAccessor
+import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncPaths
+import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
@@ -96,13 +101,50 @@ class PhoneWearableListenerService : WearableListenerService() {
 
     private fun encode(receipt: WearableSendReceipt): ByteArray = Json.encodeToString(receipt).encodeToByteArray()
 
+    @Suppress("ReturnCount") // Reject malformed acknowledgments before routing ordinary commands.
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        if (messageEvent.path == WatchSyncPaths.VERSIONED_ACK) {
+            val source = messageEvent.sourceNodeId
+            val ack =
+                try {
+                    Json.decodeFromString<WatchSyncRevocation>(messageEvent.data.decodeToString())
+                } catch (_: IllegalArgumentException) {
+                    return
+                }
+            if (source.isEmpty() || ack.version < 0) return
+            serviceScope.launch {
+                val settings = accessors.watchPrefs.syncPrivacy.first()
+                val enabled =
+                    when (ack.category) {
+                        WatchSyncCategory.Nodes -> settings.preferences.syncNodes
+                        WatchSyncCategory.Channels -> settings.preferences.syncChannels
+                        WatchSyncCategory.RecentMessages -> settings.preferences.syncRecentMessages
+                        WatchSyncCategory.QuickReplies -> settings.preferences.syncQuickReplies
+                        WatchSyncCategory.RadioStatus -> settings.preferences.syncRadioStatus
+                    }
+                val revoked =
+                    settings.pendingRevocations[ack.category]
+                        ?: (if (!settings.connectivityEnabled || !enabled) settings.versions[ack.category] else null)
+                        ?: return@launch
+                if (ack.version > revoked) return@launch
+                val prefs = getSharedPreferences("watch_revocation_acks", Context.MODE_PRIVATE)
+                val key = "$source:${ack.category.name}"
+                synchronized(ackLock) {
+                    if (ack.version > prefs.getLong(key, -1L)) prefs.edit().putLong(key, ack.version).commit()
+                }
+            }
+            return
+        }
         syncService.start()
         if (!syncService.connectivityAllowed) {
             Logger.d { "Ignored wearable command while watch connectivity is off" }
         } else {
             handleEnabledMessage(messageEvent)
         }
+    }
+
+    private companion object {
+        val ackLock = Any()
     }
 
     private fun handleEnabledMessage(messageEvent: MessageEvent) {

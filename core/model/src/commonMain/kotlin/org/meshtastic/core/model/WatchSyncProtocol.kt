@@ -30,6 +30,7 @@ object WatchSyncPaths {
     const val SNAPSHOT_PREFIX = "/watch_sync/v1/snapshot/"
     const val VERSIONED_PAYLOAD = "/watch_sync/v1/payload"
     const val VERSIONED_CLEAR = "/watch_sync/v1/clear"
+    const val VERSIONED_ACK = "/watch_sync/v1/ack"
     const val VERSIONED_REVOCATION_PREFIX = "/watch_sync/v1/revocation/"
     const val SYNC_STARTED = "/sync_started"
     const val SYNC_COMPLETED = "/sync_completed"

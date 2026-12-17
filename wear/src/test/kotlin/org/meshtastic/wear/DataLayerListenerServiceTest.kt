@@ -19,14 +19,18 @@
 package org.meshtastic.wear
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataItemAsset
 import com.google.android.gms.wearable.DataMap
+import com.google.android.gms.wearable.MessageEvent
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +41,10 @@ import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncPaths
+import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.repository.WearOperatingMode
+import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.robolectric.Robolectric
@@ -56,6 +63,166 @@ class DataLayerListenerServiceTest {
     fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = verifyQuickReplyEvents(deleteBeforeStartup = false)
 
     @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(deleteBeforeStartup = true)
+
+    @Test
+    fun versionedRevocationClearsAndRejectsLegacyAfterRestart() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        val replies = WearableQuickReplyRepository().apply { updateReplies(listOf("secret")) }
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { replies }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        val category = WatchSyncCategory.QuickReplies
+        val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
+        try {
+            val buffer = TestEventBuffer()
+            buffer.events = listOf(quickReplyEvent(buffer, category.versionedRevocationPath(4), 4, version = 4))
+            controller.get().onDataChanged(buffer)
+            runCurrent()
+            assertEquals(emptyList(), replies.replies.value)
+            controller.destroy()
+            val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
+            try {
+                val delayed = TestEventBuffer()
+                delayed.events = listOf(quickReplyEvent(delayed, category.dataPath, 100))
+                restarted.get().onDataChanged(delayed)
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+            } finally {
+                restarted.destroy()
+            }
+        } finally {
+            app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun reconnectReconcilesRevocationBeforeSnapshotsAndRetriesAcknowledgment() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        val replies = WearableQuickReplyRepository().apply { updateReplies(listOf("secret")) }
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { replies }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        val category = WatchSyncCategory.QuickReplies
+        val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
+        val service = controller.get()
+        val acknowledgments = mutableListOf<WatchSyncRevocation>()
+        var attempts = 0
+        var cleanupAttempts = 0
+        val clearCategory = service.clearSynchronizedCategory
+        service.clearSynchronizedCategory = {
+            cleanupAttempts++
+            if (cleanupAttempts == 1) error("cleanup failed")
+            clearCategory(it)
+        }
+        service.readRevocations = { listOf(Triple(category, 4, "phone")) }
+        service.sendAcknowledgment = { source, data ->
+            assertEquals("phone", source)
+            attempts++
+            if (attempts == 1) error("offline")
+            acknowledgments.add(Json.decodeFromString(data.decodeToString()))
+        }
+        try {
+            service.readRevocations = { error("offline") }
+            val offline = TestEventBuffer()
+            offline.events = listOf(quickReplyEvent(offline, category.snapshotPath(3), 0, version = 3))
+            service.onDataChanged(offline)
+            runCurrent()
+            assertEquals(listOf("secret"), replies.replies.value)
+            service.readRevocations = { listOf(Triple(category, 4, "phone")) }
+            val stale = TestEventBuffer()
+            stale.events = listOf(quickReplyEvent(stale, category.snapshotPath(3), 1, version = 3))
+            service.onDataChanged(stale)
+            runCurrent()
+            assertEquals(listOf("secret"), replies.replies.value)
+            assertEquals(0, attempts)
+            val retry = TestEventBuffer()
+            retry.events = listOf(quickReplyEvent(retry, category.snapshotPath(3), 1, version = 3))
+            service.onDataChanged(retry)
+            runCurrent()
+            assertEquals(emptyList(), replies.replies.value)
+            assertEquals(1, attempts)
+            val renewed = TestEventBuffer()
+            renewed.events = listOf(quickReplyEvent(renewed, category.snapshotPath(5), 2, version = 5))
+            service.onDataChanged(renewed)
+            runCurrent()
+            assertEquals(listOf("Hello"), replies.replies.value)
+            assertEquals(listOf(WatchSyncRevocation(category, 4)), acknowledgments)
+            val livePayload = Json.encodeToString(WatchSyncPayload(category, 3, "[\"stale\"]")).encodeToByteArray()
+            service.onMessageReceived(
+                object : MessageEvent {
+                    override fun getRequestId() = 1
+
+                    override fun getPath() = WatchSyncPaths.VERSIONED_PAYLOAD
+
+                    override fun getSourceNodeId() = "phone"
+
+                    override fun getData() = livePayload
+                },
+            )
+            runCurrent()
+            assertEquals(listOf("Hello"), replies.replies.value)
+            val malformed = Json.encodeToString(WatchSyncPayload(category, 8, "invalid")).encodeToByteArray()
+            service.onMessageReceived(
+                object : MessageEvent {
+                    override fun getRequestId() = 2
+
+                    override fun getPath() = WatchSyncPaths.VERSIONED_PAYLOAD
+
+                    override fun getSourceNodeId() = "phone"
+
+                    override fun getData() = malformed
+                },
+            )
+            runCurrent()
+            val clear = Json.encodeToString(WatchSyncRevocation(category, 5)).encodeToByteArray()
+            service.onMessageReceived(
+                object : MessageEvent {
+                    override fun getRequestId() = 3
+
+                    override fun getPath() = WatchSyncPaths.VERSIONED_CLEAR
+
+                    override fun getSourceNodeId() = "phone"
+
+                    override fun getData() = clear
+                },
+            )
+            runCurrent()
+            assertEquals(emptyList(), replies.replies.value)
+        } finally {
+            controller.destroy()
+            app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
 
     private fun verifyQuickReplyEvents(deleteBeforeStartup: Boolean) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -125,6 +292,7 @@ class DataLayerListenerServiceTest {
         path: String,
         timestamp: Long,
         type: Int = DataEvent.TYPE_CHANGED,
+        version: Long? = null,
     ): DataEvent = object : DataEvent {
         override fun getType(): Int = type
 
@@ -136,7 +304,13 @@ class DataLayerListenerServiceTest {
                 return DataMap()
                     .apply {
                         putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
-                        if (path == WatchSyncPaths.QUICK_REPLIES) putString("quick_replies_json", "[\"Hello\"]")
+                        version?.let { putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, it) }
+                        if (
+                            path == WatchSyncPaths.QUICK_REPLIES ||
+                            path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)
+                        ) {
+                            putString("quick_replies_json", "[\"Hello\"]")
+                        }
                     }
                     .toByteArray()
             }
