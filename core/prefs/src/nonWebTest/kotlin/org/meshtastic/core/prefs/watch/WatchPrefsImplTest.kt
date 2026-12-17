@@ -18,9 +18,15 @@ package org.meshtastic.core.prefs.watch
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import okio.Path
@@ -34,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -78,6 +85,72 @@ class WatchPrefsImplTest {
         assertEquals(WatchSyncPreferences(), prefs.syncPreferences.value)
         assertFalse(prefs.highContrastModeEnabled.value)
         assertEquals(0L, prefs.syncRequest.value)
+    }
+
+    @Test
+    fun `privacy snapshot reads persisted connectivity and categories together`() = testScope.runTest {
+        dataStore.edit {
+            it[WatchPrefsImpl.KEY_WATCH_CONNECTIVITY] = false
+            it[WatchPrefsImpl.KEY_SYNC_NODES] = false
+            it[WatchPrefsImpl.KEY_SYNC_MESSAGES] = false
+        }
+        val privacy = prefs.syncPrivacy.first()
+        assertFalse(privacy.connectivityEnabled)
+        assertFalse(privacy.preferences.syncNodes)
+        assertFalse(privacy.preferences.syncRecentMessages)
+        assertTrue(privacy.preferences.syncChannels)
+    }
+
+    @Test
+    fun `read failures do not escape eager collectors and privacy recovers`() = testScope.runTest {
+        var failing = true
+        val failingStore =
+            object : WatchDataStore by dataStore {
+                override val data = flow {
+                    if (failing) throw IllegalStateException("read failed")
+                    emitAll(dataStore.data)
+                }
+            }
+        val recoveringPrefs = WatchPrefsImpl(failingStore, backgroundScope)
+        runCurrent()
+        assertFailsWith<IllegalStateException> { recoveringPrefs.syncPrivacy.first() }
+        failing = false
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(recoveringPrefs.syncPrivacy.first().connectivityEnabled)
+        assertEquals(WatchSyncPreferences(), recoveringPrefs.syncPreferences.value)
+    }
+
+    @Test
+    fun `privacy edits wait until publication submission finishes`() = testScope.runTest {
+        var editStarted = false
+        val recordingStore =
+            object : WatchDataStore by dataStore {
+                override suspend fun edit(transform: (org.meshtastic.core.prefs.store.PrefsSnapshot.Editor) -> Unit) {
+                    editStarted = true
+                    dataStore.edit(transform)
+                }
+            }
+        val guardedPrefs = WatchPrefsImpl(recordingStore, backgroundScope)
+        guardedPrefs.withSyncPrivacy { privacy ->
+            assertTrue(privacy.connectivityEnabled)
+            guardedPrefs.setWatchConnectivityEnabled(false)
+            assertFalse(editStarted)
+        }
+        runCurrent()
+        assertTrue(editStarted)
+        assertFalse(guardedPrefs.syncPrivacy.first().connectivityEnabled)
+    }
+
+    @Test
+    fun `a queued privacy edit blocks publication before the edit starts`() = testScope.runTest {
+        val pausedScope = backgroundScope + StandardTestDispatcher(testScheduler)
+        val guardedPrefs = WatchPrefsImpl(dataStore, pausedScope)
+        guardedPrefs.setWatchConnectivityEnabled(false)
+        val allowed = guardedPrefs.withSyncPrivacy { it.connectivityEnabled }
+        assertFalse(allowed)
+        runCurrent()
+        assertFalse(guardedPrefs.syncPrivacy.first().connectivityEnabled)
     }
 
     @Test

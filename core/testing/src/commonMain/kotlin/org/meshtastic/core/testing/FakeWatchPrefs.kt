@@ -16,9 +16,12 @@
  */
 package org.meshtastic.core.testing
 
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
+import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
 
 @Suppress("TooManyFunctions")
@@ -28,6 +31,10 @@ class FakeWatchPrefs :
     override val operatingMode = mutableStateFlow(WearOperatingMode.COMPANION)
     override val watchConnectivityEnabled = mutableStateFlow(true)
     override val syncPreferences = mutableStateFlow(WatchSyncPreferences())
+    override val syncPrivacy = combine(watchConnectivityEnabled, syncPreferences, ::WatchSyncPrivacy)
+
+    override suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T = block(syncPrivacy.first())
+
     override val highContrastModeEnabled = mutableStateFlow(false)
     override val syncRequest = mutableStateFlow(0L)
     override val lastSuccessfulSyncMillis = mutableStateFlow<Long?>(null)
