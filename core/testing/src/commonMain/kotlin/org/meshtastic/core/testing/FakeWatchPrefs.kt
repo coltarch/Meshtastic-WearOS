@@ -31,7 +31,10 @@ class FakeWatchPrefs :
     override val operatingMode = mutableStateFlow(WearOperatingMode.COMPANION)
     override val watchConnectivityEnabled = mutableStateFlow(true)
     override val syncPreferences = mutableStateFlow(WatchSyncPreferences())
-    override val syncPrivacy = combine(watchConnectivityEnabled, syncPreferences, ::WatchSyncPrivacy)
+    override val syncPrivacy =
+        combine(watchConnectivityEnabled, syncPreferences) { connectivity, preferences ->
+            WatchSyncPrivacy(connectivity, preferences)
+        }
 
     override suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T = block(syncPrivacy.first())
 

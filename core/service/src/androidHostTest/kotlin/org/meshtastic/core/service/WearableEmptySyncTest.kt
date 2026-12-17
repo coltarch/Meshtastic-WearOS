@@ -126,7 +126,7 @@ class WearableEmptySyncTest {
 
         val disabled = WatchSyncCategory.entries - WatchSyncCategory.QuickReplies
         assertEquals(disabled.map { Uri.parse("wear://*${it.dataPath}") }, deletedUris)
-        assertEquals(disabled.map { it.revocationPath }, putPaths)
+        assertEquals(disabled.flatMap { listOf(it.revocationPath, it.versionedRevocationPath(0)) }, putPaths)
     }
 
     private fun verifyDisconnectCleanup(

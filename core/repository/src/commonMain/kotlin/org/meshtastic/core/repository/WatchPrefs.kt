@@ -20,6 +20,7 @@ package org.meshtastic.core.repository
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import org.meshtastic.core.model.WatchSyncCategory
 
 enum class RecentMessageLimit(val count: Int) {
     TWENTY_FIVE(25),
@@ -45,7 +46,12 @@ data class WatchSyncPreferences(
         get() = syncNodes || syncChannels || syncRecentMessages || syncQuickReplies || syncRadioStatus
 }
 
-data class WatchSyncPrivacy(val connectivityEnabled: Boolean, val preferences: WatchSyncPreferences)
+data class WatchSyncPrivacy(
+    val connectivityEnabled: Boolean,
+    val preferences: WatchSyncPreferences,
+    val versions: Map<WatchSyncCategory, Long> = emptyMap(),
+    val pendingRevocations: Map<WatchSyncCategory, Long> = emptyMap(),
+)
 
 /** Preferences that control synchronization from the phone to a paired Wear OS device. */
 interface WatchPrefs {

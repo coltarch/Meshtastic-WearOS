@@ -78,7 +78,7 @@ class WearableSyncProgressTest {
         val reportedProgress = mutableListOf<WatchSyncProgress?>()
         every { clients.sendMessage(any(), any(), any()) } calls
             {
-                if (it.args[1] == "/radio_status" || it.args[1] == WatchSyncPaths.SYNC_COMPLETED) {
+                if (it.args[1] == WatchSyncPaths.VERSIONED_PAYLOAD || it.args[1] == WatchSyncPaths.SYNC_COMPLETED) {
                     reportedProgress.add(state.state.value.syncProgress)
                 }
                 Tasks.forResult(1)
