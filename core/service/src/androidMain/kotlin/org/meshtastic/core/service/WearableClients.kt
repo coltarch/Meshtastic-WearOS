@@ -40,6 +40,8 @@ interface WearableClients {
 
     fun deleteDataItems(uri: Uri): Task<Int>
 
+    fun getDataItemUris(uri: Uri): Task<List<Uri>>
+
     fun putDataItem(request: PutDataRequest): Task<DataItem>
 
     fun sendMessage(nodeId: String, path: String, data: ByteArray?): Task<Int>
@@ -66,6 +68,16 @@ class GmsWearableClients(context: Context) : WearableClients {
     ): Task<Boolean> = capabilityClient.removeListener(listener, capability)
 
     override fun deleteDataItems(uri: Uri): Task<Int> = dataClient.deleteDataItems(uri, DataClient.FILTER_LITERAL)
+
+    override fun getDataItemUris(uri: Uri): Task<List<Uri>> =
+        dataClient.getDataItems(uri, DataClient.FILTER_PREFIX).continueWith { task ->
+            val buffer = task.getResult(Exception::class.java)
+            try {
+                buffer.map { it.uri }
+            } finally {
+                buffer.release()
+            }
+        }
 
     override fun putDataItem(request: PutDataRequest): Task<DataItem> = dataClient.putDataItem(request)
 

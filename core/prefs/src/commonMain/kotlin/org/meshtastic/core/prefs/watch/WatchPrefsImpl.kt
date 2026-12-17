@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.store.PrefsSnapshot
 import org.meshtastic.core.prefs.store.booleanPrefsKey
@@ -42,6 +43,7 @@ import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
+import org.meshtastic.core.repository.toSyncPlan
 import kotlin.time.Duration.Companion.seconds
 
 class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: CoroutineScope) : WatchPrefs {
@@ -60,7 +62,35 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
         synchronized(submissionLock) { pendingPrivacyEdits++ }
         scope.launch {
             privacyMutex.withLock {
-                dataStore.edit(transform)
+                dataStore.edit { editor ->
+                    val before = parsePrivacy(editor)
+                    transform(editor)
+                    val after = parsePrivacy(editor)
+                    val beforeEnabled = enabledCategories(before)
+                    val afterEnabled = enabledCategories(after)
+                    for (category in WatchSyncCategory.entries) {
+                        val changed = (category in beforeEnabled) != (category in afterEnabled)
+                        // Node payloads also contain radio telemetry when radio status is enabled.
+                        val nodeTelemetryChanged =
+                            category == WatchSyncCategory.Nodes &&
+                                before.preferences.syncRadioStatus != after.preferences.syncRadioStatus
+                        val messageLimitChanged =
+                            category == WatchSyncCategory.RecentMessages &&
+                                before.preferences.recentMessageLimit != after.preferences.recentMessageLimit
+                        if (changed || nodeTelemetryChanged || messageLimitChanged) {
+                            val versionKey = versionKey(category)
+                            val version = editor[versionKey] ?: 0L
+                            check(version < Long.MAX_VALUE) { "Watch privacy version exhausted" }
+                            editor[versionKey] = version + 1
+                            if (
+                                category in beforeEnabled &&
+                                (category !in afterEnabled || nodeTelemetryChanged || messageLimitChanged)
+                            ) {
+                                editor[pendingKey(category)] = version
+                            }
+                        }
+                    }
+                }
                 synchronized(submissionLock) { pendingPrivacyEdits-- }
             }
         }
@@ -104,13 +134,22 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
             .retryRead()
             .stateIn(scope, SharingStarted.Eagerly, DEFAULT_SYNC_PREFERENCES)
 
-    override val syncPrivacy =
-        dataStore.data.map { preferences ->
-            WatchSyncPrivacy(
-                connectivityEnabled = preferences[KEY_WATCH_CONNECTIVITY] ?: DEFAULT_WATCH_CONNECTIVITY_ENABLED,
-                preferences = parseSyncPreferences(preferences),
-            )
-        }
+    override val syncPrivacy = dataStore.data.map(::parsePrivacy)
+
+    private fun parsePrivacy(preferences: PrefsSnapshot): WatchSyncPrivacy = WatchSyncPrivacy(
+        connectivityEnabled = preferences[KEY_WATCH_CONNECTIVITY] ?: DEFAULT_WATCH_CONNECTIVITY_ENABLED,
+        preferences = parseSyncPreferences(preferences),
+        versions = WatchSyncCategory.entries.associateWith { preferences[versionKey(it)] ?: 0L },
+        pendingRevocations =
+        WatchSyncCategory.entries
+            .mapNotNull { category ->
+                preferences[pendingKey(category)]?.let { category to it }
+            }
+            .toMap(),
+    )
+
+    private fun enabledCategories(privacy: WatchSyncPrivacy): Set<WatchSyncCategory> =
+        if (privacy.connectivityEnabled) privacy.preferences.toSyncPlan().enabledCategories.toSet() else emptySet()
 
     private fun parseSyncPreferences(preferences: PrefsSnapshot): WatchSyncPreferences = WatchSyncPreferences(
         syncNodes = preferences[KEY_SYNC_NODES] ?: DEFAULT_SYNC_PREFERENCES.syncNodes,
@@ -177,6 +216,10 @@ class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: C
     }
 
     companion object {
+        private fun versionKey(category: WatchSyncCategory) = longPrefsKey("watch_privacy_version_${category.name}")
+
+        private fun pendingKey(category: WatchSyncCategory) = longPrefsKey("watch_privacy_pending_${category.name}")
+
         internal val DEFAULT_OPERATING_MODE = WearOperatingMode.COMPANION
         const val DEFAULT_WATCH_CONNECTIVITY_ENABLED = true
         internal val DEFAULT_SYNC_PREFERENCES = WatchSyncPreferences()

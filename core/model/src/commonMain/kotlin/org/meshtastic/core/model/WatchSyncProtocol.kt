@@ -27,10 +27,17 @@ object WatchSyncPaths {
     const val RADIO_STATUS = "/radio_status"
     const val CLEAR_CATEGORY = "/clear_sync_category"
     const val CATEGORY_REVOCATION = "/watch_sync_revoked/"
+    const val SNAPSHOT_PREFIX = "/watch_sync/v1/snapshot/"
+    const val VERSIONED_PAYLOAD = "/watch_sync/v1/payload"
+    const val VERSIONED_CLEAR = "/watch_sync/v1/clear"
+    const val VERSIONED_REVOCATION_PREFIX = "/watch_sync/v1/revocation/"
     const val SYNC_STARTED = "/sync_started"
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
     const val TIMESTAMP_KEY = "timestamp"
+
+    /** Per-category privacy generation on both snapshots and revocation DataItems. */
+    const val PRIVACY_VERSION_KEY = "privacy_version"
 }
 
 /** Independently clearable phone-to-watch synchronization categories. */
@@ -45,7 +52,20 @@ enum class WatchSyncCategory(val dataPath: String) {
 
     val revocationPath: String
         get() = WatchSyncPaths.CATEGORY_REVOCATION + dataPath.removePrefix("/")
+
+    val snapshotPrefix: String
+        get() = WatchSyncPaths.SNAPSHOT_PREFIX + dataPath.removePrefix("/") + "/"
+
+    fun snapshotPath(version: Long): String = snapshotPrefix + version
+
+    fun versionedRevocationPath(version: Long): String =
+        WatchSyncPaths.VERSIONED_REVOCATION_PREFIX + dataPath.removePrefix("/") + "/" + version
 }
+
+/** Versioned live payload; receivers must compare [version] with their persisted revocation watermark. */
+@Serializable data class WatchSyncPayload(val category: WatchSyncCategory, val version: Long, val payload: String)
+
+@Serializable data class WatchSyncRevocation(val category: WatchSyncCategory, val version: Long)
 
 /** Privacy-bounded snapshot of the connected radio and its locally reported telemetry. */
 @Serializable

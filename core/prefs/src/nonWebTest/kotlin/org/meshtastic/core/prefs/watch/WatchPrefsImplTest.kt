@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import okio.Path
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.di.asWatchDataStore
 import org.meshtastic.core.prefs.store.asPrefsStore
@@ -99,6 +100,39 @@ class WatchPrefsImplTest {
         assertFalse(privacy.preferences.syncNodes)
         assertFalse(privacy.preferences.syncRecentMessages)
         assertTrue(privacy.preferences.syncChannels)
+    }
+
+    @Test
+    fun `revocation and versions survive preference instance recreation and re-enabling`() = testScope.runTest {
+        val category = WatchSyncCategory.RecentMessages
+        prefs.setSyncRecentMessagesEnabled(false)
+        runCurrent()
+        val revoked = prefs.syncPrivacy.first()
+        assertEquals(1L, revoked.versions[category])
+        assertEquals(0L, revoked.pendingRevocations[category])
+
+        val restarted = WatchPrefsImpl(dataStore, backgroundScope)
+        assertEquals(revoked, restarted.syncPrivacy.first())
+        restarted.setSyncRecentMessagesEnabled(true)
+        runCurrent()
+        val reenabled = restarted.syncPrivacy.first()
+        assertEquals(2L, reenabled.versions[category])
+        assertEquals(0L, reenabled.pendingRevocations[category])
+
+        restarted.setSyncRecentMessagesEnabled(false)
+        runCurrent()
+        val revokedAgain = restarted.syncPrivacy.first()
+        assertEquals(3L, revokedAgain.versions[category])
+        assertEquals(2L, revokedAgain.pendingRevocations[category])
+    }
+
+    @Test
+    fun `changing the message limit invalidates the previous message snapshot`() = testScope.runTest {
+        prefs.setRecentMessageLimit(RecentMessageLimit.FIFTY)
+        runCurrent()
+        val privacy = prefs.syncPrivacy.first()
+        assertEquals(1L, privacy.versions[WatchSyncCategory.RecentMessages])
+        assertEquals(0L, privacy.pendingRevocations[WatchSyncCategory.RecentMessages])
     }
 
     @Test
