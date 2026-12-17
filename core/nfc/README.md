@@ -9,7 +9,7 @@ The `:core:nfc` module provides Near Field Communication (NFC) capabilities for 
 A Composable side-effect that puts the NFC adapter in reader mode while composed and reports the URI of the next NDEF tag.
 
 ### 2. `NfcWriterEffect`
-Writes a shared-contact or channel-set URL to the next NDEF tag tapped against the phone, formatting the tag first when it is `NdefFormatable`.
+Writes a shared-contact or channel-set URL to the next NDEF tag tapped against the phone, formatting the tag first when it is `NdefFormatable`. If Android does not expose a MIFARE Classic NDEF tag through `Ndef`, it can write an existing NFC Forum MAD/NDEF mapping using the standard MAD and NDEF sector keys. This fallback does not unlock or convert an original Bambu spool tag.
 
 ### 3. `NfcEmulatorEffect`, `NfcTagEmulation` and `MeshtasticHostApduService`
 Host card emulation: while `NfcEmulatorEffect` is composed, `NfcTagEmulation` holds the armed URL and `MeshtasticHostApduService` (registered in `androidApp`'s manifest) serves it as a read-only NFC Forum Type 4 tag. An unarmed phone presents no tag.
