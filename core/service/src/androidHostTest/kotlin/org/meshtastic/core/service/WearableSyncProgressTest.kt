@@ -108,7 +108,10 @@ class WearableSyncProgressTest {
         service.performSynchronization(null, reportDisconnectedAsError = false, requestId = "request-1")
 
         assertEquals(
-            listOf(WatchSyncPaths.SYNC_STARTED to "request-1", WatchSyncPaths.SYNC_COMPLETED to "request-1"),
+            listOf<Pair<String, String?>>(
+                WatchSyncPaths.SYNC_STARTED to "request-1",
+                WatchSyncPaths.SYNC_COMPLETED to "request-1",
+            ),
             statuses,
         )
 

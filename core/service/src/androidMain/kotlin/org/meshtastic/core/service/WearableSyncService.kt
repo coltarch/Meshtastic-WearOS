@@ -244,16 +244,17 @@ class WearableSyncService(
     fun forceSync(targetNodeId: String? = null, requestId: String? = null) {
         start()
         scope.launch {
-            val finished = withTimeoutOrNull(REQUEST_SYNC_TIMEOUT) {
-                syncMutex.withLock {
-                    synchronizeConnectedWatch(
-                        targetNodeId = targetNodeId,
-                        reportDisconnectedAsError = false,
-                        requestId = requestId,
-                    )
-                }
-                true
-            } ?: false
+            val finished =
+                withTimeoutOrNull(REQUEST_SYNC_TIMEOUT) {
+                    syncMutex.withLock {
+                        synchronizeConnectedWatch(
+                            targetNodeId = targetNodeId,
+                            reportDisconnectedAsError = false,
+                            requestId = requestId,
+                        )
+                    }
+                    true
+                } ?: false
             if (!finished && targetNodeId != null && requestId != null) {
                 sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(targetNodeId), requestId)
             }
@@ -733,21 +734,18 @@ class WearableSyncService(
             .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
             .isSuccess
 
-    private suspend fun sendSyncStatus(
-        path: String,
-        targetNodeIds: List<String>,
-        requestId: String? = null,
-    ): Boolean = targetNodeIds
-        .map { nodeId ->
-            safeCatching {
-                clients
-                    .sendMessage(nodeId, path, requestId?.encodeToByteArray())
-                    .awaitOrThrow(COMMAND_TIMEOUT, "Sync status message timed out")
+    private suspend fun sendSyncStatus(path: String, targetNodeIds: List<String>, requestId: String? = null): Boolean =
+        targetNodeIds
+            .map { nodeId ->
+                safeCatching {
+                    clients
+                        .sendMessage(nodeId, path, requestId?.encodeToByteArray())
+                        .awaitOrThrow(COMMAND_TIMEOUT, "Sync status message timed out")
+                }
+                    .onFailure { failure -> failureLogger.log(WearableFailureLog.MessageSynchronization, failure) }
+                    .isSuccess
             }
-                .onFailure { failure -> failureLogger.log(WearableFailureLog.MessageSynchronization, failure) }
-                .isSuccess
-        }
-        .all { it }
+            .all { it }
 
     companion object {
         private const val KEY_NODES = "nodes_json"
@@ -756,6 +754,7 @@ class WearableSyncService(
         private const val KEY_QUICK_REPLIES = "quick_replies_json"
         private const val KEY_RADIO_STATUS = "radio_status_json"
         private const val UNKNOWN_SHORT_NAME = "??"
+
         // Five categories can each need cleanup and payload operations with individual timeouts.
         private val REQUEST_SYNC_TIMEOUT = 720.seconds
         private val CLEANUP_RETRY_DELAY = 1.seconds

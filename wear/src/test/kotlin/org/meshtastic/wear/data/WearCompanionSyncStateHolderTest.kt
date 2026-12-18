@@ -83,6 +83,7 @@ class WearCompanionSyncStateHolderTest {
         assertFalse(holder.statusCompleted("second"))
         assertEquals(WearCompanionSyncState.PhoneUnavailable, holder.state.value)
     }
+
     @Test
     fun `initial timeout becomes waiting for first sync`() {
         val holder = WearCompanionSyncStateHolder()

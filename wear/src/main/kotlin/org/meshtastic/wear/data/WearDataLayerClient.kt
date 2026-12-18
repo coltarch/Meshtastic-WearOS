@@ -66,7 +66,8 @@ class WearCompanionSyncStateHolder {
 
     val state: StateFlow<WearCompanionSyncState> = mutableState.asStateFlow()
 
-    @Synchronized fun beginAttempt(id: String? = null) {
+    @Synchronized
+    fun beginAttempt(id: String? = null) {
         requestId = id
         timedOut = false
         terminal = false
@@ -74,16 +75,19 @@ class WearCompanionSyncStateHolder {
         mutableState.value = if (completedSync) WearCompanionSyncState.Retrying else WearCompanionSyncState.Loading
     }
 
-    @Synchronized fun syncStarted() {
+    @Synchronized
+    fun syncStarted() {
         beginAttempt()
     }
 
-    @Synchronized fun statusStarted(id: String?) {
+    @Synchronized
+    fun statusStarted(id: String?) {
         if (id != requestId) return
         if (id == null) syncStarted()
     }
 
-    @Synchronized fun statusCompleted(id: String?): Boolean {
+    @Synchronized
+    fun statusCompleted(id: String?): Boolean {
         if (id != requestId || terminal || (attemptFailed && !timedOut)) return false
         attemptFailed = false
         timedOut = false
@@ -92,35 +96,42 @@ class WearCompanionSyncStateHolder {
         return true
     }
 
-    @Synchronized fun statusFailed(id: String?) {
+    @Synchronized
+    fun statusFailed(id: String?) {
         if (id != requestId || terminal) return
         syncFailed()
         terminal = true
     }
 
-    @Synchronized fun syncCompleted() {
+    @Synchronized
+    fun syncCompleted() {
         if (attemptFailed) return
         completedSync = true
         mutableState.value = WearCompanionSyncState.Ready
     }
 
-    @Synchronized fun phoneUnavailable() {
+    @Synchronized
+    fun phoneUnavailable() {
         timedOut = false
         attemptFailed = true
         mutableState.value = WearCompanionSyncState.PhoneUnavailable
     }
 
-    @Synchronized fun syncFailed() {
+    @Synchronized
+    fun syncFailed() {
         timedOut = false
         attemptFailed = true
         mutableState.value = WearCompanionSyncState.SyncFailed
     }
 
-    @Synchronized fun syncTimedOut() {
+    @Synchronized
+    fun syncTimedOut() {
         if (
             mutableState.value != WearCompanionSyncState.Loading &&
             mutableState.value != WearCompanionSyncState.Retrying
-        ) return
+        ) {
+            return
+        }
         timedOut = true
         attemptFailed = true
         mutableState.value =
@@ -129,11 +140,12 @@ class WearCompanionSyncStateHolder {
 }
 
 internal suspend fun awaitSyncResult(holder: WearCompanionSyncStateHolder, timeout: Duration) {
-    val terminalState = withTimeoutOrNull(timeout) {
-        holder.state.first { state ->
-            state != WearCompanionSyncState.Loading && state != WearCompanionSyncState.Retrying
+    val terminalState =
+        withTimeoutOrNull(timeout) {
+            holder.state.first { state ->
+                state != WearCompanionSyncState.Loading && state != WearCompanionSyncState.Retrying
+            }
         }
-    }
     if (terminalState == null) holder.syncTimedOut()
 }
 
@@ -240,6 +252,7 @@ class PlayServicesWearDataLayerClient(
         val CONNECTION_TIMEOUT = 5.seconds
         val COMMAND_TIMEOUT = 10.seconds
         val REPLY_TIMEOUT = 15.seconds
+
         // Phone bounds lock acquisition and work to 720 seconds, then has 10 seconds to send a failure.
         val SYNC_TIMEOUT = 750.seconds
     }

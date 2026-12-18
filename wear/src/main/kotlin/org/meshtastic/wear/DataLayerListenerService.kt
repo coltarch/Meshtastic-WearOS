@@ -255,7 +255,9 @@ class DataLayerListenerService : WearableListenerService() {
             }
 
             WatchSyncPaths.SYNC_STARTED ->
-                dispatchWhenCompanion { syncStateHolder.statusStarted(messageEvent.data.decodeToString().ifEmpty { null }) }
+                dispatchWhenCompanion {
+                    syncStateHolder.statusStarted(messageEvent.data.decodeToString().ifEmpty { null })
+                }
 
             WatchSyncPaths.SYNC_COMPLETED ->
                 dispatchWhenCompanion {
@@ -265,7 +267,9 @@ class DataLayerListenerService : WearableListenerService() {
                 }
 
             WatchSyncPaths.SYNC_FAILED ->
-                dispatchWhenCompanion { syncStateHolder.statusFailed(messageEvent.data.decodeToString().ifEmpty { null }) }
+                dispatchWhenCompanion {
+                    syncStateHolder.statusFailed(messageEvent.data.decodeToString().ifEmpty { null })
+                }
         }
     }
 
