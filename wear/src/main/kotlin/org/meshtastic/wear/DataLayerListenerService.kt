@@ -254,15 +254,18 @@ class DataLayerListenerService : WearableListenerService() {
                 dispatchWhenCompanion { handleClearCategoryJson(categoryJson) }
             }
 
-            WatchSyncPaths.SYNC_STARTED -> dispatchWhenCompanion(syncStateHolder::syncStarted)
+            WatchSyncPaths.SYNC_STARTED ->
+                dispatchWhenCompanion { syncStateHolder.statusStarted(messageEvent.data.decodeToString().ifEmpty { null }) }
 
             WatchSyncPaths.SYNC_COMPLETED ->
                 dispatchWhenCompanion {
-                    syncStateHolder.syncCompleted()
-                    scope.launch { watchPrefs.setLastSuccessfulSyncMillis(nowMillis) }
+                    if (syncStateHolder.statusCompleted(messageEvent.data.decodeToString().ifEmpty { null })) {
+                        scope.launch { watchPrefs.setLastSuccessfulSyncMillis(nowMillis) }
+                    }
                 }
 
-            WatchSyncPaths.SYNC_FAILED -> dispatchWhenCompanion(syncStateHolder::syncFailed)
+            WatchSyncPaths.SYNC_FAILED ->
+                dispatchWhenCompanion { syncStateHolder.statusFailed(messageEvent.data.decodeToString().ifEmpty { null }) }
         }
     }
 
