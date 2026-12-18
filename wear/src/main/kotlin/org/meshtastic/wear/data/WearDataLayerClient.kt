@@ -32,6 +32,8 @@ import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendRequest
 import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.core.service.WearableIncomingActionRouter
+import java.util.UUID
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 sealed interface WearCompanionSyncState {
@@ -56,38 +58,95 @@ class WearCompanionSyncStateHolder {
 
     @Volatile private var attemptFailed = false
 
+    @Volatile private var requestId: String? = null
+
+    @Volatile private var timedOut = false
+
+    private var terminal = false
+
     val state: StateFlow<WearCompanionSyncState> = mutableState.asStateFlow()
 
-    fun beginAttempt() {
+    @Synchronized
+    fun beginAttempt(id: String? = null) {
+        requestId = id
+        timedOut = false
+        terminal = false
         attemptFailed = false
         mutableState.value = if (completedSync) WearCompanionSyncState.Retrying else WearCompanionSyncState.Loading
     }
 
+    @Synchronized
     fun syncStarted() {
         beginAttempt()
     }
 
+    @Synchronized
+    fun statusStarted(id: String?) {
+        if (id != requestId) return
+        if (id == null) syncStarted()
+    }
+
+    @Synchronized
+    fun statusCompleted(id: String?): Boolean {
+        if (id != requestId || terminal || (attemptFailed && !timedOut)) return false
+        attemptFailed = false
+        timedOut = false
+        syncCompleted()
+        terminal = true
+        return true
+    }
+
+    @Synchronized
+    fun statusFailed(id: String?) {
+        if (id != requestId || terminal) return
+        syncFailed()
+        terminal = true
+    }
+
+    @Synchronized
     fun syncCompleted() {
         if (attemptFailed) return
         completedSync = true
         mutableState.value = WearCompanionSyncState.Ready
     }
 
+    @Synchronized
     fun phoneUnavailable() {
+        timedOut = false
         attemptFailed = true
         mutableState.value = WearCompanionSyncState.PhoneUnavailable
     }
 
+    @Synchronized
     fun syncFailed() {
+        timedOut = false
         attemptFailed = true
         mutableState.value = WearCompanionSyncState.SyncFailed
     }
 
+    @Synchronized
     fun syncTimedOut() {
+        if (
+            mutableState.value != WearCompanionSyncState.Loading &&
+            mutableState.value != WearCompanionSyncState.Retrying
+        ) {
+            return
+        }
+        timedOut = true
         attemptFailed = true
         mutableState.value =
             if (completedSync) WearCompanionSyncState.SyncFailed else WearCompanionSyncState.WaitingForFirstSync
     }
+}
+
+internal suspend fun awaitSyncResult(holder: WearCompanionSyncStateHolder, timeout: Duration) {
+    val terminalState =
+        withTimeoutOrNull(timeout) {
+            holder.state.first { state ->
+                state != WearCompanionSyncState.Loading && state != WearCompanionSyncState.Retrying
+            }
+        }
+    if (terminalState == null) holder.syncTimedOut()
 }
 
 /** Companion-mode boundary for phone reachability and Wear Message API commands. */
@@ -118,28 +177,21 @@ class PlayServicesWearDataLayerClient(
     override suspend fun synchronize() {
         if (!syncMutex.tryLock()) return
         try {
-            syncStateHolder.beginAttempt()
+            val requestId = UUID.randomUUID().toString()
+            syncStateHolder.beginAttempt(requestId)
             val nodes = withTimeoutOrNull(CONNECTION_TIMEOUT) { nodeClient.connectedNodes.await() }
             if (nodes.isNullOrEmpty()) {
                 syncStateHolder.phoneUnavailable()
             } else {
                 val requestDelivered =
                     withTimeoutOrNull(COMMAND_TIMEOUT) {
-                        nodes
-                            .map { node ->
-                                val path = WearableIncomingActionRouter.PATH_REQUEST_SYNC
-                                messageClient.sendMessage(node.id, path, null).await()
-                            }
-                            .isNotEmpty()
+                        val node = nodes.firstOrNull { it.isNearby } ?: nodes.first()
+                        val path = WearableIncomingActionRouter.PATH_REQUEST_SYNC
+                        messageClient.sendMessage(node.id, path, requestId.encodeToByteArray()).await()
+                        true
                     } ?: false
                 if (requestDelivered) {
-                    val terminalState =
-                        withTimeoutOrNull(SYNC_TIMEOUT) {
-                            syncState.first { state ->
-                                state != WearCompanionSyncState.Loading && state != WearCompanionSyncState.Retrying
-                            }
-                        }
-                    if (terminalState == null) syncStateHolder.syncTimedOut()
+                    awaitSyncResult(syncStateHolder, SYNC_TIMEOUT)
                 } else {
                     syncStateHolder.syncFailed()
                 }
@@ -200,6 +252,8 @@ class PlayServicesWearDataLayerClient(
         val CONNECTION_TIMEOUT = 5.seconds
         val COMMAND_TIMEOUT = 10.seconds
         val REPLY_TIMEOUT = 15.seconds
-        val SYNC_TIMEOUT = 30.seconds
+
+        // Phone bounds lock acquisition and work to 720 seconds, then has 10 seconds to send a failure.
+        val SYNC_TIMEOUT = 750.seconds
     }
 }

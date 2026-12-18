@@ -56,7 +56,7 @@ class PhoneWearableListenerService : WearableListenerService() {
     private val router = WearableIncomingActionRouter()
     private val handler by lazy {
         WearableIncomingActionHandler(
-            requestSync = syncService::forceSync,
+            requestSync = { nodeId -> syncService.forceSync(nodeId) },
             sendMessage = { text, contactKey -> sendMessageUseCase(text, contactKey) },
             openConversation = ::openConversation,
             openNode = ::openNode,
@@ -103,6 +103,18 @@ class PhoneWearableListenerService : WearableListenerService() {
 
     @Suppress("ReturnCount") // Reject malformed acknowledgments before routing ordinary commands.
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        if (messageEvent.path == WearableIncomingActionRouter.PATH_REQUEST_SYNC && messageEvent.data.isNotEmpty()) {
+            val requestId =
+                try {
+                    messageEvent.data.decodeToString(throwOnInvalidSequence = true)
+                } catch (_: IllegalArgumentException) {
+                    return
+                }
+            if (messageEvent.sourceNodeId.isEmpty()) return
+            if (runCatching { java.util.UUID.fromString(requestId).toString() }.getOrNull() != requestId) return
+            syncService.forceSync(messageEvent.sourceNodeId, requestId)
+            return
+        }
         if (messageEvent.path == WatchSyncPaths.VERSIONED_ACK) {
             val source = messageEvent.sourceNodeId
             val ack =

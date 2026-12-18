@@ -76,8 +76,13 @@ class WearableSyncProgressTest {
 
         val state = WatchSyncStateHolder()
         val reportedProgress = mutableListOf<WatchSyncProgress?>()
+        val statuses = mutableListOf<Pair<String, String?>>()
         every { clients.sendMessage(any(), any(), any()) } calls
             {
+                val path = it.args[1] as String
+                if (path == WatchSyncPaths.SYNC_STARTED || path == WatchSyncPaths.SYNC_COMPLETED) {
+                    statuses.add(path to (it.args[2] as ByteArray?)?.decodeToString())
+                }
                 if (it.args[1] == WatchSyncPaths.VERSIONED_PAYLOAD || it.args[1] == WatchSyncPaths.SYNC_COMPLETED) {
                     reportedProgress.add(state.state.value.syncProgress)
                 }
@@ -100,7 +105,15 @@ class WearableSyncProgressTest {
                 },
                 ApplicationProvider.getApplicationContext(),
             )
-        service.performSynchronization(null, reportDisconnectedAsError = false)
+        service.performSynchronization(null, reportDisconnectedAsError = false, requestId = "request-1")
+
+        assertEquals(
+            listOf<Pair<String, String?>>(
+                WatchSyncPaths.SYNC_STARTED to "request-1",
+                WatchSyncPaths.SYNC_COMPLETED to "request-1",
+            ),
+            statuses,
+        )
 
         assertEquals(
             listOf<WatchSyncProgress?>(
