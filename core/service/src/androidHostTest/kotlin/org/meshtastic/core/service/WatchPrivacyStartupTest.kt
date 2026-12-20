@@ -31,16 +31,21 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncPaths
+import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
@@ -58,6 +63,126 @@ import kotlin.test.assertTrue
 @Config(sdk = [34])
 @OptIn(ExperimentalCoroutinesApi::class)
 class WatchPrivacyStartupTest {
+    @Test
+    fun `pending revocation is retried before publishing a re-enabled category`() = runTest {
+        val category = WatchSyncCategory.RadioStatus
+        val state =
+            MutableStateFlow(
+                WatchSyncPrivacy(
+                    true,
+                    WatchSyncPreferences(false, false, false, syncQuickReplies = false),
+                    versions = mapOf(category to 2L),
+                    pendingRevocations = mapOf(category to 1L),
+                ),
+            )
+        val prefs =
+            object : WatchPrefs by FakeWatchPrefs() {
+                override val syncPrivacy = state
+
+                override suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T = block(state.value)
+            }
+        val watch = mock<Node>()
+        every { watch.id } returns "watch"
+        every { watch.displayName } returns "Watch"
+        val capability = mock<CapabilityInfo>()
+        every { capability.nodes } returns setOf(watch)
+        val clients = mock<WearableClients>()
+        val stored = mutableSetOf<Uri>()
+        every { clients.getDataItemUris(any()) } calls
+            {
+                val prefix = (it.args[0] as Uri).path.orEmpty()
+                Tasks.forResult(stored.filter { uri -> uri.path.orEmpty().startsWith(prefix) })
+            }
+        every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
+        val messages = mutableListOf<WatchSyncPayload>()
+        val clears = mutableListOf<WatchSyncRevocation>()
+        every { clients.sendMessage(any(), any(), any()) } calls
+            {
+                if (it.args[1] == WatchSyncPaths.VERSIONED_PAYLOAD) {
+                    messages.add(Json.decodeFromString((it.args[2] as ByteArray).decodeToString()))
+                }
+                if (it.args[1] == WatchSyncPaths.VERSIONED_CLEAR) {
+                    clears.add(Json.decodeFromString((it.args[2] as ByteArray).decodeToString()))
+                }
+                Tasks.forResult(1)
+            }
+        val calls = mutableListOf<String>()
+        every { clients.putDataItem(any()) } calls
+            {
+                val path = (it.args[0] as PutDataRequest).uri.path
+                calls.add("put:$path")
+                stored.add(Uri.parse("wear://phone$path"))
+                Tasks.forResult(mock<DataItem>())
+            }
+        var fail = true
+        every { clients.deleteDataItems(any<Uri>()) } calls
+            {
+                val path = (it.args[0] as Uri).path
+                calls.add("delete:$path")
+                if (path == category.dataPath && fail) {
+                    Tasks.forException(IllegalStateException("delete failed"))
+                } else {
+                    stored.removeAll { uri -> uri.path == path }
+                    Tasks.forResult(0)
+                }
+            }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val service =
+            WearableSyncService(
+                clients,
+                prefs,
+                FakeNodeRepository(),
+                mock(),
+                mock(),
+                mock(),
+                FakeServiceRepository(),
+                WatchSyncStateHolder(),
+                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+                object : ApplicationCoroutineScope {
+                    override val coroutineContext = backgroundScope.coroutineContext
+                },
+                ApplicationProvider.getApplicationContext(),
+            )
+        service.performSynchronization(null, reportDisconnectedAsError = false)
+        assertFalse("put:${category.snapshotPath(2)}" in calls)
+        assertEquals(1L, state.value.pendingRevocations[category])
+        fail = false
+        calls.clear()
+        service.performSynchronization(null, reportDisconnectedAsError = false)
+        assertTrue(calls.indexOf("delete:${category.dataPath}") < calls.indexOf("put:${category.snapshotPath(2)}"))
+        assertEquals(1L, state.value.pendingRevocations[category])
+        assertTrue(messages.any { it.category == category && it.version == 2L })
+
+        // The old Play Services task can finish after deletion and outlive the original service.
+        val stale = Uri.parse("wear://phone${category.snapshotPath(0)}")
+        stored.add(stale)
+        val restarted =
+            WearableSyncService(
+                clients,
+                prefs,
+                FakeNodeRepository(),
+                mock(),
+                mock(),
+                mock(),
+                FakeServiceRepository(),
+                WatchSyncStateHolder(),
+                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+                object : ApplicationCoroutineScope {
+                    override val coroutineContext = backgroundScope.coroutineContext
+                },
+                ApplicationProvider.getApplicationContext(),
+            )
+        restarted.performSynchronization(null, reportDisconnectedAsError = false)
+        assertFalse(stale in stored)
+        assertTrue(stored.any { it.path == category.snapshotPath(2) })
+
+        state.value = state.value.copy(versions = mapOf(category to 4L), pendingRevocations = mapOf(category to 3L))
+        restarted.performSynchronization(null, reportDisconnectedAsError = false)
+        val reordered = messages.filter { it.category == category }.distinctBy { it.version }.reversed()
+        assertEquals(listOf(4L, 2L), reordered.map { it.version })
+        assertEquals(listOf(3L, 1L), clears.filter { it.category == category }.map { it.version }.distinct().reversed())
+    }
+
     @Test
     fun `delayed disabled connectivity blocks startup and manual sync then clears snapshots`() =
         verifyDelayedPrivacy(connectivityEnabled = false)
@@ -121,7 +246,10 @@ class WatchPrivacyStartupTest {
         )
         runCurrent()
         assertEquals(connectivityEnabled, service.connectivityAllowed)
-        assertEquals(WatchSyncCategory.entries.map { it.revocationPath }.toSet(), paths.toSet())
+        assertEquals(
+            WatchSyncCategory.entries.flatMap { listOf(it.revocationPath, it.versionedRevocationPath(0)) }.toSet(),
+            paths.toSet(),
+        )
         assertTrue(paths.none { path -> WatchSyncCategory.entries.any { it.dataPath == path } })
     }
 
@@ -151,7 +279,7 @@ class WatchPrivacyStartupTest {
         every { clients.putDataItem(any()) } calls
             {
                 val path = (it.args[0] as PutDataRequest).uri.path
-                if (path == WatchSyncCategory.RadioStatus.dataPath) {
+                if (path == WatchSyncCategory.RadioStatus.snapshotPath(0)) {
                     pendingWrite.task
                 } else {
                     Tasks.forResult(mock<DataItem>())

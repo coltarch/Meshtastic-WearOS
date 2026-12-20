@@ -98,6 +98,8 @@
                 <data android:pathPrefix="${wearSyncPath_QUICK_REPLIES}" />
                 <data android:pathPrefix="${wearSyncPath_RADIO_STATUS}" />
                 <data android:pathPrefix="${wearSyncPath_CATEGORY_REVOCATION}" />
+                <data android:pathPrefix="${wearSyncPath_SNAPSHOT_PREFIX}" />
+                <data android:pathPrefix="${wearSyncPath_VERSIONED_REVOCATION_PREFIX}" />
             </intent-filter>
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
@@ -109,6 +111,8 @@
                 <data android:pathPrefix="${wearSyncPath_QUICK_REPLIES}" />
                 <data android:pathPrefix="${wearSyncPath_RADIO_STATUS}" />
                 <data android:pathPrefix="${wearSyncPath_CLEAR_CATEGORY}" />
+                <data android:pathPrefix="${wearSyncPath_VERSIONED_PAYLOAD}" />
+                <data android:pathPrefix="${wearSyncPath_VERSIONED_CLEAR}" />
                 <data android:pathPrefix="${wearSyncPath_SYNC_STARTED}" />
                 <data android:pathPrefix="${wearSyncPath_SYNC_COMPLETED}" />
                 <data android:pathPrefix="${wearSyncPath_SYNC_FAILED}" />

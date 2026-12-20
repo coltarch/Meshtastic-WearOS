@@ -63,6 +63,8 @@ import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncPaths
+import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.model.WearableChannel
 import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.repository.NodeRepository
@@ -288,14 +290,15 @@ class WearableSyncService(
         val preferences = settings.preferences
         val syncPlan = preferences.toSyncPlan()
         watchSyncStateHolder.checkingConnection()
-        val categoriesCleared = clearStoredCategories(syncPlan.disabledCategories)
+        val cleanupCategories = (syncPlan.disabledCategories + settings.pendingRevocations.keys).distinct()
+        val categoriesCleared = clearStoredCategories(cleanupCategories)
         // The node snapshot also carries radio telemetry when both categories are enabled.
         val nodesSanitized =
             if (preferences.syncNodes && !preferences.syncRadioStatus) {
                 val nodes =
                     createWearableNodes(nodeRepository.nodeDBbyNum.value, nodeRepository.ourNodeInfo.value?.num, false)
                 putPrivateSnapshot(
-                    snapshot(WatchSyncCategory.Nodes.dataPath, KEY_NODES, json.encodeToString(nodes)),
+                    snapshot(WatchSyncCategory.Nodes.dataPath, KEY_NODES, json.encodeToString(nodes), settings),
                     settings,
                 )
             } else {
@@ -307,7 +310,7 @@ class WearableSyncService(
             }
         if (!categoriesCleared || !nodesSanitized) {
             val nodeIds = reachableNodes.getOrNull().orEmpty().map { it.id }
-            sendCategoryClears(syncPlan.disabledCategories, nodeIds)
+            sendCategoryClears(cleanupCategories, nodeIds)
             sendSyncStatus(WatchSyncPaths.SYNC_FAILED, nodeIds)
             watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
             return
@@ -333,7 +336,7 @@ class WearableSyncService(
 
         if (!preferences.hasEnabledCategory) {
             val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds)
-            sendCategoryClears(syncPlan.disabledCategories, targetNodeIds)
+            sendCategoryClears(cleanupCategories, targetNodeIds)
             if (startSent) {
                 val completedAtMillis = nowMillis
                 if (sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds)) {
@@ -356,7 +359,7 @@ class WearableSyncService(
         val myNodeNum = nodeRepository.ourNodeInfo.value?.num
         var completedStages = 0
         var allPayloadsSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds)
-        sendCategoryClears(syncPlan.disabledCategories, targetNodeIds)
+        sendCategoryClears(cleanupCategories, targetNodeIds)
 
         if (preferences.syncNodes) {
             watchSyncStateHolder.syncing(WatchSyncStage.Nodes, completedStages, totalStages)
@@ -550,10 +553,22 @@ class WearableSyncService(
 
     private suspend fun clearStoredCategories(disabledCategories: List<WatchSyncCategory>): Boolean = disabledCategories
         .map { category ->
+            val settings = watchPrefs.syncPrivacy.first()
+            val version = settings.pendingRevocations[category] ?: settings.versions[category] ?: 0L
             val revoked =
                 putSnapshot(
                     PutDataMapRequest.create(category.revocationPath).apply {
                         dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+                        dataMap.putLong(
+                            WatchSyncPaths.PRIVACY_VERSION_KEY,
+                            version,
+                        )
+                    },
+                )
+            val versionedRevoked =
+                putSnapshot(
+                    PutDataMapRequest.create(category.versionedRevocationPath(version)).apply {
+                        dataMap.putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, version)
                     },
                 )
             val uri =
@@ -563,9 +578,29 @@ class WearableSyncService(
             }
                 .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
                 .isSuccess
-            revoked && dataCleared
+            val oldGenerationsCleared =
+                settings.pendingRevocations[category]?.let { cutoff ->
+                    clearOldGenerations(category, cutoff)
+                } ?: true
+            revoked && versionedRevoked && dataCleared && oldGenerationsCleared
         }
         .all { it }
+
+    private suspend fun clearOldGenerations(category: WatchSyncCategory, cutoff: Long): Boolean = safeCatching {
+        val prefix =
+            Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).authority("*").path(category.snapshotPrefix).build()
+        val items = clients.getDataItemUris(prefix).awaitOrThrow(COMMAND_TIMEOUT, "Data Layer query timed out")
+        val stale = items.mapNotNull { uri ->
+            val path = uri.path.orEmpty()
+            val version = path.removePrefix(category.snapshotPrefix).toLongOrNull()
+            if (path.startsWith(category.snapshotPrefix) && version != null && version <= cutoff) uri else null
+        }
+        stale.forEach { uri ->
+            clients.deleteDataItems(uri).awaitOrThrow(COMMAND_TIMEOUT, "Data Layer delete timed out")
+        }
+    }
+        .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
+        .isSuccess
 
     /**
      * Live commands support older watches. Queuing these messages does not confirm that the watch cleared its cache.
@@ -573,7 +608,16 @@ class WearableSyncService(
     private suspend fun sendCategoryClears(categories: List<WatchSyncCategory>, targetNodeIds: List<String>) {
         for (category in categories) {
             val command = json.encodeToString(category).encodeToByteArray()
+            val settings = watchPrefs.syncPrivacy.first()
+            val version = settings.pendingRevocations[category] ?: settings.versions[category] ?: 0L
+            val versionedCommand = json.encodeToString(WatchSyncRevocation(category, version)).encodeToByteArray()
             for (nodeId in targetNodeIds) {
+                safeCatching {
+                    clients
+                        .sendMessage(nodeId, WatchSyncPaths.VERSIONED_CLEAR, versionedCommand)
+                        .awaitOrThrow(COMMAND_TIMEOUT, "Versioned clear-category command timed out")
+                }
+                    .onFailure { failureLogger.log(WearableFailureLog.MessageSynchronization, it) }
                 safeCatching {
                     clients
                         .sendMessage(nodeId, WatchSyncPaths.CLEAR_CATEGORY, command)
@@ -591,16 +635,24 @@ class WearableSyncService(
         targetNodeIds: List<String>,
         settings: WatchSyncPrivacy,
     ): Boolean {
-        val dataSent = putPrivateSnapshot(snapshot(path, dataKey, payload), settings)
+        val category = WatchSyncCategory.entries.first { it.dataPath == path }
+        val dataSent = putPrivateSnapshot(snapshot(path, dataKey, payload, settings), settings)
 
-        val bytes = payload.encodeToByteArray()
+        val bytes =
+            json
+                .encodeToString(WatchSyncPayload(category, settings.versions[category] ?: 0L, payload))
+                .encodeToByteArray()
         val messagesSent =
             targetNodeIds
                 .map {
                     safeCatching {
                         val task =
                             watchPrefs.withSyncPrivacy { current ->
-                                if (current == settings) clients.sendMessage(it, path, bytes) else null
+                                if (current == settings) {
+                                    clients.sendMessage(it, WatchSyncPaths.VERSIONED_PAYLOAD, bytes)
+                                } else {
+                                    null
+                                }
                             } ?: return@map false
                         watchForLatePublication(task, settings)
                         task.awaitOrThrow(SYNC_TIMEOUT, "Payload message send timed out")
@@ -614,6 +666,11 @@ class WearableSyncService(
 
     private suspend fun putPrivateSnapshot(request: PutDataMapRequest, settings: WatchSyncPrivacy): Boolean =
         safeCatching {
+            val category =
+                WatchSyncCategory.entries.first {
+                    request.asPutDataRequest().uri.path.orEmpty().startsWith(it.snapshotPrefix)
+                }
+            request.dataMap.putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, settings.versions[category] ?: 0L)
             val task =
                 watchPrefs.withSyncPrivacy { current ->
                     if (current == settings) clients.putDataItem(request.asPutDataRequest().setUrgent()) else null
@@ -635,11 +692,18 @@ class WearableSyncService(
         }
     }
 
-    private fun snapshot(path: String, key: String, payload: String): PutDataMapRequest =
-        PutDataMapRequest.create(path).apply {
-            dataMap.putString(key, payload)
-            dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
-        }
+    private fun snapshot(path: String, key: String, payload: String, settings: WatchSyncPrivacy): PutDataMapRequest =
+        PutDataMapRequest.create(
+            WatchSyncCategory.entries
+                .first { it.dataPath == path }
+                .let { category ->
+                    category.snapshotPath(settings.versions[category] ?: 0L)
+                },
+        )
+            .apply {
+                dataMap.putString(key, payload)
+                dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+            }
 
     private suspend fun putSnapshot(request: PutDataMapRequest, timeout: Duration = COMMAND_TIMEOUT): Boolean =
         safeCatching {
