@@ -65,18 +65,35 @@ workflows.
 Keep the slug short and kebab-case, e.g. `fix/r8-animation-release`, `chore/dependency-graph-cleanup`.
 
 ## Rebase Variant
-When the user says *"rebase #NNNN"* or *"dust off PR NNNN"*:
+When the user says *"rebase #NNNN"* or *"dust off PR NNNN"*, first decide what the PR is now. A
+clean rebase does not prove it still belongs. Read its description and diff, and what `main`
+changed under it (`git log --oneline <merge-base>..upstream/main -- <its files>`), then name one
+verdict before touching the branch:
+
+- **Modernize:** the goal holds and the approach still fits. Rebase and update.
+- **Rework:** the goal holds but `main` moved under it. Rebuild on `main`, keeping what still applies.
+- **Close:** `main` already does it, or the goal is gone. Recommend closing with the reason; don't rebase.
+
+For Modernize:
 
 ```bash
 git fetch upstream --prune
-gh pr checkout <NNNN>          # checks out the PR head locally
-git branch --show-current      # confirm this is the PR you meant, before any push
+gh pr checkout <NNNN>                       # checks out the PR head locally
+git branch --show-current                   # confirm this is the PR you meant, before any push
+old=$(git rev-parse HEAD)                   # the head you saw
+head=$(gh pr view <NNNN> --json headRefName -q .headRefName)
+base=$(git merge-base HEAD upstream/main)
 git rebase upstream/main
-# Resolve conflicts, then:
-git push --force-with-lease
+# Resolve conflicts, then check every patch survived as intended:
+git range-diff "$base..$old" upstream/main..HEAD
+b=$(git branch --show-current)
+remote=$(git config "branch.$b.pushRemote" || git config "branch.$b.remote")   # where gh pr checkout points the branch
+git push --force-with-lease="$head:$old" "$remote" HEAD:"$head"
 ```
 
-Never use plain `--force`. Always `--force-with-lease` to avoid clobbering collaborator pushes.
+Never use plain `--force`. Pin the lease to the head you saw, so a push that landed after your
+checkout is refused instead of overwritten. The lease names the PR's head ref, not the local
+branch, which `gh pr checkout` may name differently.
 
 Read that branch name before you push. A mistyped `<NNNN>` is a valid PR number
 belonging to someone else, and `--force-with-lease` will not save you: it only
@@ -86,11 +103,11 @@ case here. The lease is intact and the wrong branch gets rewritten.
 ## Post-Branch Checklist
 - [ ] Branch name carries a conventional prefix, or is a spec-driven name (numeric or `YYYYMMDD-HHMMSS-`) per Branch Naming above.
 - [ ] `ANDROID_HOME` exported (see the bootstrap in `.skills/project-overview/SKILL.md`).
-- [ ] Optional: run `./gradlew assembleDebug` once to catch environment regressions before editing.
+- [ ] Optional: run `./kotlin build -p jvm -p android` once to catch environment regressions before editing.
 
 ## Tip: Delegate Long Audits to a Subagent
 If the user's opening prompt is a sweeping audit or investigation (e.g. *"audit changes since
 v2.7.13 for regressions"*, *"investigate why animations are broken on release"*), dispatch the
 `Explore` subagent (read-only, broad fan-out) so file dumps stay out of the main context and
-you get back just the conclusion; use the `gradle-runner` subagent for heavy `./gradlew` runs.
+you get back just the conclusion; use the `toolchain-runner` subagent for heavy `./kotlin` runs.
 See CLAUDE.md → "Delegate to keep context lean".

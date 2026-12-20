@@ -1,5 +1,6 @@
 ---
 title: Paikallisen mesh-verkon skannaus
+parent: Käyttöopas
 nav_order: 12
 last_updated: 2026-12-03
 description: Tutki mesh-verkkoasi — paikallinen verkon haku, reitinselvitykset, naapurikartat ja radion hakuun liittyvät työkalut.
@@ -89,7 +90,7 @@ Tuloksista saatavilla olevat lisätoiminnot:
 - **Haun kartta** — kartta skannauksessa löydetyistä radioista.
 - **Raportin vienti** — vie raportti PDF-tiedostona Androidilla tai tekstinä muilla alustoilla.
 
-On **Google Play** builds, Discovery can generate an on-device AI summary (Gemini Nano) of your results. F-Droid builds always use the algorithmic summary, because that flavor leaves out the proprietary ML Kit dependency, so every build gives a readable interpretation of the scan.
+On **Google Play** builds, Discovery can generate an on-device AI summary (Gemini Nano) of your results. FOSS builds always use the algorithmic summary, because that flavor leaves out the proprietary ML Kit dependency, so every build gives a readable interpretation of the scan.
 
 ## Verkkokutsu
 

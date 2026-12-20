@@ -45,10 +45,26 @@ jobs:
       pull-requests: write # the Gradle job summary is posted as a PR comment on failure
     with:
       run_lint: true # spotlessCheck + detekt — the repo's zero-lint-tolerance gate
-      run_unit_tests: true # includes the 8 new watch/wear test classes
+      run_unit_tests: true
       run_android_build: true # assembleDebug — the real compile gate
-      run_screenshot_tests: false # slow and pixel-flaky; upstream runs these on its merge queue
       run_desktop_builds: false # this fork targets the watch app, not packaging
-      run_coverage: false
       upload_artifacts: false
     secrets: inherit # every secret the reusable workflow declares is optional
+
+  wear:
+    name: Wear build and tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: meshtastic/kmp-toolchain/actions/kotlin-toolchain-setup@8a837e6f17a87df6b015fadcffe05675f58189e4
+        with:
+          konan: false
+          save: false
+          key-suffix: wear
+      - name: Check Wear manifest paths
+        run: python3 scripts/check-wear-manifest.py
+      - name: Build Wear
+        run: ./kotlin build -m wear
+      - name: Test Wear
+        run: ./kotlin test -m wear -p android

@@ -18,9 +18,6 @@ package org.meshtastic.feature.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -33,20 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.Action
-import androidx.glance.action.ActionParameters
-import androidx.glance.action.actionParametersOf
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -67,10 +57,14 @@ import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.common.util.MeasurementSystem
 import org.meshtastic.core.common.util.nowSeconds
-import org.meshtastic.core.navigation.DEEP_LINK_BASE_URI
+import org.meshtastic.core.model.widget.TelemetryLastKnown
+import org.meshtastic.core.model.widget.TelemetryReading
+import org.meshtastic.core.model.widget.TelemetrySnapshot
+import org.meshtastic.core.model.widget.TelemetryWidgetState
+import org.meshtastic.core.model.widget.aqiLapse
+import org.meshtastic.core.model.widget.everReported
+import org.meshtastic.core.model.widget.telemetryWidgetState
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.getString
-import org.meshtastic.core.resources.unknown_error
 import org.meshtastic.core.resources.widget_telemetry_not_found
 import org.meshtastic.core.resources.widget_telemetry_title
 import org.meshtastic.proto.AirQualityMetrics
@@ -160,48 +154,37 @@ class TelemetryWidget : GlanceAppWidget() {
     /** Same last-resort error UI as [LocalStatsWidget.onCompositionError]. */
     override fun onCompositionError(context: Context, glanceId: GlanceId, appWidgetId: Int, throwable: Throwable) {
         Logger.e(throwable) { "TelemetryWidget composition failed; rendering error UI" }
-        val errorViews =
-            RemoteViews(context.packageName, R.layout.widget_composition_error).apply {
-                setTextViewText(R.id.widget_composition_error_text, getString(Res.string.unknown_error))
-            }
-        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, errorViews)
+        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, compositionErrorViews(context))
     }
 
     @Composable
     internal fun WidgetContent(state: TelemetryWidgetState, storedPage: Int, appWidgetId: Int) {
         val context = LocalContext.current
-        val size = LocalSize.current
-        val oneRow = WidgetSizes.isOneRow(size)
-        val onClick =
-            when (state) {
-                is TelemetryWidgetState.Showing -> openMetrics(context, state)
-                TelemetryWidgetState.NodeNotFound -> chooseNode(appWidgetId)
-            }
+        val screen = telemetryScreen(state, storedPage, appWidgetId, LocalSize.current)
         // Mandatory: without this bridge every stringResource call below throws. See WidgetResourceEnvironment.
         WidgetResourceEnvironment {
-            GlanceTheme {
-                Scaffold(modifier = GlanceModifier.fillMaxSize().clickable(onClick)) {
-                    when (state) {
-                        TelemetryWidgetState.NodeNotFound ->
-                            Column(modifier = GlanceModifier.fillMaxSize().padding(vertical = 6.dp)) {
-                                if (!oneRow) {
-                                    WidgetHeader(
-                                        title = stringResource(Res.string.widget_telemetry_title),
-                                        compact = WidgetSizes.isCompact(size),
-                                    )
-                                    Spacer(GlanceModifier.height(4.dp))
-                                }
-                                Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                                    StatusBody(
-                                        text = stringResource(Res.string.widget_telemetry_not_found),
-                                        connecting = false,
-                                        oneRow = oneRow,
-                                    )
-                                }
+            MeshtasticWidgetTheme {
+                WidgetScaffold(modifier = GlanceModifier.fillMaxSize().clickable(screen.click.toAction(context))) {
+                    val showing = screen.showing
+                    if (showing == null) {
+                        Column(modifier = GlanceModifier.fillMaxSize().padding(vertical = 6.dp)) {
+                            screen.header?.let { header ->
+                                WidgetHeader(
+                                    title = stringResource(Res.string.widget_telemetry_title),
+                                    compact = header.compact,
+                                )
+                                Spacer(GlanceModifier.height(4.dp))
                             }
-
-                        is TelemetryWidgetState.Showing ->
-                            TelemetryContent(state, storedPage, GlanceModifier.fillMaxSize().padding(vertical = 6.dp))
+                            Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                                StatusBody(
+                                    text = stringResource(Res.string.widget_telemetry_not_found),
+                                    connecting = false,
+                                    oneRow = screen.header == null,
+                                )
+                            }
+                        }
+                    } else {
+                        TelemetryContent(showing, GlanceModifier.fillMaxSize().padding(vertical = 6.dp))
                     }
                 }
             }
@@ -211,32 +194,7 @@ class TelemetryWidget : GlanceAppWidget() {
     companion object {
         internal const val STALE_TEST_TAG = "telemetry_stale"
         internal const val TILE_TEST_TAG = "telemetry_tile"
-
-        /** Opens the node's metrics on the screen [metricsScreen] picks. */
-        private fun openMetrics(context: Context, state: TelemetryWidgetState.Showing): Action = actionStartActivity(
-            Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("$DEEP_LINK_BASE_URI/nodes/${state.nodeNum}/${metricsScreen(state)}"),
-            )
-                .setClassName(context.packageName, MAIN_ACTIVITY_CLASS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
-
-        private fun chooseNode(appWidgetId: Int): Action = actionStartActivity(
-            TelemetryConfigActivity::class.java,
-            actionParametersOf(ActionParameters.Key<Int>(AppWidgetManager.EXTRA_APPWIDGET_ID) to appWidgetId),
-        )
-
-        private const val MAIN_ACTIVITY_CLASS = "org.meshtastic.app.MainActivity"
     }
-}
-
-/** The metrics screen a tap opens: environment (which carries air quality), or power when only power readings show. */
-internal fun metricsScreen(state: TelemetryWidgetState.Showing): String {
-    val onlyPower =
-        state.readings.isNotEmpty() &&
-            state.readings.all { it is TelemetryReading.PowerVoltage || it is TelemetryReading.PowerCurrent }
-    return if (onlyPower) "power" else "environment"
 }
 
 @Suppress("MagicNumber")

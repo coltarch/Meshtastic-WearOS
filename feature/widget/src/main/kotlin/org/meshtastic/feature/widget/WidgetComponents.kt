@@ -25,8 +25,6 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.appwidget.CircularProgressIndicator
-import androidx.glance.appwidget.LinearProgressIndicator
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -44,6 +42,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import org.jetbrains.compose.resources.stringResource
+import org.meshtastic.app.R
 
 /** The Meshtastic mark, tinted to the theme so it reads on any wallpaper-derived background. */
 @Composable
@@ -138,9 +138,6 @@ private fun HeroText(text: String, isWord: Boolean, description: String?, isStal
     )
 }
 
-/** One labeled reading, the unit a [StatGrid] lays out. */
-internal data class Reading(val label: String, val value: String)
-
 /** A label on the left and its value on the right, the one reading row both widgets use. */
 @Composable
 internal fun StatRow(
@@ -164,33 +161,33 @@ internal fun StatRow(
 /**
  * [readings] as [StatRow]s, up to [columns] to a line, in reading order across then down. A short last line keeps its
  * cells the width of the others. Readings that all fit in one column of [lines] take one, so a tall cell fills with
- * lines rather than with gaps between sections, and when they still leave lines over, the lines spread across the
- * height [modifier] gives the grid rather than leaving a block under them.
+ * lines rather than with gaps between sections. Lines keep their own height from the top, so lines left over leave
+ * space under the grid, never between its lines.
  */
 @Composable
 internal fun StatGrid(
-    readings: List<Reading>,
+    readings: List<ReadingSpec>,
     columns: Int,
     lines: Int,
     modifier: GlanceModifier = GlanceModifier,
     isStale: Boolean = false,
 ) {
     val perLine = if (readings.size <= lines) 1 else columns
-    val chunks = readings.chunked(perLine)
-    val spread = chunks.size < lines
     Column(modifier = modifier.fillMaxWidth()) {
-        chunks.forEach { line ->
-            Row(
-                modifier = if (spread) GlanceModifier.fillMaxWidth().defaultWeight() else GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        readings.chunked(perLine).forEach { line ->
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 repeat(perLine) { index ->
                     if (index > 0) Spacer(GlanceModifier.width(GRID_GUTTER))
                     val reading = line.getOrNull(index)
                     if (reading == null) {
                         Spacer(GlanceModifier.defaultWeight())
                     } else {
-                        StatRow(reading.label, reading.value, GlanceModifier.defaultWeight(), isStale)
+                        StatRow(
+                            stringResource(reading.label),
+                            reading.value.resolve(),
+                            GlanceModifier.defaultWeight(),
+                            isStale,
+                        )
                     }
                 }
             }
@@ -206,12 +203,7 @@ internal fun BarRow(label: String, value: String, progress: Float, modifier: Gla
     Column(modifier = modifier) {
         StatRow(label, value)
         Spacer(GlanceModifier.height(2.dp))
-        LinearProgressIndicator(
-            progress = progress,
-            modifier = GlanceModifier.fillMaxWidth().height(4.dp).cornerRadius(2.dp),
-            color = GlanceTheme.colors.primary,
-            backgroundColor = GlanceTheme.colors.surfaceVariant,
-        )
+        WidgetProgressBar(progress)
     }
 }
 
