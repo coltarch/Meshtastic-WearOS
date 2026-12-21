@@ -22,11 +22,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import org.meshtastic.core.common.util.PendingIntents
 import org.meshtastic.wear.R.drawable
 import org.meshtastic.wear.presentation.MainActivity
 
@@ -86,12 +86,7 @@ class WatchNotificationManager(private val context: Context) {
                 .putExtra(EXTRA_CONTACT_KEY, contactKey)
                 .putExtra(EXTRA_SEND_REQUEST_ID, requestId)
         val retry =
-            PendingIntent.getService(
-                context,
-                requestId.hashCode(),
-                intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+            PendingIntents.service(context, requestId.hashCode(), intent, updateCurrent = true)
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(drawable.meshtastic_ic_notification)
@@ -134,19 +129,19 @@ class WatchNotificationManager(private val context: Context) {
 
     private fun person(name: String): Person = Person.Builder().setName(name).build()
 
-    private fun openIntent(contactKey: String): PendingIntent = PendingIntent.getActivity(
+    private fun openIntent(contactKey: String): PendingIntent = PendingIntents.activity(
         context,
         contactKey.hashCode(),
         conversationIntent(MainActivity::class.java, contactKey),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        updateCurrent = true,
     )
 
-    private fun replyIntent(contactKey: String): PendingIntent = PendingIntent.getService(
+    private fun replyIntent(contactKey: String): PendingIntent = PendingIntents.service(
         context,
         contactKey.hashCode(),
         conversationIntent(WatchReplyService::class.java, contactKey),
-        PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0),
+        updateCurrent = true,
+        mutableReason = "Notification replies use RemoteInput",
     )
 
     private fun conversationIntent(component: Class<*>, contactKey: String): Intent = Intent(context, component)

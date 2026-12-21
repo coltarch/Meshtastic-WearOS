@@ -430,7 +430,8 @@ class FakePacketRepository :
             .take(limit)
             .map { row ->
                 val node = getNode(row.packet.from)
-                val fromLocal = node.user.id == NodeAddress.ID_LOCAL || (row.id.myNodeNum != 0 && node.num == row.id.myNodeNum)
+                val fromLocal =
+                    node.user.id == NodeAddress.ID_LOCAL || (row.id.myNodeNum != 0 && node.num == row.id.myNodeNum)
                 row.contactKey to row.toMessage(node, fromLocal)
             }
     }
