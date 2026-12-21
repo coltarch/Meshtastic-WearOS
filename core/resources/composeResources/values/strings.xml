@@ -319,14 +319,14 @@
     <string name="close">Close</string>
     <string name="close_selection">Close selection</string>
     <!-- CO2 -->
-    <string name="co2">COâ‚‚</string>
-    <string name="co2_humidity">COâ‚‚ Hum</string>
+    <string name="co2">CO₂</string>
+    <string name="co2_humidity">CO₂ Hum</string>
     <string name="co2_level_evacuate">Evacuate</string>
     <string name="co2_level_good">Good</string>
     <string name="co2_level_poor">Poor</string>
     <string name="co2_level_stuffy">Stuffy</string>
     <string name="co2_level_unsafe">Unsafe</string>
-    <string name="co2_temperature">COâ‚‚ Temp</string>
+    <string name="co2_temperature">CO₂ Temp</string>
     <string name="collapse_chart">Collapse chart</string>
     <string name="collapsed">Collapsed</string>
     <string name="color_picker_presets">Preset colors</string>
@@ -1299,7 +1299,7 @@
     <!-- LORA -->
     <string name="lora">LoRa</string>
     <string name="lora_change_spoken">%1$s, from %2$s to %3$s</string>
-    <string name="lora_change_values">%1$s â†’ %2$s</string>
+    <string name="lora_change_values">%1$s → %2$s</string>
     <string name="lora_changes_alert_description">These can stop your radio from transmitting, lift its duty cycle limit, or make it ignore nodes.</string>
     <string name="lora_changes_alert_heading">Changes to sending and receiving</string>
     <string name="lora_changes_heading">LoRa settings that change</string>
@@ -1481,9 +1481,9 @@
     <string name="mesh_hud_open_waypoint">Open waypoint</string>
     <string name="mesh_hud_own_accuracy">You ± %1$s</string>
     <string name="mesh_hud_radar_description">%1$s, %2$s</string>
-    <string name="mesh_hud_rise_above">â–² %1$s</string>
+    <string name="mesh_hud_rise_above">▲ %1$s</string>
     <string name="mesh_hud_rise_above_spoken">%1$s above you</string>
-    <string name="mesh_hud_rise_below">â–¼ %1$s</string>
+    <string name="mesh_hud_rise_below">▼ %1$s</string>
     <string name="mesh_hud_rise_below_spoken">%1$s below you</string>
     <string name="mesh_hud_snr">%1$s dB</string>
     <string name="mesh_hud_thermal_critical">Phone is too hot. Camera paused.</string>
@@ -1958,7 +1958,7 @@
     </plurals>
     <!-- PM -->
     <string name="pm_sensor_status">Sensor Status</string>
-    <string name="pm_status_co2_error">COâ‚‚ error</string>
+    <string name="pm_status_co2_error">CO₂ error</string>
     <string name="pm_status_fan_error">Fan error</string>
     <string name="pm_status_fan_speed_warning">Fan speed warning</string>
     <string name="pm_status_gas_error">Gas sensor error</string>
@@ -2352,7 +2352,7 @@
     <string name="showcase_model_where_to_buy">Where to buy</string>
     <string name="shutdown">Shutdown</string>
     <string name="shutdown_node_name">Node: %1$s</string>
-    <string name="shutdown_warning">âš ï¸ This will SHUTDOWN the node. Physical interaction will be required to turn it back on.</string>
+    <string name="shutdown_warning">⚠️ This will SHUTDOWN the node. Physical interaction will be required to turn it back on.</string>
     <!-- SIGNAL -->
     <string name="signal">Signal</string>
     <string name="signal_quality">Signal Quality</string>
@@ -2390,11 +2390,11 @@
     <string name="site_planner_failed">Couldn't estimate coverage. The terrain may not have downloaded, so check your connection and try again.</string>
     <string name="site_planner_frequency_mhz">Frequency (MHz)</string>
     <string name="site_planner_invalid_frequency">Enter 30 to 6000 MHz</string>
-    <string name="site_planner_invalid_latitude">Enter âˆ’90 to 90</string>
-    <string name="site_planner_invalid_longitude">Enter âˆ’180 to 180</string>
+    <string name="site_planner_invalid_latitude">Enter −90 to 90</string>
+    <string name="site_planner_invalid_longitude">Enter −180 to 180</string>
     <string name="site_planner_invalid_max_range">Enter 1 to 150 km</string>
     <string name="site_planner_invalid_positive">Must be greater than 0</string>
-    <string name="site_planner_invalid_rx_sensitivity">Enter âˆ’150 to âˆ’30 dBm</string>
+    <string name="site_planner_invalid_rx_sensitivity">Enter −150 to −30 dBm</string>
     <string name="site_planner_max_range_km">Max range (km)</string>
     <string name="site_planner_rx_height_meters">Receiver height (m)</string>
     <string name="site_planner_rx_sensitivity_dbm">Receiver sensitivity (dBm)</string>
@@ -2473,10 +2473,10 @@
     <string name="tak_server_test_card_title">TAK Mesh Test (Debug)</string>
     <string name="tak_server_test_idle">Send all %1$d test fixtures to mesh</string>
     <string name="tak_server_test_protocol_v1_label">V1 (legacy firmware &lt; 2.8.0 — PLI + chat only)</string>
-    <string name="tak_server_test_protocol_v2_label">V2 (firmware â‰¥ 2.8.0)</string>
-    <string name="tak_server_test_result_bytes">%1$dB âœ“</string>
+    <string name="tak_server_test_protocol_v2_label">V2 (firmware ≥ 2.8.0)</string>
+    <string name="tak_server_test_result_bytes">%1$dB ✓</string>
     <string name="tak_server_test_result_expected_drop">Not in v1 schema (expected)</string>
-    <string name="tak_server_test_result_unknown_error">âœ—</string>
+    <string name="tak_server_test_result_unknown_error">✗</string>
     <string name="tak_server_test_results_v2">%1$d passed, %2$d expected drop, %3$d failed of %4$d/%5$d</string>
     <string name="tak_server_test_run">Run</string>
     <string name="tak_server_test_running">Running: %1$s</string>
@@ -2880,7 +2880,7 @@
     <string name="xr_link_clear">Clear</string>
     <string name="xr_link_details">%1$s · assumed %2$s MHz · estimated antenna heights</string>
     <string name="xr_link_marginal">Fresnel zone partly blocked</string>
-    <string name="xr_link_title">%1$s â†’ %2$s</string>
+    <string name="xr_link_title">%1$s → %2$s</string>
     <string name="xr_link_unknown">Elevation unavailable</string>
     <string name="xr_node_approximate">%1$s (approximate)</string>
     <string name="xr_node_center">Center</string>
@@ -2910,8 +2910,8 @@
     <string name="xr_terrain_zoom">Zoom</string>
     <string name="yes">Yes</string>
     <string name="you">You</string>
-    <string name="zh_CN" translatable="false">ç®€ä½“ä¸­æ–‡</string>
-    <string name="zh_TW" translatable="false">ç¹é«”ä¸­æ–‡</string>
+    <string name="zh_CN" translatable="false">简体中文</string>
+    <string name="zh_TW" translatable="false">繁體中文</string>
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
 </resources>
