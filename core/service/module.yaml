@@ -44,9 +44,9 @@ test-dependencies:
   - //core/testing
   - $libs.meshtastic.sdk.testing
   - $libs.androidx.paging.common
+  - dev.mokkery:mokkery-runtime:3.7.0
 
 test-dependencies@android:
-  - dev.mokkery:mokkery-runtime:3.7.0
   - $libs.androidx.test.core
   - $libs.androidx.test.ext.junit
   - $libs.robolectric
