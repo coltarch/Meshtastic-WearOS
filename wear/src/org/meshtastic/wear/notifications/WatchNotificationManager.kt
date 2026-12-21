@@ -85,8 +85,7 @@ class WatchNotificationManager(private val context: Context) {
                 .setAction(RETRY_REPLY_ACTION)
                 .putExtra(EXTRA_CONTACT_KEY, contactKey)
                 .putExtra(EXTRA_SEND_REQUEST_ID, requestId)
-        val retry =
-            PendingIntents.service(context, requestId.hashCode(), intent, updateCurrent = true)
+        val retry = PendingIntents.service(context, requestId.hashCode(), intent, updateCurrent = true)
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(drawable.meshtastic_ic_notification)

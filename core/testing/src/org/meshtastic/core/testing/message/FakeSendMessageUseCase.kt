@@ -49,6 +49,7 @@ class FakeSendMessageUseCase : SendMessageUseCase {
         if (result is SendMessageOutcome.Queued) onSaved(watchSavedId)
         return result
     }
+
     override suspend fun resend(uuid: Long, contactKey: String): SendMessageOutcome {
         resent += uuid to contactKey
         resendFailure?.let { throw it }

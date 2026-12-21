@@ -75,13 +75,13 @@ import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.unavailable
 import org.meshtastic.core.resources.yes
 import org.meshtastic.core.ui.icon.BatteryEmpty
+import org.meshtastic.core.ui.icon.Device
 import org.meshtastic.core.ui.icon.Favorite
 import org.meshtastic.core.ui.icon.History
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.NodeId
 import org.meshtastic.core.ui.icon.Person
 import org.meshtastic.core.ui.icon.PersonQuestion
-import org.meshtastic.core.ui.icon.Device
 import org.meshtastic.core.ui.icon.PowerSettingsNew
 import org.meshtastic.core.ui.icon.Snr
 import org.meshtastic.wear.presentation.model.WearableNodeRepository

@@ -425,7 +425,8 @@ class FakePacketRepository :
         limit: Int,
         getNode: suspend (String?) -> Node,
     ): Flow<List<Pair<String, Message>>> = rows.map { stored ->
-        stored.filter { it.packet.dataType == TEXT_PORT && !it.filtered }
+        stored
+            .filter { it.packet.dataType == TEXT_PORT && !it.filtered }
             .sortedWith(compareByDescending<StoredPacket> { it.receivedTime }.thenByDescending { it.id.uuid })
             .take(limit)
             .map { row ->
@@ -435,6 +436,7 @@ class FakePacketRepository :
                 row.contactKey to row.toMessage(node, fromLocal)
             }
     }
+
     override fun getMessagesFrom(
         contact: String,
         limit: Int?,

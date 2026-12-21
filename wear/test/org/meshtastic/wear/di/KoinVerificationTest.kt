@@ -18,6 +18,8 @@ package org.meshtastic.wear.di
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.KoinApplication
@@ -29,8 +31,6 @@ import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.junit.After
-import org.junit.Test
 import kotlin.test.assertNotNull
 
 @RunWith(RobolectricTestRunner::class)

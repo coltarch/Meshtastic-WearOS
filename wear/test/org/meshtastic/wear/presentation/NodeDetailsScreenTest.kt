@@ -38,6 +38,8 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import org.junit.Before
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.ContextServices
 import org.meshtastic.core.model.WearableNode
@@ -51,8 +53,6 @@ import org.meshtastic.core.resources.wear_node_card_content_description
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.junit.Before
-import org.junit.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)

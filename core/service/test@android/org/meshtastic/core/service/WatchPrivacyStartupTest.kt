@@ -50,9 +50,9 @@ import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WatchSyncStateHolder
+import org.meshtastic.core.testing.FakeWatchPrefs
 import org.meshtastic.core.testing.node.FakeNodeRepository
 import org.meshtastic.core.testing.radio.FakeServiceRepository
-import org.meshtastic.core.testing.FakeWatchPrefs
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
