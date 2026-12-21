@@ -21,7 +21,6 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import kotlinx.coroutines.flow.emptyFlow
 import org.meshtastic.core.navigation.NodesRoute
-import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.feature.connections.navigation.connectionsGraph
 import org.meshtastic.feature.discovery.navigation.discoveryGraph
 import org.meshtastic.feature.firmware.navigation.firmwareGraph
@@ -46,9 +45,12 @@ class NavigationAssemblyTest {
             channelsGraph(backStack)
             connectionsGraph(backStack)
             discoveryGraph(backStack)
-            settingsGraph(backStack, radioConfigViewModelProvider = { _ ->
-                error("Settings ViewModel is not composed in this assembly test")
-            })
+            settingsGraph(
+                backStack,
+                radioConfigViewModelProvider = { _ ->
+                    error("Settings ViewModel is not composed in this assembly test")
+                },
+            )
             firmwareGraph(backStack)
         }
     }
