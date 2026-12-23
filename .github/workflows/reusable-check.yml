@@ -305,6 +305,17 @@ jobs:
             if [ -d apks ]; then find apks -name "*.apk" -exec du -h {} + | awk '{print "| " $2 " | " $1 " |"}'; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Android tests include Wear. Its Robolectric tests need the APK and R.jar from the Wear app build,
+      # which runs on a separate runner in Fork Check and cannot share that runner's build outputs.
+      - name: Prepare Wear test resources
+        if: inputs.run_unit_tests == true
+        run: |
+          ./kotlin build -m wear
+          test -f build/tasks/_wear_buildAndroidDebug/gradle-project-debug.apk \
+            || { echo "::error::no Wear APK for Android tests"; exit 1; }
+          test -f build/tasks/_wear_buildAndroidDebug/gradle-project/build/_wear/intermediates/compile_and_runtime_r_class_jar/debug/processDebugResources/R.jar \
+            || { echo "::error::no Wear R.jar for Android tests"; exit 1; }
+
       - name: Tests (android)
         if: inputs.run_unit_tests == true
         uses: meshtastic/kmp-toolchain/actions/kotlin-toolchain-test@8a837e6f17a87df6b015fadcffe05675f58189e4 # v0.3.2
