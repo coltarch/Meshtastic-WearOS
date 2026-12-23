@@ -19,7 +19,6 @@ package org.meshtastic.feature.widget
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,12 +27,9 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -57,98 +53,69 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.widget_telemetry_next_page
 import org.meshtastic.core.resources.widget_telemetry_no_readings
 import org.meshtastic.core.resources.widget_telemetry_page
-import org.meshtastic.core.resources.widget_telemetry_stale
-import org.meshtastic.core.resources.widget_telemetry_updated
-import org.meshtastic.core.ui.util.formatAgo
 import androidx.glance.color.ColorProvider as DayNightColorProvider
 
-/** Readings on one page of the grid. */
-internal const val TELEMETRY_PAGE_SIZE = 4
 private const val GRID_COLUMNS = 2
 
-internal fun telemetryPageCount(readings: Int): Int =
-    maxOf(1, (readings + TELEMETRY_PAGE_SIZE - 1) / TELEMETRY_PAGE_SIZE)
-
 @Composable
-internal fun TelemetryContent(
-    state: TelemetryWidgetState.Showing,
-    storedPage: Int,
-    modifier: GlanceModifier = GlanceModifier,
-) {
-    val size = LocalSize.current
-    val oneRow = WidgetSizes.isOneRow(size)
-    val layout = telemetryLayout(size)
-    val tiles = state.readings.map { it to telemetryTile(it, state) }
-    // Four from four cells wide; below that, four tiles in a row show only their icons.
-    val rowTiles = if (size.width >= WidgetSizes.TELEMETRY_WIDE_ROW.width) TELEMETRY_PAGE_SIZE else 2
-    // The mark ends whichever row carries the chip: this top row, or else the footer.
-    val chipOnTop = layout == TelemetryLayout.GRID || (layout == TelemetryLayout.ONE && !oneRow)
+internal fun TelemetryContent(plan: TelemetryPlan, modifier: GlanceModifier = GlanceModifier) {
     // The body sits directly in this column, weighted: Glance's unit-test harness caps nesting at ten levels.
     Column(modifier = modifier) {
-        if (chipOnTop) {
+        if (plan.chipOnTop) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WidgetNodeChip(shortName = state.shortName, colors = state.colors)
+                WidgetNodeChip(shortName = plan.chip.shortName, colors = plan.chip.colors)
                 Spacer(GlanceModifier.defaultWeight())
                 WidgetMark(16.dp)
             }
             Spacer(GlanceModifier.height(6.dp))
         }
         val body = GlanceModifier.fillMaxWidth().defaultWeight()
-        when {
-            tiles.isEmpty() ->
+        when (val content = plan.body) {
+            is TelemetryBody.Empty ->
                 Box(modifier = body) {
                     StatusBody(
                         stringResource(Res.string.widget_telemetry_no_readings),
                         connecting = false,
-                        oneRow = oneRow,
+                        oneRow = content.oneRow,
                     )
                 }
 
-            layout == TelemetryLayout.ONE -> TileView(tiles.first().second, compact = oneRow, body)
+            is TelemetryBody.One -> TileView(content.tile, compact = content.compact, body)
 
-            layout == TelemetryLayout.ROW ->
+            is TelemetryBody.Row ->
                 Row(modifier = body) {
-                    tiles.take(rowTiles).forEachIndexed { index, (_, tile) ->
+                    content.tiles.forEachIndexed { index, tile ->
                         if (index > 0) Spacer(GlanceModifier.width(TILE_GAP))
-                        TileView(tile, compact = oneRow, GlanceModifier.defaultWeight().fillMaxHeight())
+                        TileView(tile, compact = content.compact, GlanceModifier.defaultWeight().fillMaxHeight())
                     }
                 }
 
-            else -> Grid(tiles.map { it.second }, page(storedPage, tiles.size), body)
+            is TelemetryBody.Grid -> Grid(content.tiles, content.shortTiles, body)
         }
         Spacer(GlanceModifier.height(4.dp))
-        Footer(
-            state = state,
-            page = page(storedPage, tiles.size),
-            pageCount = if (layout == TelemetryLayout.GRID) telemetryPageCount(tiles.size) else 1,
-            showChip = layout == TelemetryLayout.ROW && !oneRow,
-            // An empty one-row body is StatusBody, which already leads with the mark.
-            showMark = !chipOnTop && !(oneRow && tiles.isEmpty()),
-            short = layout == TelemetryLayout.ONE,
-        )
+        plan.footer?.let { Footer(it, plan.chip) }
     }
 }
 
-/**
- * The stored page wrapped to the pages there are now, so hiding readings never leaves the widget past its last page.
- */
-private fun page(storedPage: Int, readings: Int): Int = Math.floorMod(storedPage, telemetryPageCount(readings))
-
 /** Four tiles a page; a short last page keeps empty cells, so its tiles stay the size of a full page's. */
 @Composable
-private fun Grid(tiles: List<TelemetryTile>, page: Int, modifier: GlanceModifier = GlanceModifier) {
-    val onPage = tiles.drop(page * TELEMETRY_PAGE_SIZE).take(TELEMETRY_PAGE_SIZE)
+private fun Grid(onPage: List<TelemetryTile?>, shortTiles: Boolean, modifier: GlanceModifier = GlanceModifier) {
     Column(modifier = modifier) {
         repeat(TELEMETRY_PAGE_SIZE / GRID_COLUMNS) { row ->
             if (row > 0) Spacer(GlanceModifier.height(TILE_GAP))
             Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 repeat(GRID_COLUMNS) { column ->
                     if (column > 0) Spacer(GlanceModifier.width(TILE_GAP))
-                    val tile = onPage.getOrNull(row * GRID_COLUMNS + column)
+                    val tile = onPage[row * GRID_COLUMNS + column]
                     if (tile == null) {
                         Spacer(GlanceModifier.defaultWeight().fillMaxHeight())
                     } else {
-                        TileView(tile, compact = false, GlanceModifier.defaultWeight().fillMaxHeight())
+                        TileView(
+                            tile,
+                            compact = false,
+                            GlanceModifier.defaultWeight().fillMaxHeight(),
+                            tightPadding = shortTiles,
+                        )
                     }
                 }
             }
@@ -162,16 +129,23 @@ private fun Grid(tiles: List<TelemetryTile>, page: Int, modifier: GlanceModifier
  */
 @SuppressLint("RestrictedApi")
 @Composable
-private fun TileView(tile: TelemetryTile, compact: Boolean, modifier: GlanceModifier = GlanceModifier) {
-    val value = tile.value ?: MISSING_VALUE
+private fun TileView(
+    tile: TelemetryTile,
+    compact: Boolean,
+    modifier: GlanceModifier = GlanceModifier,
+    tightPadding: Boolean = compact,
+) {
+    val value = tile.shownValue().resolve()
+    val description = tile.description().resolve()
+    val label = tile.label.resolve()
+    val detail = tile.detail?.resolve()
     Column(
         modifier =
         modifier
-            .background(GlanceTheme.colors.secondaryContainer)
-            .cornerRadius(12.dp)
-            .padding(horizontal = 6.dp, vertical = if (compact) 2.dp else 6.dp)
+            .roundedBackground(GlanceTheme.colors.secondaryContainer, WidgetCorner.Tile)
+            .padding(horizontal = 6.dp, vertical = if (tightPadding) 2.dp else 6.dp)
             .semantics {
-                contentDescription = listOfNotNull("${tile.label} $value", tile.detail).joinToString(", ")
+                contentDescription = description
                 testTag = TelemetryWidget.TILE_TEST_TAG
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +158,7 @@ private fun TileView(tile: TelemetryTile, compact: Boolean, modifier: GlanceModi
             } else {
                 Spacer(GlanceModifier.width(4.dp))
                 Text(
-                    text = tile.label,
+                    text = label,
                     maxLines = 1,
                     style =
                     TextStyle(
@@ -198,9 +172,9 @@ private fun TileView(tile: TelemetryTile, compact: Boolean, modifier: GlanceModi
             // A narrow tile clips "1,016 hPa" at the value's size, so the unit moves to the smaller second line.
             val (number, unit) = splitUnit(value)
             TileValue(number, TILE_VALUE_SIZE)
-            if (unit != null || tile.detail != null) {
+            if (unit != null || detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    unit?.let { SecondaryText(if (tile.detail != null) "$it · " else it) }
+                    unitLine(unit, hasDetail = detail != null)?.let { SecondaryText(it) }
                     tile.band?.let { band ->
                         Text(
                             text = "●",
@@ -212,7 +186,7 @@ private fun TileView(tile: TelemetryTile, compact: Boolean, modifier: GlanceModi
                         )
                         Spacer(GlanceModifier.width(3.dp))
                     }
-                    tile.detail?.let { SecondaryText(it) }
+                    detail?.let { SecondaryText(it) }
                 }
             }
             tile.index
@@ -271,54 +245,41 @@ private fun TileValue(value: String, fontSize: TextUnit) {
  * [STALE_AFTER] old the line says so in the error color; the tiles stay at full strength (meshtastic/design#179).
  */
 @Composable
-private fun Footer(
-    state: TelemetryWidgetState.Showing,
-    page: Int,
-    pageCount: Int,
-    showChip: Boolean,
-    showMark: Boolean,
-    short: Boolean,
-) {
-    val age =
-        when {
-            state.isStale -> stringResource(Res.string.widget_telemetry_stale)
-
-            // One tile wide leaves no room for the prefix.
-            state.updatedAt != null && short -> formatAgo(state.updatedAt)
-
-            state.updatedAt != null -> stringResource(Res.string.widget_telemetry_updated, formatAgo(state.updatedAt))
-
-            else -> null
-        }
-    if (age == null && pageCount <= 1 && !showChip && !showMark) return
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (showChip) {
-            WidgetNodeChip(shortName = state.shortName, colors = state.colors)
+private fun Footer(footer: FooterSpec, chip: ChipSpec) {
+    // With pages, the whole row flips them, so the pill needn't grow to a full touch target.
+    // No label of its own: TalkBack reads the age line, and the pill carries the next-page label.
+    val flip = footer.pageButton?.let { GlanceModifier.clickable(nextPageAction(it.pageCount)) } ?: GlanceModifier
+    Row(modifier = GlanceModifier.fillMaxWidth().then(flip), verticalAlignment = Alignment.CenterVertically) {
+        if (footer.showChip) {
+            WidgetNodeChip(shortName = chip.shortName, colors = chip.colors)
             Spacer(GlanceModifier.width(8.dp))
         }
         Text(
-            text = age.orEmpty(),
+            text = footer.age?.resolve().orEmpty(),
             maxLines = 1,
             style =
             TextStyle(
-                color = if (state.isStale) GlanceTheme.colors.error else GlanceTheme.colors.onSurfaceVariant,
+                color = if (footer.stale) GlanceTheme.colors.error else GlanceTheme.colors.onSurfaceVariant,
                 fontSize = WidgetSizes.Type.footnote,
-                fontWeight = if (state.isStale) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (footer.stale) FontWeight.Medium else FontWeight.Normal,
             ),
             modifier =
             GlanceModifier.defaultWeight().let {
-                if (state.isStale) it.semantics { testTag = TelemetryWidget.STALE_TEST_TAG } else it
+                if (footer.stale) it.semantics { testTag = TelemetryWidget.STALE_TEST_TAG } else it
             },
         )
-        if (pageCount > 1) PageButton(page, pageCount)
-        if (showMark) {
+        footer.pageButton?.let { PageButton(it.page, it.pageCount) }
+        if (footer.showMark) {
             Spacer(GlanceModifier.width(6.dp))
             WidgetMark(12.dp)
         }
     }
 }
 
-/** Flips to the next four readings without opening the app; 48dp wide so it meets the minimum touch target. */
+private fun nextPageAction(pageCount: Int) =
+    actionRunCallback<TelemetryPageAction>(actionParametersOf(TelemetryPageAction.PAGE_COUNT_KEY to pageCount))
+
+/** Flips to the next four readings without opening the app; the footer row around it widens the touch target. */
 @Composable
 private fun PageButton(page: Int, pageCount: Int) {
     val description = stringResource(Res.string.widget_telemetry_next_page, page + 1, pageCount)
@@ -326,13 +287,8 @@ private fun PageButton(page: Int, pageCount: Int) {
         modifier =
         GlanceModifier.width(48.dp)
             .height(32.dp)
-            .cornerRadius(16.dp)
-            .background(GlanceTheme.colors.primaryContainer)
-            .clickable(
-                actionRunCallback<TelemetryPageAction>(
-                    actionParametersOf(TelemetryPageAction.PAGE_COUNT_KEY to pageCount),
-                ),
-            )
+            .roundedBackground(GlanceTheme.colors.primaryContainer, WidgetCorner.Pill)
+            .clickable(nextPageAction(pageCount))
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -351,16 +307,3 @@ private fun PageButton(page: Int, pageCount: Int) {
 
 private val TILE_GAP = 6.dp
 private val TILE_VALUE_SIZE = 18.sp
-
-internal enum class TelemetryLayout {
-    ONE,
-    ROW,
-    GRID,
-}
-
-/** Which of the three layouts a breakpoint gets, by the thresholds in [WidgetSizes.telemetrySizeMode]. */
-internal fun telemetryLayout(size: DpSize): TelemetryLayout = when {
-    size.width < WidgetSizes.TELEMETRY_ROW.width -> TelemetryLayout.ONE
-    size.height < WidgetSizes.TELEMETRY_GRID.height -> TelemetryLayout.ROW
-    else -> TelemetryLayout.GRID
-}

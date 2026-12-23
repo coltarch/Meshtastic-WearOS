@@ -1,5 +1,6 @@
 ---
 title: Kohalik kärgvõrgu avastaja
+parent: Kasutusjuhend
 nav_order: 12
 last_updated: 2026-12-03
 description: Avasta oma kärgvõrku – kohalik kärgvõrgu avastaja skanner, traceroute'i teed, naabri-kaardid ja sõlmede avastamise tööriistad.
@@ -89,7 +90,7 @@ Tulemustest saadaolevad lisafunktsioonid:
 - **Avastuskaart** – skanni käigus leitud sõlmede kaart.
 - **Aruande eksport** – ekspordi aruanne PDF-failina Androidis või tekstina muudel platvormidel.
 
-On **Google Play** builds, Discovery can generate an on-device AI summary (Gemini Nano) of your results. F-Droid builds always use the algorithmic summary, because that flavor leaves out the proprietary ML Kit dependency, so every build gives a readable interpretation of the scan.
+On **Google Play** builds, Discovery can generate an on-device AI summary (Gemini Nano) of your results. FOSS builds always use the algorithmic summary, because that flavor leaves out the proprietary ML Kit dependency, so every build gives a readable interpretation of the scan.
 
 ## Kärgvõrgu majakas
 

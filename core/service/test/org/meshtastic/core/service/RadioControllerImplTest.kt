@@ -1,0 +1,1734 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.core.service
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.toByteString
+import org.meshtastic.core.common.di.asServiceScope
+import org.meshtastic.core.common.state.RadioOperationLock
+import org.meshtastic.core.model.DataPacket
+import org.meshtastic.core.model.MessageStatus
+import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.model.Position
+import org.meshtastic.core.repository.ConnectionIdentity
+import org.meshtastic.core.repository.EditSettingsTransactionException
+import org.meshtastic.core.repository.LocalNodeUnavailableException
+import org.meshtastic.core.repository.REMOTE_READ_TIMEOUT
+import org.meshtastic.core.repository.RadioRequestRejectedException
+import org.meshtastic.core.repository.RadioSessionContext
+import org.meshtastic.core.repository.ServiceRepository
+import org.meshtastic.core.testing.admin.FakeAdminApi
+import org.meshtastic.core.testing.database.FakeDatabaseManager
+import org.meshtastic.core.testing.location.FakeMeshLocationManager
+import org.meshtastic.core.testing.node.FakeNeighborInfoHandler
+import org.meshtastic.core.testing.node.FakeNodeManager
+import org.meshtastic.core.testing.node.FakeNodeRepository
+import org.meshtastic.core.testing.node.FakeTracerouteHandler
+import org.meshtastic.core.testing.packet.FakeMeshDataHandler
+import org.meshtastic.core.testing.packet.FakePacketHandler
+import org.meshtastic.core.testing.packet.FakePacketRepository
+import org.meshtastic.core.testing.platform.FakeMeshNotificationManager
+import org.meshtastic.core.testing.platform.FakePlatformAnalytics
+import org.meshtastic.core.testing.prefs.FakeMeshPrefs
+import org.meshtastic.core.testing.prefs.FakeUiPrefs
+import org.meshtastic.core.testing.radio.FakeRadioConfigRepository
+import org.meshtastic.core.testing.radio.FakeRadioInterfaceService
+import org.meshtastic.proto.AdminMessage
+import org.meshtastic.proto.Channel
+import org.meshtastic.proto.ChannelSettings
+import org.meshtastic.proto.ClientNotification
+import org.meshtastic.proto.Config
+import org.meshtastic.proto.FromRadio
+import org.meshtastic.proto.HamParameters
+import org.meshtastic.proto.MeshPacket
+import org.meshtastic.proto.ModuleConfig
+import org.meshtastic.proto.OTAMode
+import org.meshtastic.proto.PortNum
+import org.meshtastic.proto.Routing
+import org.meshtastic.proto.SharedContact
+import org.meshtastic.proto.User
+import org.meshtastic.sdk.AdminApi
+import org.meshtastic.sdk.AdminEdit
+import org.meshtastic.sdk.AdminResult
+import org.meshtastic.sdk.ChannelIndex
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.InMemoryStorageProvider
+import org.meshtastic.sdk.MeshtasticException
+import org.meshtastic.sdk.NodeId
+import org.meshtastic.sdk.RadioClient
+import org.meshtastic.sdk.TransportIdentity
+import org.meshtastic.sdk.testing.FakeRadioTransport
+import org.meshtastic.sdk.testing.toFrame
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+private val TEST_PUBLIC_KEY = ByteArray(32) { 0x2B.toByte() }.toByteString()
+
+private val EDIT_SESSION = RadioSessionContext(generation = 7L, address = "tcp:edit")
+
+// Marks "derive the active session from the selected address"; compared by identity, never equal to a real session.
+private val DERIVED_SESSION = RadioSessionContext(generation = -1L, address = "derived")
+
+class RadioControllerImplTest {
+
+    private val nodeRepository = FakeNodeRepository()
+    private val packetHandler = FakePacketHandler()
+    private val nodeManager = FakeNodeManager()
+    private val radioInterfaceService = FakeRadioInterfaceService()
+    private val locationManager = FakeMeshLocationManager()
+    private val packetRepository = FakePacketRepository()
+    private val dataHandler = FakeMeshDataHandler()
+    private val analytics = FakePlatformAnalytics()
+    private val meshPrefs = FakeMeshPrefs()
+    private val uiPrefs = FakeUiPrefs()
+    private val databaseManager = FakeDatabaseManager()
+    private val serviceNotifications = FakeMeshNotificationManager()
+    private val radioConfigRepository = FakeRadioConfigRepository()
+
+    /** Makes the transport report [address] as its selection without counting it as a request. */
+    private fun selectTransportAddress(address: String?) {
+        val accept = radioInterfaceService.setDeviceAddressResult
+        radioInterfaceService.setDeviceAddressResult = { true }
+        radioInterfaceService.setDeviceAddress(address)
+        radioInterfaceService.deviceAddressRequests.clear()
+        radioInterfaceService.setDeviceAddressResult = accept
+    }
+
+    private fun createController(
+        serviceRepository: ServiceRepository = ServiceRepositoryImpl(),
+        myNodeNum: Int? = 1234,
+        deviceAddress: String? = null,
+        connectionIdentity: ConnectionIdentity? = null,
+        sessionGeneration: Long = 0L,
+        activeSession: RadioSessionContext? = DERIVED_SESSION,
+        onDeviceAddressChanged: (() -> Unit)? = null,
+        scope: CoroutineScope,
+        sessionScope: CoroutineScope = scope,
+    ): RadioControllerImpl {
+        nodeManager.myNodeNum.value = myNodeNum
+        nodeManager.connectionIdentity.value = connectionIdentity
+        radioInterfaceService.setSessionGeneration(sessionGeneration)
+        val resolvedActiveSession =
+            if (activeSession === DERIVED_SESSION) {
+                deviceAddress?.let { RadioSessionContext(sessionGeneration, it) }
+            } else {
+                activeSession
+            }
+        radioInterfaceService.setActiveSession(resolvedActiveSession)
+        radioInterfaceService.sessionActiveResolver = { radioInterfaceService.activeSession.value == it }
+        radioInterfaceService.sessionScopeResolver = {
+            if (radioInterfaceService.activeSession.value == it) sessionScope else null
+        }
+        meshPrefs.deviceAddress.value = deviceAddress
+        selectTransportAddress(deviceAddress)
+        radioInterfaceService.setDeviceAddressResult = { false }
+        return RadioControllerImpl(
+            serviceRepository = serviceRepository,
+            nodeRepository = nodeRepository,
+            tracerouteHandler = FakeTracerouteHandler(),
+            neighborInfoHandler = FakeNeighborInfoHandler(),
+            packetHandler = packetHandler,
+            nodeManager = nodeManager,
+            radioInterfaceService = radioInterfaceService,
+            sessionAdmin = SessionAdmin(radioInterfaceService, scope.asServiceScope()),
+            locationManager = locationManager,
+            packetRepository = lazy { packetRepository },
+            dataHandler = lazy { dataHandler },
+            analytics = analytics,
+            meshPrefs = meshPrefs,
+            uiPrefs = uiPrefs,
+            databaseManager = databaseManager,
+            serviceNotifications = serviceNotifications,
+            radioOperationLock = RadioOperationLock(),
+            radioConfigRepository = radioConfigRepository,
+            scope = scope.asServiceScope(),
+            deviceAddressChangeHook = { onDeviceAddressChanged?.invoke() },
+        )
+    }
+
+    @Test
+    fun staleAddressIdentityCannotAssociateSelectedTransport() = runTest {
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "tcp:new",
+            connectionIdentity = ConnectionIdentity(0L, "ble:old", 42, "device"),
+        )
+        runCurrent()
+
+        assertTrue(databaseManager.associations.isEmpty())
+    }
+
+    @Test
+    fun delayedOldIdentityCannotPairWithNewAddress() = runTest {
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "ble:old",
+            connectionIdentity = ConnectionIdentity(0L, "ble:old", 42, "device"),
+            activeSession = RadioSessionContext(0L, "ble:old"),
+        )
+        meshPrefs.deviceAddress.value = "tcp:new"
+        radioInterfaceService.setActiveSession(RadioSessionContext(1L, "tcp:new"))
+        runCurrent()
+
+        assertTrue(databaseManager.associations.isEmpty())
+    }
+
+    @Test
+    fun freshAddressBoundIdentityAssociatesExactlyOnceWithNodeFallback() = runTest {
+        createController(scope = backgroundScope, deviceAddress = "tcp:selected")
+        runCurrent()
+
+        nodeManager.connectionIdentity.value = ConnectionIdentity(0L, "tcp:selected", 99, null)
+        runCurrent()
+
+        assertEquals(
+            1,
+            databaseManager.associations.count { it == FakeDatabaseManager.Association("tcp:selected", 99, null) },
+        )
+    }
+
+    @Test
+    fun samePhysicalIdentityAssociatesEachAddressBoundSession() = runTest {
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "ble:one",
+            activeSession = RadioSessionContext(0L, "ble:one"),
+        )
+        runCurrent()
+
+        nodeManager.connectionIdentity.value = ConnectionIdentity(0L, "ble:one", 123, "device")
+        runCurrent()
+        nodeManager.connectionIdentity.value = null
+        meshPrefs.deviceAddress.value = "tcp:two"
+        radioInterfaceService.setActiveSession(RadioSessionContext(0L, "tcp:two"))
+        nodeManager.connectionIdentity.value = ConnectionIdentity(0L, "tcp:two", 123, "device")
+        runCurrent()
+
+        assertEquals(
+            1,
+            databaseManager.associations.count { it == FakeDatabaseManager.Association("ble:one", 123, "device") },
+        )
+        assertEquals(
+            1,
+            databaseManager.associations.count { it == FakeDatabaseManager.Association("tcp:two", 123, "device") },
+        )
+    }
+
+    @Test
+    fun collectorStartupDoesNotMissFirstSessionGenerationBoundary() = runTest {
+        createController(scope = backgroundScope, sessionGeneration = 0L)
+        radioInterfaceService.setSessionGeneration(1L)
+        runCurrent()
+
+        assertEquals(1, nodeManager.staleIdentityClears.count { it == 1L })
+    }
+
+    @Test
+    fun freshIdentityPublishedBeforeBoundaryCollectorRunsIsPreserved() = runTest {
+        val oldIdentity = ConnectionIdentity(0L, "ble:same", 42, "device")
+
+        createController(scope = backgroundScope, connectionIdentity = oldIdentity, sessionGeneration = 0L)
+        radioInterfaceService.setSessionGeneration(1L)
+        val freshIdentity = oldIdentity.copy(sessionGeneration = 1L)
+        nodeManager.connectionIdentity.value = freshIdentity
+        runCurrent()
+
+        assertEquals(freshIdentity, nodeManager.connectionIdentity.value)
+        assertEquals(1, nodeManager.staleIdentityClears.count { it == 1L })
+    }
+
+    @Test
+    fun sameAddressReconnectRejectsOldGenerationUntilFreshIdentityArrives() = runTest {
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "ble:same",
+            connectionIdentity = ConnectionIdentity(1L, "ble:same", 42, "device"),
+            sessionGeneration = 2L,
+        )
+        runCurrent()
+        assertTrue(databaseManager.associations.isEmpty())
+
+        nodeManager.connectionIdentity.value = ConnectionIdentity(2L, "ble:same", 42, "device")
+        runCurrent()
+
+        assertEquals(
+            1,
+            databaseManager.associations.count { it == FakeDatabaseManager.Association("ble:same", 42, "device") },
+        )
+    }
+
+    @Test
+    fun sessionChangeCancelsInFlightAssociation() = runTest {
+        val associationStarted = CompletableDeferred<Unit>()
+        val associationCancelled = CompletableDeferred<Unit>()
+        val releaseAssociation = CompletableDeferred<Unit>()
+        databaseManager.onAssociateDevice = { address, nodeNum, deviceId, _ ->
+            if (address == "tcp:selected" && nodeNum == 99 && deviceId == "device") {
+                associationStarted.complete(Unit)
+                try {
+                    releaseAssociation.await()
+                } catch (cancellation: CancellationException) {
+                    associationCancelled.complete(Unit)
+                    throw cancellation
+                }
+            }
+        }
+
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "tcp:selected",
+            connectionIdentity = ConnectionIdentity(1L, "tcp:selected", 99, "device"),
+            sessionGeneration = 1L,
+            activeSession = RadioSessionContext(1L, "tcp:selected"),
+        )
+        runCurrent()
+        assertTrue(associationStarted.isCompleted)
+
+        radioInterfaceService.setActiveSession(null)
+        runCurrent()
+
+        assertTrue(associationCancelled.isCompleted)
+        releaseAssociation.complete(Unit)
+        assertEquals(
+            1,
+            databaseManager.associations.count { it == FakeDatabaseManager.Association("tcp:selected", 99, "device") },
+        )
+    }
+
+    // Regression: association ran outside its session's scope, so teardown, which cancels that scope before the
+    // session stops being active, left it running to write for a closed session.
+    @Test
+    fun sessionTeardownCancelsInFlightAssociation() = runTest {
+        val associationStarted = CompletableDeferred<Unit>()
+        val associationCancelled = CompletableDeferred<Unit>()
+        databaseManager.onAssociateDevice = { address, nodeNum, deviceId, _ ->
+            if (address == "tcp:selected" && nodeNum == 99 && deviceId == "device") {
+                associationStarted.complete(Unit)
+                try {
+                    awaitCancellation()
+                } catch (cancellation: CancellationException) {
+                    associationCancelled.complete(Unit)
+                    throw cancellation
+                }
+            }
+        }
+        val sessionScope = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext.job))
+
+        createController(
+            scope = backgroundScope,
+            deviceAddress = "tcp:selected",
+            connectionIdentity = ConnectionIdentity(1L, "tcp:selected", 99, "device"),
+            sessionGeneration = 1L,
+            activeSession = RadioSessionContext(1L, "tcp:selected"),
+            sessionScope = sessionScope,
+        )
+        runCurrent()
+        assertTrue(associationStarted.isCompleted)
+
+        sessionScope.cancel()
+        runCurrent()
+
+        assertTrue(associationCancelled.isCompleted)
+    }
+
+    @Test
+    fun connectionStateAndClientNotificationDelegateToServiceRepository() = runTest {
+        val serviceRepository = ServiceRepositoryImpl()
+        val controller = createController(scope = backgroundScope, serviceRepository = serviceRepository)
+        val notification = ClientNotification.Builder().build()
+
+        assertSame(serviceRepository.connectionState, controller.connectionState)
+        assertSame(serviceRepository.clientNotification, controller.clientNotification)
+
+        serviceRepository.setConnectionState(ConnectionState.Connecting(attempt = 1))
+        serviceRepository.setClientNotification(notification)
+
+        assertEquals(ConnectionState.Connecting(attempt = 1), controller.connectionState.value)
+        assertSame(notification, controller.clientNotification.value)
+
+        controller.clearClientNotification()
+
+        assertNull(serviceRepository.clientNotification.value)
+    }
+
+    @Test
+    fun sendMessageDelegatesToPacketHandler() = runTest {
+        val controller = createController(scope = backgroundScope, myNodeNum = 456)
+        val packet = DataPacket(to = NodeAddress.ID_BROADCAST, channel = 1, text = "ping")
+
+        controller.sendMessage(packet)
+
+        assertEquals(listOf(packet), packetHandler.sentPackets)
+        assertEquals(
+            listOf(FakeMeshDataHandler.RememberedPacket(packet, 456, updateNotification = false, session = null)),
+            dataHandler.rememberedPackets,
+        )
+    }
+
+    @Test
+    fun sendMessageDoesNotPersistWhenQueueRejects() = runTest {
+        val controller = createController(scope = backgroundScope, myNodeNum = 456)
+        val packet = DataPacket(to = NodeAddress.ID_BROADCAST, channel = 1, text = "ping")
+        val rejection = RadioRequestRejectedException("Data packet")
+        packetHandler.sendDataFailure = rejection
+
+        val failure = assertFailsWith<RadioRequestRejectedException> { controller.sendMessage(packet) }
+
+        assertSame(rejection, failure)
+        assertTrue(dataHandler.rememberedPackets.isEmpty())
+    }
+
+    @Test
+    fun localChannelDoesNotPersistWithoutARadioSession() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin(), myNodeNum = 456, activeSession = null)
+        val channel =
+            Channel.Builder()
+                .also { wb ->
+                    wb.index = 0
+                    wb.role = Channel.Role.PRIMARY
+                    wb.settings = ChannelSettings.Builder().also { wb -> wb.name = "Primary" }.build()
+                }
+                .build()
+
+        assertFailsWith<RadioRequestRejectedException> { controller.setLocalChannel(channel) }
+
+        assertTrue(radioConfigRepository.channelSettingsUpdates.isEmpty())
+    }
+
+    @Test
+    fun fixedPositionWithoutASessionIsRejectedBeforeTheLocalUpdate() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin(), activeSession = null)
+        val position = Position(latitude = 1.0, longitude = 2.0, altitude = 3)
+
+        assertFailsWith<RadioRequestRejectedException> { controller.setFixedPosition(123, position) }
+
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+    }
+
+    @Test
+    fun fixedPositionIsSentThroughTheSdkAndProjectedLocally() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.setFixedPosition(1234, Position(latitude = 1.0, longitude = 2.0, altitude = 3))
+
+        assertEquals(listOf("fixed_position:10000000"), admin.commands)
+        assertEquals(1, nodeManager.receivedPositions.count { it.fromNum == 1234 && it.myNodeNum == 1234 })
+    }
+
+    @Test
+    fun removingAFixedPositionSendsTheRemovalWithoutProjectingZero() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.setFixedPosition(99, Position(latitude = 0.0, longitude = 0.0, altitude = 0))
+
+        assertEquals(listOf("remove_fixed_position"), admin.commands)
+        assertEquals(listOf(NodeId(99)), admin.targets)
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+    }
+
+    @Test
+    fun fixedPositionIsRejectedBeforeSendingWhenTheLocalNodeIsUnknown() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+
+        assertFailsWith<LocalNodeUnavailableException> {
+            controller.setFixedPosition(99, Position(latitude = 1.0, longitude = 2.0, altitude = 3))
+        }
+
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun sendSharedContactReportsTheSdkResult() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val nodeNum = 321
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = NodeAddress.numToDefaultId(nodeNum)
+                    wb.long_name = "Remote Node"
+                    wb.short_name = "RN"
+                    wb.public_key = TEST_PUBLIC_KEY
+                }
+                .build()
+        val node = Node(num = nodeNum, user = user, manuallyVerified = true)
+        nodeRepository.setNodes(listOf(node))
+
+        assertTrue(controller.sendSharedContact(nodeNum))
+        assertEquals(listOf("contact:321:true"), admin.commands)
+
+        admin.contactResult = AdminResult.Timeout
+        assertFalse(controller.sendSharedContact(nodeNum))
+    }
+
+    @Test
+    fun remoteReadsGoThroughTheSdkWithTheRemoteReadTimeout() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        assertTrue(controller.getOwner(destNum = 101) is AdminResult.Success)
+        controller.getConfig(destNum = 102, configType = 2)
+        controller.getModuleConfig(destNum = 103, moduleConfigType = 4)
+        controller.getChannel(destNum = 104, index = 6)
+        controller.getRingtone(destNum = 105)
+        controller.getCannedMessages(destNum = 106)
+        controller.getDeviceConnectionStatus(destNum = 107)
+        controller.getDeviceMetadata(destNum = 108)
+
+        assertEquals(
+            listOf("owner", "config:2", "module:4", "channel:6", "ringtone", "canned", "connection", "metadata"),
+            admin.commands,
+        )
+        assertEquals((101..108).map(::NodeId), admin.targets)
+        assertEquals(List(8) { REMOTE_READ_TIMEOUT }, admin.rpcTimeouts)
+    }
+
+    @Test
+    fun localReadsUseTheSessionAdminDirectly() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.getOwner(destNum = 1234)
+
+        assertEquals(listOf("owner"), admin.commands)
+        assertTrue(admin.targets.isEmpty() && admin.rpcTimeouts.isEmpty())
+    }
+
+    @Test
+    fun adminCallsWithoutASessionAreUnreachable() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin(), activeSession = null)
+
+        assertEquals(AdminResult.NodeUnreachable, controller.getOwner(destNum = 101))
+        assertEquals(AdminResult.NodeUnreachable, controller.reboot(destNum = 101))
+    }
+
+    @Test
+    fun stopProvideLocationDelegatesToLocationManager() = runTest {
+        val controller = createController(scope = backgroundScope)
+
+        controller.stopProvideLocation()
+
+        assertTrue(locationManager.stopCount > 0)
+    }
+
+    @Test
+    fun setDeviceAddressSwitchesDatabaseAndTransport() = runTest {
+        val controller = createController(scope = backgroundScope)
+        meshPrefs.deviceAddress.value = "old:addr"
+        val callOrder = mutableListOf<String>()
+        radioInterfaceService.onDisconnect = { callOrder += "disconnect" }
+        nodeManager.onSetAllowNodeDbWrites = { allowed -> if (!allowed) callOrder += "writes-off" }
+        meshPrefs.onSetDeviceAddress = { address -> if (address == "tcp:192.168.1.1") callOrder += "prefs" }
+        databaseManager.onSwitchActiveDatabase = { address ->
+            if (address == "tcp:192.168.1.1") callOrder += "database"
+        }
+        radioInterfaceService.setDeviceAddressResult = { address ->
+            if (address == "tcp:192.168.1.1") callOrder += "transport"
+            address == "tcp:192.168.1.1"
+        }
+
+        controller.setDeviceAddress("tcp:192.168.1.1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("disconnect", "writes-off", "database", "prefs", "transport"), callOrder)
+    }
+
+    @Test
+    fun setDeviceAddressRestoresPreviousSelectionWhenTransportRejectsNewAddress() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        val controller = createController(scope = backgroundScope, deviceAddress = "old:addr")
+        radioInterfaceService.setDeviceAddressResult = { it == "old:addr" }
+
+        assertFailsWith<IllegalStateException> { controller.setDeviceAddress("tcp:192.168.1.1") }
+
+        assertTrue(radioInterfaceService.disconnectCount > 0)
+        assertTrue("tcp:192.168.1.1" in databaseManager.switchedAddresses)
+        assertTrue("old:addr" in databaseManager.switchedAddresses)
+        assertTrue("tcp:192.168.1.1" in meshPrefs.deviceAddressWrites)
+        assertTrue("old:addr" in meshPrefs.deviceAddressWrites)
+        assertTrue("old:addr" in radioInterfaceService.deviceAddressRequests)
+        assertEquals("old:addr", selectedAddress.value)
+    }
+
+    @Test
+    fun setDeviceAddressFailsClosedWhenDatabaseRollbackFails() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        val controller = createController(scope = backgroundScope, deviceAddress = "old:addr")
+        databaseManager.onSwitchActiveDatabase = { address ->
+            if (address == "old:addr") throw IllegalStateException("database rollback failed")
+        }
+        radioInterfaceService.setDeviceAddressResult = { it == null }
+
+        val failure = assertFailsWith<IllegalStateException> { controller.setDeviceAddress("tcp:new") }
+
+        assertTrue(
+            failure.suppressedExceptions.any { it.message == "database rollback failed" },
+            "the database rollback failure must be surfaced on the original switch failure",
+        )
+        assertNull(selectedAddress.value, "fail-closed rollback must clear the persisted selection")
+        assertTrue(nodeManager.allowNodeDbWritesCalls.count { !it } >= 2)
+        assertTrue(null in radioInterfaceService.deviceAddressRequests)
+        assertFalse("old:addr" in radioInterfaceService.deviceAddressRequests)
+        assertFalse("old:addr" in meshPrefs.deviceAddressWrites)
+    }
+
+    @Test
+    fun setDeviceAddressUsesTransportSnapshotWhenPreferenceFlowLags() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        val controller = createController(scope = backgroundScope, deviceAddress = "old:preference")
+        selectTransportAddress("tcp:first")
+        radioInterfaceService.setDeviceAddressResult = { it == "tcp:first" }
+
+        assertFailsWith<IllegalStateException> { controller.setDeviceAddress("tcp:second") }
+
+        assertTrue("tcp:first" in databaseManager.switchedAddresses)
+        assertTrue("tcp:first" in meshPrefs.deviceAddressWrites)
+        assertTrue("tcp:first" in radioInterfaceService.deviceAddressRequests)
+        assertFalse("old:preference" in databaseManager.switchedAddresses)
+        assertEquals("tcp:first", selectedAddress.value)
+    }
+
+    @Test
+    fun setDeviceAddressRestoresPreviousSelectionWhenInitializationFails() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        val controller = createController(scope = backgroundScope, deviceAddress = "old:addr")
+        nodeManager.onSetAllowNodeDbWrites = { throw IllegalStateException("forced initialization failure") }
+        radioInterfaceService.setDeviceAddressResult = { it == "old:addr" }
+
+        assertFailsWith<IllegalStateException> { controller.setDeviceAddress("tcp:192.168.1.1") }
+
+        assertTrue(radioInterfaceService.disconnectCount > 0)
+        assertFalse("tcp:192.168.1.1" in databaseManager.switchedAddresses)
+        assertTrue("old:addr" in databaseManager.switchedAddresses)
+        assertFalse("tcp:192.168.1.1" in meshPrefs.deviceAddressWrites)
+        assertTrue("old:addr" in meshPrefs.deviceAddressWrites)
+        assertTrue("old:addr" in radioInterfaceService.deviceAddressRequests)
+        assertEquals("old:addr", selectedAddress.value)
+    }
+
+    @Test
+    fun concurrentDeviceSelectionsAreSerialized() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        val controller = createController(scope = backgroundScope, deviceAddress = "old:addr")
+        val firstSwitchStarted = CompletableDeferred<Unit>()
+        val releaseFirstSwitch = CompletableDeferred<Unit>()
+        databaseManager.onSwitchActiveDatabase = { address ->
+            if (address == "tcp:first") {
+                firstSwitchStarted.complete(Unit)
+                releaseFirstSwitch.await()
+            }
+        }
+        radioInterfaceService.setDeviceAddressResult = { it == "tcp:first" || it == "tcp:second" }
+
+        val first = launch { controller.setDeviceAddress("tcp:first") }
+        firstSwitchStarted.await()
+        val second = launch { controller.setDeviceAddress("tcp:second") }
+        runCurrent()
+
+        assertEquals(0, databaseManager.switchedAddresses.count { it == "tcp:second" })
+
+        releaseFirstSwitch.complete(Unit)
+        first.join()
+        second.join()
+
+        assertEquals(1, databaseManager.switchedAddresses.count { it == "tcp:first" })
+        assertEquals(1, databaseManager.switchedAddresses.count { it == "tcp:second" })
+        assertEquals("tcp:second", selectedAddress.value)
+    }
+
+    @Test
+    fun setDeviceAddressSkipsSwitchWhenAddressUnchanged() = runTest {
+        val controller = createController(scope = backgroundScope)
+        meshPrefs.deviceAddress.value = "tcp:192.168.1.1"
+        selectTransportAddress("tcp:192.168.1.1")
+
+        controller.setDeviceAddress("tcp:192.168.1.1")
+        advanceUntilIdle()
+
+        // Database work is skipped, while both selectors are converged on the requested address.
+        assertTrue("tcp:192.168.1.1" in radioInterfaceService.deviceAddressRequests)
+        assertEquals(0, radioInterfaceService.disconnectCount)
+        assertEquals(1, meshPrefs.deviceAddressWrites.count { it == "tcp:192.168.1.1" })
+    }
+
+    @Test
+    fun setDeviceAddressDoesNotPersistOrReportSuccessWhenPreferenceMatchesButTransportRejects() = runTest {
+        val selectedAddress = meshPrefs.deviceAddress
+        var successCallbacks = 0
+        val controller =
+            createController(
+                scope = backgroundScope,
+                deviceAddress = "tcp:192.168.1.1",
+                onDeviceAddressChanged = { successCallbacks += 1 },
+            )
+        // The persisted selection matches, but the transport has no matching active selection and rejects the request.
+        selectTransportAddress(null)
+
+        assertFailsWith<IllegalStateException> { controller.setDeviceAddress("tcp:192.168.1.1") }
+
+        assertEquals("tcp:192.168.1.1", selectedAddress.value)
+        assertEquals(0, successCallbacks)
+        assertEquals(0, meshPrefs.deviceAddressWrites.count { it == "tcp:192.168.1.1" })
+        assertTrue(databaseManager.switchedAddresses.isEmpty())
+    }
+
+    @Test
+    fun sendReactionPersistsToDatabase() = runTest {
+        val controller = createController(scope = backgroundScope)
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!abcd1234"
+                    wb.long_name = "Test"
+                    wb.short_name = "T"
+                }
+                .build()
+        val node = Node(num = 1234, user = user)
+        nodeManager.setNodes(listOf(node))
+
+        controller.sendReaction(emoji = "👍", replyId = 42, contactKey = "0!dest5678")
+
+        // Reaction must be persisted (not fire-and-forget) with the queue-admission QUEUED status.
+        assertEquals(1, packetHandler.sentPackets.size)
+        assertEquals(MessageStatus.QUEUED, packetRepository.insertedReactions.single().first.status)
+    }
+
+    @Test
+    fun sendReactionDoesNotPersistWhenQueueRejects() = runTest {
+        val controller = createController(scope = backgroundScope)
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!abcd1234"
+                    wb.long_name = "Test"
+                    wb.short_name = "T"
+                }
+                .build()
+        nodeManager.setNodes(listOf(Node(num = 1234, user = user)))
+        val rejection = RadioRequestRejectedException("Reaction")
+        packetHandler.sendDataFailure = rejection
+
+        val failure =
+            assertFailsWith<RadioRequestRejectedException> {
+                controller.sendReaction(emoji = "👍", replyId = 42, contactKey = "0!dest5678")
+            }
+
+        assertSame(rejection, failure)
+        assertTrue(packetRepository.insertedReactions.isEmpty())
+    }
+
+    @Test
+    fun sendReactionFallsBackToQueuedWhenSenderLeavesStatusNull() = runTest {
+        val controller = createController(scope = backgroundScope)
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!abcd1234"
+                    wb.long_name = "Test"
+                    wb.short_name = "T"
+                }
+                .build()
+        nodeManager.setNodes(listOf(Node(num = 1234, user = user)))
+        packetHandler.onSendData = { it.status = null }
+
+        controller.sendReaction(emoji = "👍", replyId = 42, contactKey = "0!dest5678")
+
+        assertEquals(MessageStatus.QUEUED, packetRepository.insertedReactions.single().first.status)
+    }
+
+    @Test
+    fun setFavoriteSendsTheSdkCommandAndUpdatesState() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isFavorite = false)
+        nodeManager.setNodes(listOf(node))
+
+        controller.setFavorite(99, favorite = true)
+
+        assertEquals(listOf("favorite:99:true"), admin.commands)
+        assertTrue(nodeManager.nodeUpdates.isNotEmpty())
+    }
+
+    @Test
+    fun unfavoritingClearsTheNodesLowBatteryWarning() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin())
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isFavorite = true)
+        nodeManager.setNodes(listOf(node))
+
+        controller.setFavorite(99, favorite = false)
+
+        assertTrue(99 in serviceNotifications.lowBatteryCancelled)
+    }
+
+    @Test
+    fun setFavoriteIsNoOpWhenAlreadyInRequestedState() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isFavorite = true)
+        nodeManager.setNodes(listOf(node))
+
+        controller.setFavorite(99, favorite = true)
+
+        assertTrue(admin.commands.isEmpty())
+        assertTrue(nodeManager.nodeUpdates.isEmpty())
+    }
+
+    @Test
+    fun setIgnoredSendsTheSdkCommandUpdatesStateAndFiltersPackets() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isIgnored = false)
+        nodeManager.setNodes(listOf(node))
+
+        controller.setIgnored(99, ignored = true)
+        runCurrent()
+
+        assertEquals(listOf("ignored:99:true"), admin.commands)
+        assertTrue(nodeManager.nodeUpdates.isNotEmpty())
+        assertTrue(("!node99" to true) in packetRepository.filteredBySenderUpdates)
+    }
+
+    @Test
+    fun toggleMutedSendsTheSdkCommandAndUpdatesState() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isMuted = false)
+        nodeManager.setNodes(listOf(node))
+
+        controller.toggleMuted(99)
+
+        assertEquals(listOf("muted:99"), admin.commands)
+        assertTrue(nodeManager.nodeUpdates.isNotEmpty())
+    }
+
+    @Test
+    fun nodeCommandsWithoutASessionAreRejectedBeforeTheLocalUpdate() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin(), activeSession = null)
+        val node = Node(num = 99, user = User.Builder().also { wb -> wb.id = "!node99" }.build(), isFavorite = false)
+        nodeManager.setNodes(listOf(node))
+
+        assertFailsWith<RadioRequestRejectedException> { controller.setFavorite(99, favorite = true) }
+
+        assertTrue(nodeManager.nodeUpdates.isEmpty())
+    }
+
+    @Test
+    fun nodeManagementReturnsEarlyWhenMyNodeNumIsNull() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+
+        controller.setFavorite(99, favorite = true)
+        controller.setIgnored(99, ignored = true)
+        controller.toggleMuted(99)
+
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun removeByNodenumAlwaysRemovesLocallyAndSendsTheSdkCommandWhenConnected() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.removeByNodenum(nodeNum = 55)
+        advanceUntilIdle()
+
+        assertTrue(55 in nodeManager.removedNodeNums)
+        assertEquals(listOf("remove:55"), admin.commands)
+        assertTrue(nodeManager.cancelledRemovals.isEmpty())
+    }
+
+    // Regression: a removal the radio refused left the node suppressed for the rest of the session.
+    @Test
+    fun removeByNodenumEndsThePendingRemovalWhenTheRadioRefuses() = runTest {
+        val admin = recordingAdmin().apply { removeResult = AdminResult.Unauthorized }
+        val controller = editController(backgroundScope, admin)
+
+        controller.removeByNodenum(nodeNum = 55)
+        advanceUntilIdle()
+
+        assertTrue(55 in nodeManager.cancelledRemovals)
+    }
+
+    // Regression: a commit the SDK rethrew escaped as MeshtasticException instead of the transaction failure.
+    @Test
+    fun editSettingsReportsACommitTheSdkRethrowsAsATransactionFailure() = runTest {
+        val admin = recordingAdmin().apply { beforeCommit = { throw MeshtasticException.NotConnected() } }
+        val controller = editController(backgroundScope, admin)
+
+        assertFailsWith<EditSettingsTransactionException> { controller.editLocalSettings { setConfig(deviceConfig) } }
+    }
+
+    @Test
+    fun removeByNodenumRetainsLocalRemovalWithoutASession() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, activeSession = null)
+
+        controller.removeByNodenum(nodeNum = 55)
+
+        assertTrue(55 in nodeManager.removedNodeNums)
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun sendInputEventSendsTheSdkCommandAndIsDroppedWithoutASession() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.sendInputEvent(eventCode = 7)
+        radioInterfaceService.setActiveSession(null)
+        controller.sendInputEvent(eventCode = 8)
+
+        assertEquals(listOf("input:7"), admin.commands)
+    }
+
+    @Test
+    fun removeByNodenumRemovesLocallyEvenWhenDisconnected() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+
+        controller.removeByNodenum(nodeNum = 55)
+
+        assertTrue(55 in nodeManager.removedNodeNums)
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun lifecycleCommandsReachTheTargetNodeWithTheirArguments() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.reboot(destNum = 101)
+        controller.shutdown(destNum = 101)
+        controller.factoryReset(destNum = 101)
+        controller.nodedbReset(destNum = 101, preserveFavorites = false)
+        controller.setTime(destNum = 101)
+        controller.rebootToDfu(nodeNum = 101)
+
+        assertEquals(
+            listOf("reboot:5s", "shutdown:5s", "factoryReset:false", "nodeDbReset:false", "time", "dfu"),
+            admin.commands,
+        )
+        assertEquals(List(6) { NodeId(101) }, admin.targets)
+    }
+
+    @Test
+    fun playRingtoneAsksTheTargetNodeToPlay() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.playRingtone(destNum = 101)
+        runCurrent()
+
+        assertEquals(listOf("playRingtone"), admin.commands)
+        assertEquals(listOf(NodeId(101)), admin.targets)
+    }
+
+    @Test
+    fun esp32OtaRequestCarriesTheRebootModeAndFirmwareHash() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val hash = ByteArray(32) { it.toByte() }
+
+        controller.requestRebootOta(destNum = 1234, mode = OTAMode.OTA_BLE.value, hash = hash)
+        runCurrent()
+
+        val event = admin.otaEvents.single()
+        assertEquals(OTAMode.OTA_BLE, event.reboot_ota_mode)
+        assertEquals(hash.toByteString(), event.ota_hash)
+        assertTrue(admin.targets.isEmpty())
+    }
+
+    /** SDK admin double: records transaction writes and, like the SDK, commits even when the block throws. */
+    private class RecordingSdkAdmin : FakeAdminApi() {
+        val writes = mutableListOf<String>()
+        val targets = mutableListOf<NodeId>()
+        var transactions = 0
+        var commits = 0
+        var commitFailure: AdminResult<Nothing>? = null
+        var beforeCommit: suspend () -> Unit = {}
+
+        val commands = mutableListOf<String>()
+        val rpcTimeouts = mutableListOf<Duration>()
+        var contactResult: AdminResult<Unit> = AdminResult.Success(Unit)
+
+        override fun forNode(dest: NodeId): AdminApi = also { targets += dest }
+
+        override fun withRpcTimeout(timeout: Duration): AdminApi = also { rpcTimeouts += timeout }
+
+        override suspend fun getOwner() = read("owner", User.Builder().build())
+
+        override suspend fun getConfig(type: AdminMessage.ConfigType) =
+            read("config:${type.value}", Config.Builder().build())
+
+        override suspend fun getModuleConfig(type: AdminMessage.ModuleConfigType) =
+            read("module:${type.value}", ModuleConfig.Builder().build())
+
+        override suspend fun getChannel(index: ChannelIndex) = read("channel:${index.raw}", Channel.Builder().build())
+
+        override suspend fun getRingtone() = read("ringtone", "")
+
+        override suspend fun getCannedMessages() = read("canned", "")
+
+        override suspend fun getDeviceConnectionStatus() =
+            read("connection", org.meshtastic.proto.DeviceConnectionStatus.Builder().build())
+
+        override suspend fun getDeviceMetadata() =
+            read("metadata", org.meshtastic.proto.DeviceMetadata.Builder().build())
+
+        override suspend fun setTime(at: kotlin.time.Instant?) = record("time")
+
+        override suspend fun reboot(after: Duration) = record("reboot:$after")
+
+        override suspend fun shutdown(after: Duration) = record("shutdown:$after")
+
+        override suspend fun factoryReset(preserveBleBonds: Boolean) = record("factoryReset:$preserveBleBonds")
+
+        override suspend fun nodeDbReset(preserveFavorites: Boolean) = record("nodeDbReset:$preserveFavorites")
+
+        override suspend fun enterDfuMode() = record("dfu")
+
+        override suspend fun playRingtone() = record("playRingtone")
+
+        val otaEvents = mutableListOf<AdminMessage.OTAEvent>()
+
+        override suspend fun otaRequest(event: AdminMessage.OTAEvent): AdminResult<Unit> {
+            otaEvents += event
+            return AdminResult.Success(Unit)
+        }
+
+        override suspend fun setFixedPosition(position: org.meshtastic.proto.Position) =
+            record("fixed_position:${position.latitude_i}")
+
+        override suspend fun removeFixedPosition() = record("remove_fixed_position")
+
+        override suspend fun setRingtone(rtttl: String) = record("ringtone:$rtttl")
+
+        override suspend fun setCannedMessages(messages: String) = record("canned:$messages")
+
+        private fun <T> read(command: String, value: T): AdminResult<T> {
+            commands += command
+            return AdminResult.Success(value)
+        }
+
+        override suspend fun setFavorite(node: NodeId, favorite: Boolean) = record("favorite:${node.raw}:$favorite")
+
+        override suspend fun setIgnored(node: NodeId, ignored: Boolean) = record("ignored:${node.raw}:$ignored")
+
+        override suspend fun toggleMuted(node: NodeId) = record("muted:${node.raw}")
+
+        var removeResult: AdminResult<Unit> = AdminResult.Success(Unit)
+
+        override suspend fun removeNode(node: NodeId): AdminResult<Unit> {
+            commands += "remove:${node.raw}"
+            return removeResult
+        }
+
+        override suspend fun sendInputEvent(event: AdminMessage.InputEvent) = record("input:${event.event_code}")
+
+        override suspend fun addContact(contact: SharedContact): AdminResult<Unit> {
+            commands += "contact:${contact.node_num}:${contact.manually_verified}"
+            return contactResult
+        }
+
+        private fun record(command: String): AdminResult<Unit> {
+            commands += command
+            return AdminResult.Success(Unit)
+        }
+
+        override suspend fun <T> editSettings(block: suspend AdminEdit.() -> T): AdminResult<T> {
+            transactions++
+            val payload =
+                try {
+                    recordingEdit.block()
+                } catch (failure: Throwable) {
+                    commit()
+                    throw failure
+                }
+            commit()
+            return commitFailure ?: AdminResult.Success(payload)
+        }
+
+        private suspend fun commit() = withContext(NonCancellable) {
+            beforeCommit()
+            commits++
+        }
+
+        private val recordingEdit =
+            object : AdminEdit {
+                override suspend fun setConfig(config: Config) {
+                    writes += "config"
+                }
+
+                override suspend fun setModuleConfig(config: ModuleConfig) {
+                    writes += "module_config"
+                }
+
+                override suspend fun setOwner(user: User) {
+                    writes += "owner:${user.long_name}"
+                }
+
+                override suspend fun setChannel(channel: Channel) {
+                    writes += "channel:${channel.index}"
+                }
+
+                override suspend fun setFavorite(node: NodeId, favorite: Boolean) {
+                    writes += "favorite"
+                }
+
+                override suspend fun setIgnored(node: NodeId, ignored: Boolean) {
+                    writes += "ignored"
+                }
+
+                override suspend fun setFixedPosition(position: org.meshtastic.proto.Position) {
+                    writes += "fixed_position:${position.latitude_i}"
+                }
+
+                override suspend fun removeFixedPosition() {
+                    writes += "remove_fixed_position"
+                }
+            }
+    }
+
+    private fun editController(
+        scope: CoroutineScope,
+        admin: RecordingSdkAdmin,
+        myNodeNum: Int? = 1234,
+        activeSession: RadioSessionContext? = EDIT_SESSION,
+    ): RadioControllerImpl {
+        val controller = createController(scope = scope, myNodeNum = myNodeNum, activeSession = activeSession)
+        radioInterfaceService.adminApi = admin
+        return controller
+    }
+
+    private fun recordingAdmin() = RecordingSdkAdmin()
+
+    private fun TestScope.hamClient(lora: Config.LoRaConfig? = null): Pair<FakeRadioTransport, RadioClient> {
+        val frames =
+            listOfNotNull(
+                lora?.let { l ->
+                    FromRadio.Builder()
+                        .also { fr -> fr.config = Config.Builder().also { c -> c.lora = l }.build() }
+                        .build()
+                        .toFrame()
+                },
+            )
+        val transport =
+            FakeRadioTransport(
+                identity = TransportIdentity("fake:ham"),
+                frames = frames,
+                autoHandshake = true,
+                autoQueueStatus = true,
+                nodeNum = 123,
+            )
+        val client =
+            RadioClient.Builder()
+                .transport(transport)
+                .storage(InMemoryStorageProvider())
+                .autoSyncTimeOnConnect(false)
+                .coroutineContext(backgroundScope.coroutineContext)
+                .rpcTimeout(60.seconds)
+                .sendAckTimeout(60.seconds)
+                .build()
+        return transport to client
+    }
+
+    private fun hamAdminOf(packet: MeshPacket): AdminMessage? =
+        packet.decoded?.takeIf { it.portnum == PortNum.ADMIN_APP }?.let { AdminMessage.ADAPTER.decode(it.payload) }
+
+    private suspend fun TestScope.setHamAcked(
+        controller: RadioControllerImpl,
+        transport: FakeRadioTransport,
+        destNum: Int,
+        params: HamParameters,
+    ): AdminResult<Unit> {
+        val result = async { controller.setHamMode(destNum, params) }
+        runCurrent()
+        transport
+            .outboundPackets()
+            .lastOrNull { hamAdminOf(it)?.set_ham_mode != null }
+            ?.let { transport.injectRoutingAck(it.id) }
+        runCurrent()
+        return result.await()
+    }
+
+    private fun channel(index: Int, role: Channel.Role) = Channel.Builder()
+        .also { wb ->
+            wb.index = index
+            wb.role = role
+            wb.settings = ChannelSettings.Builder().also { wb -> wb.name = "Ch$index" }.build()
+        }
+        .build()
+
+    private val committedOwner =
+        User.Builder()
+            .also { wb ->
+                wb.id = "!000004d2"
+                wb.long_name = "Committed owner"
+            }
+            .build()
+
+    private val deviceConfig = Config.Builder().also { wb -> wb.device = Config.DeviceConfig.Builder().build() }.build()
+
+    private val statusModuleConfig =
+        ModuleConfig.Builder()
+            .also { wb ->
+                wb.statusmessage =
+                    ModuleConfig.StatusMessageConfig.Builder().also { wb -> wb.node_status = "Ready" }.build()
+            }
+            .build()
+
+    @Test
+    fun editLocalSettingsWritesChannelsInOrderWithoutMirroringThemLocally() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.editLocalSettings {
+            setChannel(channel(0, Channel.Role.PRIMARY))
+            setChannel(channel(1, Channel.Role.SECONDARY))
+        }
+        advanceUntilIdle()
+
+        assertEquals(listOf("channel:0", "channel:1"), admin.writes)
+        assertEquals(1, admin.commits)
+        assertTrue(admin.targets.isEmpty())
+        // The batch operation owns the complete slot set and reconciles it after the transaction.
+        assertTrue(radioConfigRepository.channelSettingsUpdates.isEmpty())
+    }
+
+    @Test
+    fun editLocalSettingsLeavesConfigAndOwnerToTheSdkAndProjectsTheFixedPositionAfterTheCommit() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val fixedPosition = Position(latitude = 47.6, longitude = -122.3, altitude = 42)
+        admin.beforeCommit = {
+            assertTrue(nodeManager.receivedPositions.isEmpty())
+        }
+
+        controller.editLocalSettings {
+            setOwner(committedOwner)
+            setConfig(deviceConfig)
+            setModuleConfig(statusModuleConfig)
+            setFixedPosition(fixedPosition)
+        }
+        advanceUntilIdle()
+
+        assertEquals(1, admin.commits)
+        assertEquals(1, nodeManager.receivedPositions.count { it.fromNum == 1234 && it.myNodeNum == 1234 })
+        // The SDK reports the committed local config, module config and owner as session events.
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+        assertTrue(nodeManager.nodeStatusUpdates.isEmpty())
+        assertNull(radioConfigRepository.lastSetLocalConfig)
+        assertNull(radioConfigRepository.lastSetModuleConfig)
+    }
+
+    @Test
+    fun editSettingsRetainsInterleavedStagedProjections() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin())
+
+        controller.editSettings(destNum = 99) {
+            coroutineScope {
+                launch { setOwner(committedOwner) }
+                launch { setFixedPosition(Position(latitude = 47.6, longitude = -122.3, altitude = 42)) }
+            }
+        }
+        advanceUntilIdle()
+
+        assertEquals(1, nodeManager.receivedUsers.count { it.fromNum == 99 && it.user == committedOwner })
+        assertEquals(1, nodeManager.receivedPositions.count { it.fromNum == 99 && it.myNodeNum == 1234 })
+    }
+
+    @Test
+    fun editSettingsRemovesFixedPositionWithoutProjectingZero() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.editLocalSettings {
+            setFixedPosition(Position(latitude = 0.0, longitude = 0.0, altitude = 0, time = 1, satellitesInView = 9))
+        }
+        advanceUntilIdle()
+
+        assertEquals(listOf("remove_fixed_position"), admin.writes)
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+    }
+
+    @Test
+    fun editSettingsRejectsFixedPositionBeforeWritingItWhenLocalNodeIsUnavailable() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+
+        assertFailsWith<LocalNodeUnavailableException> {
+            controller.editSettings(destNum = 99) {
+                setFixedPosition(Position(latitude = 47.6, longitude = -122.3, altitude = 42))
+            }
+        }
+
+        assertTrue(admin.writes.isEmpty())
+        assertEquals(1, admin.commits)
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+    }
+
+    @Test
+    fun editSettingsContinuesProjectionsAfterOneFails() = runTest {
+        val controller = editController(backgroundScope, recordingAdmin())
+        nodeManager.onHandleReceivedUser = { throw IllegalStateException("projection failed") }
+
+        controller.editSettings(destNum = 99) {
+            setOwner(committedOwner)
+            setFixedPosition(Position(latitude = 47.6, longitude = -122.3, altitude = 42))
+        }
+        advanceUntilIdle()
+
+        assertEquals(1, nodeManager.receivedPositions.count { it.fromNum == 99 && it.myNodeNum == 1234 })
+    }
+
+    @Test
+    fun editSettingsDiscardsStagedLocalProjectionsWhenTheCommitFails() = runTest {
+        val admin = recordingAdmin().apply { commitFailure = AdminResult.Timeout }
+        val controller = editController(backgroundScope, admin)
+
+        assertFailsWith<EditSettingsTransactionException> {
+            controller.editLocalSettings {
+                setOwner(committedOwner)
+                setConfig(deviceConfig)
+                setModuleConfig(statusModuleConfig)
+                setFixedPosition(Position(latitude = 1.0, longitude = 2.0, altitude = 3))
+            }
+        }
+        advanceUntilIdle()
+
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+        assertTrue(nodeManager.nodeStatusUpdates.isEmpty())
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+        assertNull(radioConfigRepository.lastSetLocalConfig)
+        assertNull(radioConfigRepository.lastSetModuleConfig)
+    }
+
+    @Test
+    fun editSettingsRethrowsABlockFailureAfterCommittingAndDiscardsProjections() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val blockFailure = IllegalArgumentException("transaction failed after writes")
+
+        val failure =
+            assertFailsWith<IllegalArgumentException> {
+                controller.editLocalSettings {
+                    setOwner(committedOwner)
+                    setConfig(deviceConfig)
+                    throw blockFailure
+                }
+            }
+        advanceUntilIdle()
+
+        assertSame(blockFailure, failure)
+        assertEquals(1, admin.commits)
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+        assertNull(radioConfigRepository.lastSetLocalConfig)
+    }
+
+    @Test
+    fun editSettingsAddressesARemoteNodeAndProjectsOnlyItsOwner() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+
+        controller.editSettings(destNum = 99) {
+            setOwner(committedOwner)
+            setConfig(deviceConfig)
+        }
+        advanceUntilIdle()
+
+        assertEquals(listOf(NodeId(99)), admin.targets)
+        assertEquals(1, nodeManager.receivedUsers.count { it.fromNum == 99 && it.user == committedOwner })
+        assertNull(radioConfigRepository.lastSetLocalConfig)
+    }
+
+    @Test
+    fun editSettingsSkipsProjectionsWhenTheSessionEndsDuringTheCommit() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        admin.beforeCommit = { radioInterfaceService.setActiveSession(null) }
+
+        controller.editLocalSettings { setFixedPosition(Position(latitude = 47.6, longitude = -122.3, altitude = 42)) }
+        advanceUntilIdle()
+
+        assertEquals(1, admin.commits)
+        assertTrue(nodeManager.receivedPositions.isEmpty())
+    }
+
+    @Test
+    fun editSettingsFailsWithoutAnActiveSession() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, activeSession = null)
+
+        assertFailsWith<EditSettingsTransactionException> { controller.editLocalSettings { setConfig(deviceConfig) } }
+
+        assertEquals(0, admin.transactions)
+    }
+
+    @Test
+    fun editLocalSettingsFailsBeforeBeginWhenNodeIdentityIsUnknown() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+
+        assertFailsWith<LocalNodeUnavailableException> { controller.editLocalSettings {} }
+
+        assertEquals(0, admin.transactions)
+    }
+
+    @Test
+    fun editSettingsCommitsWhenTheCallerIsCancelled() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val blockStarted = CompletableDeferred<Unit>()
+        val keepBlockOpen = CompletableDeferred<Unit>()
+
+        val job = launch {
+            controller.editLocalSettings {
+                setOwner(committedOwner)
+                blockStarted.complete(Unit)
+                keepBlockOpen.await()
+            }
+        }
+        blockStarted.await()
+        job.cancel(CancellationException("cancel settings transaction"))
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(1, admin.commits)
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+    }
+
+    @Test
+    fun importContactSendsTheSdkCommandAndUpdatesNodeManager() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        // A QR-scanned contact arrives with manually_verified = false (proto default).
+        val contact =
+            SharedContact.Builder()
+                .also { wb ->
+                    wb.node_num = 42
+                    wb.user =
+                        User.Builder()
+                            .also { wb ->
+                                wb.id = "!0000002a"
+                                wb.long_name = "Test"
+                                wb.public_key = TEST_PUBLIC_KEY
+                            }
+                            .build()
+                }
+                .build()
+
+        controller.importContact(contact)
+
+        // The verification state encoded by the sharer is honored as-is, not forced to true.
+        assertEquals(listOf("contact:42:false"), admin.commands)
+        assertTrue(nodeManager.receivedUsers.any { it.fromNum == 42 && !it.manuallyVerified && it.session == null })
+    }
+
+    @Test
+    fun importContactPreservesEncodedVerificationState() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        // A contact shared as already verified stays verified on import.
+        val contact =
+            SharedContact.Builder()
+                .also { wb ->
+                    wb.node_num = 42
+                    wb.user =
+                        User.Builder()
+                            .also { wb ->
+                                wb.id = "!0000002a"
+                                wb.long_name = "Test"
+                                wb.public_key = TEST_PUBLIC_KEY
+                            }
+                            .build()
+                    wb.manually_verified = true
+                }
+                .build()
+
+        controller.importContact(contact)
+
+        assertEquals(listOf("contact:42:true"), admin.commands)
+        assertTrue(nodeManager.receivedUsers.any { it.fromNum == 42 && it.manuallyVerified && it.session == null })
+    }
+
+    private fun hamParams(longName: String? = null) = HamParameters.Builder()
+        .also { wb ->
+            wb.call_sign = "KK7ABC"
+            wb.short_name = "KK7A"
+            if (longName != null) wb.long_name = longName
+        }
+        .build()
+
+    private fun TestScope.connectedHam(
+        lora: Config.LoRaConfig?,
+        myNodeNum: Int = 123,
+    ): Triple<RadioControllerImpl, FakeRadioTransport, RadioClient> {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = myNodeNum)
+        val (transport, client) = hamClient(lora = lora)
+        radioInterfaceService.client = client
+        return Triple(controller, transport, client)
+    }
+
+    // Regression: sending the caller's zero tx_power/frequency instead of the radio's LoRa values.
+    // Oracle: firmware AdminModule.cpp:1942-1943 applies both verbatim.
+    @Test
+    fun setHamModeEchoesTheLiveSdkLoraValues() = runTest {
+        val (controller, transport, client) =
+            connectedHam(
+                Config.LoRaConfig.Builder()
+                    .also { wb ->
+                        wb.tx_power = 20
+                        wb.override_frequency = 915.5f
+                    }
+                    .build(),
+            )
+        client.connect()
+        runCurrent()
+        val existingUser =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!0000007b"
+                    wb.long_name = "Old Name"
+                    wb.short_name = "OLD"
+                }
+                .build()
+        nodeManager.setNodes(listOf(Node(num = 123, user = existingUser)))
+
+        setHamAcked(controller, transport, 123, hamParams(longName = "Attic Heltec"))
+
+        val ham = assertNotNull(transport.outboundPackets().mapNotNull { hamAdminOf(it)?.set_ham_mode }.lastOrNull())
+        assertEquals("KK7ABC", ham.call_sign)
+        assertEquals("KK7A", ham.short_name)
+        assertEquals("Attic Heltec", ham.long_name)
+        assertEquals(20, ham.tx_power)
+        assertEquals(915.5f, ham.frequency)
+        // The optimistic name has to match what firmware composes, or the node reads as renamed until its NodeInfo
+        // lands and silently corrects it.
+        val projected =
+            existingUser
+                .newBuilder()
+                .also { wb ->
+                    wb.long_name = "KK7ABC//Attic Heltec"
+                    wb.short_name = "KK7A"
+                    wb.is_licensed = true
+                }
+                .build()
+        assertTrue(
+            nodeManager.receivedUsers.any {
+                it.fromNum == 123 && it.user == projected && it.channel == 0 && !it.manuallyVerified
+            },
+        )
+    }
+
+    @Test
+    fun setHamModeWithoutALongNameNamesTheNodeAfterTheCallSignAlone() = runTest {
+        val (controller, transport, client) = connectedHam(Config.LoRaConfig.Builder().build())
+        client.connect()
+        runCurrent()
+        val existingUser =
+            User.Builder()
+                .also { wb ->
+                    wb.id = "!0000007b"
+                    wb.long_name = "Old Name"
+                    wb.short_name = "OLD"
+                }
+                .build()
+        nodeManager.setNodes(listOf(Node(num = 123, user = existingUser)))
+
+        setHamAcked(controller, transport, 123, hamParams())
+
+        // long_name is optional: firmware leaves the bare call sign rather than a dangling "//".
+        val projected =
+            existingUser
+                .newBuilder()
+                .also { wb ->
+                    wb.long_name = "KK7ABC"
+                    wb.short_name = "KK7A"
+                    wb.is_licensed = true
+                }
+                .build()
+        assertTrue(
+            nodeManager.receivedUsers.any {
+                it.fromNum == 123 && it.user == projected && it.channel == 0 && !it.manuallyVerified
+            },
+        )
+    }
+
+    // Regression: with no LoRa config in the SDK, zeros were sent and firmware applied them verbatim (AdminModule.cpp).
+    @Test
+    fun setHamModeWithNoLoraConfigInTheSdkFailsBadRequestAndWritesNothing() = runTest {
+        val (controller, transport, client) = connectedHam(lora = null)
+        client.connect()
+        runCurrent()
+        nodeManager.setNodes(emptyList())
+
+        val result = controller.setHamMode(123, hamParams())
+
+        assertEquals(AdminResult.Failed(Routing.Error.BAD_REQUEST), result)
+        assertTrue(transport.outboundPackets().none { hamAdminOf(it)?.set_ham_mode != null })
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+    }
+
+    // Regression: a ham send to a node absent from the node DB must still seed a user from the proto defaults.
+    @Test
+    fun setHamModeForAnUnknownNodeSeedsTheUserFromTheHamParameters() = runTest {
+        val (controller, transport, client) = connectedHam(Config.LoRaConfig.Builder().build())
+        client.connect()
+        runCurrent()
+        nodeManager.setNodes(emptyList())
+
+        setHamAcked(controller, transport, 123, hamParams())
+
+        val projected =
+            User.Builder()
+                .also { wb ->
+                    wb.long_name = "KK7ABC"
+                    wb.short_name = "KK7A"
+                    wb.is_licensed = true
+                }
+                .build()
+        assertTrue(
+            nodeManager.receivedUsers.any {
+                it.fromNum == 123 && it.user == projected && it.channel == 0 && !it.manuallyVerified
+            },
+        )
+    }
+
+    // Regression: dropping the local-only guard sends ham mode to a remote node.
+    @Test
+    fun setHamModeIgnoresRemoteDestinations() = runTest {
+        val (controller, transport, client) =
+            connectedHam(
+                Config.LoRaConfig.Builder()
+                    .also { wb ->
+                        wb.tx_power = 20
+                        wb.override_frequency = 915.5f
+                    }
+                    .build(),
+            )
+        client.connect()
+        runCurrent()
+
+        controller.setHamMode(456, hamParams())
+        runCurrent()
+
+        assertTrue(transport.outboundPackets().none { hamAdminOf(it)?.set_ham_mode != null })
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+    }
+
+    // Regression: a null client treated as success would show the user as licensed on a radio that was never told.
+    @Test
+    fun setHamModeWithoutASessionIsUnreachableAndProjectsNothing() = runTest {
+        nodeManager.setNodes(emptyList())
+        val controller = editController(backgroundScope, recordingAdmin(), myNodeNum = 123, activeSession = null)
+
+        val result = controller.setHamMode(123, hamParams())
+
+        assertEquals(AdminResult.NodeUnreachable, result)
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+    }
+
+    @Test
+    fun importContactReturnsEarlyWhenDisconnected() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin, myNodeNum = null)
+        val contact =
+            SharedContact.Builder()
+                .also { wb ->
+                    wb.node_num = 42
+                    wb.user = User.Builder().also { wb -> wb.id = "!0000002a" }.build()
+                }
+                .build()
+
+        controller.importContact(contact)
+
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun sendSharedContactRejectsNodeWithNoPublicKey() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val nodeNum = 321
+        val user =
+            User.Builder()
+                .also { wb ->
+                    wb.id = NodeAddress.numToDefaultId(nodeNum)
+                    wb.long_name = "Heard Only"
+                    wb.short_name = "HO"
+                }
+                .build()
+        nodeRepository.setNodes(listOf(Node(num = nodeNum, user = user)))
+
+        val result = controller.sendSharedContact(nodeNum)
+
+        assertFalse(result)
+        assertTrue(admin.commands.isEmpty())
+    }
+
+    @Test
+    fun importContactRejectsEmptyPublicKey() = runTest {
+        val admin = recordingAdmin()
+        val controller = editController(backgroundScope, admin)
+        val contact =
+            SharedContact.Builder()
+                .also { wb ->
+                    wb.node_num = 42
+                    wb.user =
+                        User.Builder()
+                            .also { wb ->
+                                wb.id = "!0000002a"
+                                wb.long_name = "Test"
+                            }
+                            .build()
+                }
+                .build()
+
+        controller.importContact(contact)
+
+        assertTrue(admin.commands.isEmpty())
+        assertTrue(nodeManager.receivedUsers.isEmpty())
+    }
+}

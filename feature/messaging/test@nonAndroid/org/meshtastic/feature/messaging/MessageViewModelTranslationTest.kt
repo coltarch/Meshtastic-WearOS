@@ -1,0 +1,309 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.feature.messaging
+
+import androidx.compose.material3.SnackbarDuration
+import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.meshtastic.core.model.Message
+import org.meshtastic.core.model.MessageStatus
+import org.meshtastic.core.repository.ActiveConversationTracker
+import org.meshtastic.core.repository.TransparentModeController
+import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.UiText
+import org.meshtastic.core.resources.translation_failed
+import org.meshtastic.core.resources.translation_model_download_failed
+import org.meshtastic.core.resources.translation_not_required
+import org.meshtastic.core.testing.message.FakeMessagingController
+import org.meshtastic.core.testing.message.FakeQuickChatActionRepository
+import org.meshtastic.core.testing.message.FakeSendMessageUseCase
+import org.meshtastic.core.testing.node.FakeNodeManager
+import org.meshtastic.core.testing.node.FakeNodeRepository
+import org.meshtastic.core.testing.packet.FakePacketRepository
+import org.meshtastic.core.testing.platform.FakeMeshNotificationManager
+import org.meshtastic.core.testing.prefs.FakeCustomEmojiPrefs
+import org.meshtastic.core.testing.prefs.FakeFilterPrefs
+import org.meshtastic.core.testing.prefs.FakeHomoglyphPrefs
+import org.meshtastic.core.testing.prefs.FakeUiPrefs
+import org.meshtastic.core.testing.radio.FakeRadioConfigRepository
+import org.meshtastic.core.testing.radio.FakeRadioController
+import org.meshtastic.core.testing.radio.FakeServiceRepository
+import org.meshtastic.core.testing.support.TestDataFactory
+import org.meshtastic.core.ui.util.SnackbarManager
+import org.meshtastic.feature.messaging.translation.DownloadResult
+import org.meshtastic.feature.messaging.translation.TranslationResult
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+private const val SNACKBAR_NOT_REQUIRED = "already-in-your-language"
+private const val SNACKBAR_FAILED = "translation-failed"
+private const val SNACKBAR_DOWNLOAD_FAILED = "model-download-failed"
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MessageViewModelTranslationTest {
+
+    private class RecordingSnackbarManager : SnackbarManager() {
+        val messages = mutableListOf<String>()
+
+        override fun showSnackbar(
+            message: String,
+            actionLabel: String?,
+            withDismissAction: Boolean,
+            duration: SnackbarDuration,
+            onAction: (() -> Unit)?,
+        ) {
+            messages += message
+        }
+    }
+
+    private lateinit var viewModel: MessageViewModel
+    private val translationService = FakeMessageTranslationService()
+    private val snackbarManager = RecordingSnackbarManager()
+
+    private val radioConfigRepository = FakeRadioConfigRepository()
+    private val quickChatActionRepository = FakeQuickChatActionRepository()
+    private val packetRepository = FakePacketRepository()
+    private val connectionStateProvider = FakeServiceRepository()
+    private val messagingController = FakeMessagingController()
+    private val sendMessageUseCase = FakeSendMessageUseCase()
+    private val customEmojiPrefs = FakeCustomEmojiPrefs()
+    private val homoglyphPrefs = FakeHomoglyphPrefs()
+    private val uiPrefs = FakeUiPrefs()
+    private val meshNotificationManager = FakeMeshNotificationManager()
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private val message =
+        Message(
+            uuid = 7L,
+            receivedTime = 1000L,
+            node = TestDataFactory.createTestNodes(1).first(),
+            text = "Hola, ¿cómo estás?",
+            fromLocal = false,
+            time = "10:00",
+            read = true,
+            status = MessageStatus.RECEIVED,
+            routingError = 0,
+            packetId = 123,
+            emojis = emptyList(),
+            snr = 2.5f,
+            rssi = 90,
+            hopsAway = 0,
+            replyId = null,
+        )
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        MessagingUiTextResolver.resolve = { text ->
+            when (text) {
+                is UiText.DynamicString -> text.value
+
+                is UiText.Resource ->
+                    when (text.res) {
+                        Res.string.translation_not_required -> SNACKBAR_NOT_REQUIRED
+                        Res.string.translation_failed -> SNACKBAR_FAILED
+                        Res.string.translation_model_download_failed -> SNACKBAR_DOWNLOAD_FAILED
+                        else -> error("Unexpected UiText resource in test: ${text.res}")
+                    }
+            }
+        }
+
+        uiPrefs.showQuickChat.value = false
+
+        viewModel =
+            MessageViewModel(
+                savedStateHandle = SavedStateHandle(mapOf("contactKey" to "0!12345678")),
+                nodeRepository = FakeNodeRepository(),
+                radioConfigRepository = radioConfigRepository,
+                quickChatActionRepository = quickChatActionRepository,
+                connectionStateProvider = connectionStateProvider,
+                messagingController = messagingController,
+                packetRepository = packetRepository,
+                sendMessageUseCase = sendMessageUseCase,
+                customEmojiPrefs = customEmojiPrefs,
+                homoglyphEncodingPrefs = homoglyphPrefs,
+                filterPrefs = FakeFilterPrefs(),
+                uiPrefs = uiPrefs,
+                meshNotificationManager = meshNotificationManager,
+                activeConversationTracker = ActiveConversationTracker(),
+                messageTranslationService = translationService,
+                snackbarManager = snackbarManager,
+                transparentModeController =
+                TransparentModeController(
+                    FakeRadioConfigRepository(),
+                    FakeServiceRepository(),
+                    FakeRadioController(),
+                    FakeNodeManager(),
+                    TestScope(),
+                ),
+            )
+    }
+
+    @AfterTest
+    fun tearDown() {
+        MessagingUiTextResolver.resolve = { it.resolve() }
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun translationAvailableIsFalseWhenServiceUnavailable() = runTest {
+        translationService.languageAvailable = false
+        viewModel.translationAvailable.test {
+            assertEquals(false, awaitItem())
+            // Drain the upstream availability check so this asserts the queried result, not just the initial value.
+            advanceUntilIdle()
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(translationService.availabilityChecks >= 1)
+    }
+
+    @Test
+    fun translationAvailableIsTrueWhenServiceSupportsLocale() = runTest {
+        translationService.languageAvailable = true
+        viewModel.translationAvailable.test {
+            assertEquals(false, awaitItem())
+            assertEquals(true, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun translateSuccessPersistsTranslation() = runTest {
+        translationService.translateResult = TranslationResult.Success("Hello, how are you?")
+
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        assertEquals(1, translationService.translateCalls)
+        assertTrue((7L to "Hello, how are you?") in packetRepository.translationWrites)
+        assertTrue(snackbarManager.messages.isEmpty())
+    }
+
+    @Test
+    fun translateWithCachedTranslationOnlyTogglesDisplay() = runTest {
+        viewModel.translateMessage(message.copy(translatedText = "Hello", showTranslated = false))
+        advanceUntilIdle()
+
+        assertEquals(0, translationService.translateCalls)
+        assertTrue((7L to true) in packetRepository.showTranslatedWrites)
+        assertTrue(packetRepository.translationWrites.isEmpty())
+    }
+
+    @Test
+    fun translateNotRequiredShowsSnackbarAndPersistsNothing() = runTest {
+        translationService.translateResult = TranslationResult.NotRequired
+
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        assertEquals(listOf(SNACKBAR_NOT_REQUIRED), snackbarManager.messages)
+        assertTrue(packetRepository.translationWrites.isEmpty())
+    }
+
+    @Test
+    fun translateUnavailableShowsSnackbar() = runTest {
+        translationService.translateResult = TranslationResult.Unavailable
+
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        assertEquals(listOf(SNACKBAR_FAILED), snackbarManager.messages)
+    }
+
+    @Test
+    fun modelDownloadRequiredShowsPrompt() = runTest {
+        translationService.translateResult =
+            TranslationResult.ModelDownloadRequired(languageTags = listOf("es", "en"), estimatedSizeMb = 60)
+
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        val state = assertIs<TranslationDialogState.DownloadPrompt>(viewModel.translationDialogState.value)
+        assertEquals(listOf("es", "en"), state.languageTags)
+        assertEquals(60, state.estimatedSizeMb)
+        assertEquals(message.uuid, state.message.uuid)
+    }
+
+    @Test
+    fun confirmDownloadSuccessAutoContinuesToTranslation() = runTest {
+        translationService.translateResult =
+            TranslationResult.ModelDownloadRequired(languageTags = listOf("es"), estimatedSizeMb = 30)
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        translationService.translateResult = TranslationResult.Success("Hello, how are you?")
+        viewModel.confirmTranslationModelDownload()
+        advanceUntilIdle()
+
+        assertEquals(listOf(listOf("es")), translationService.downloadedTags)
+        assertEquals(TranslationDialogState.Hidden, viewModel.translationDialogState.value)
+        assertTrue((7L to "Hello, how are you?") in packetRepository.translationWrites)
+    }
+
+    @Test
+    fun confirmDownloadFailureShowsSnackbarAndHidesDialog() = runTest {
+        translationService.translateResult =
+            TranslationResult.ModelDownloadRequired(languageTags = listOf("es"), estimatedSizeMb = 30)
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        translationService.downloadResult = DownloadResult.Failed("no network")
+        viewModel.confirmTranslationModelDownload()
+        advanceUntilIdle()
+
+        assertEquals(TranslationDialogState.Hidden, viewModel.translationDialogState.value)
+        assertEquals(listOf(SNACKBAR_DOWNLOAD_FAILED), snackbarManager.messages)
+        assertEquals(1, translationService.translateCalls)
+    }
+
+    @Test
+    fun dismissTranslationDialogHidesPrompt() = runTest {
+        translationService.translateResult =
+            TranslationResult.ModelDownloadRequired(languageTags = listOf("es"), estimatedSizeMb = 30)
+        viewModel.translateMessage(message)
+        advanceUntilIdle()
+
+        viewModel.dismissTranslationDialog()
+
+        assertEquals(TranslationDialogState.Hidden, viewModel.translationDialogState.value)
+    }
+
+    @Test
+    fun toggleShowTranslatedFlipsPersistedFlag() = runTest {
+        viewModel.toggleShowTranslated(message.copy(translatedText = "Hello", showTranslated = true))
+        advanceUntilIdle()
+        assertTrue((7L to false) in packetRepository.showTranslatedWrites)
+
+        viewModel.toggleShowTranslated(message.copy(translatedText = "Hello", showTranslated = false))
+        advanceUntilIdle()
+        assertTrue((7L to true) in packetRepository.showTranslatedWrites)
+    }
+}

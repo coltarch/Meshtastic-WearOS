@@ -1,0 +1,83 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.core.ui.util
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import org.jetbrains.compose.resources.StringResource
+import org.meshtastic.core.common.util.CommonUri
+
+@OptIn(ExperimentalComposeUiApi::class)
+actual fun createClipEntry(text: String, label: String, sensitive: Boolean): ClipEntry = ClipEntry.withPlainText(text)
+
+actual suspend fun Clipboard.readPlainText(): String? = null
+
+@Composable actual fun rememberOpenNfcSettings(): () -> Unit = {}
+
+@Composable actual fun rememberShowToast(): suspend (String) -> Unit = { _ -> }
+
+@Composable actual fun rememberShowToastResource(): suspend (StringResource) -> Unit = { _ -> }
+
+@Composable actual fun rememberOpenMap(): (latitude: Double, longitude: Double, label: String) -> Unit = { _, _, _ -> }
+
+@Composable actual fun rememberOpenUrl(): (url: String) -> Unit = { _ -> }
+
+@Composable actual fun rememberShareText(): (text: String, subject: String) -> Unit = { _, _ -> }
+
+@Composable
+actual fun rememberShareTextWithImage(): (text: String, subject: String, image: ImageBitmap) -> Unit = { _, _, _ -> }
+
+actual fun shareSavesImage(): Boolean = false
+
+@Composable
+actual fun rememberSaveFileLauncher(
+    onUriReceived: (CommonUri) -> Unit,
+): (defaultFilename: String, mimeType: String) -> Unit = { _, _ -> }
+
+@Composable
+actual fun rememberOpenFileLauncher(onUriReceived: (CommonUri?) -> Unit): (mimeType: String) -> Unit = { _ -> }
+
+@Composable actual fun rememberOpenDocumentTreeLauncher(onTreeUriSelect: (CommonUri?) -> Unit): () -> Unit = {}
+
+@Composable actual fun rememberOpenLocationSettings(): () -> Unit = {}
+
+@Composable actual fun rememberOpenBluetoothSettings(): () -> Unit = {}
+
+@Composable actual fun rememberOpenWifiSettings(): () -> Unit = {}
+
+actual val bleScanRequiresLocationServices: Boolean = false
+
+@Composable actual fun isBluetoothDisabled(): Boolean = false
+
+@Composable actual fun isBluetoothSupported(): Boolean = true
+
+@Composable actual fun rememberOpenAppSettings(): () -> Unit = {}
+
+@Composable actual fun rememberLocationPermissionState(): PermissionUiState = grantedPermissionUiState()
+
+@Composable actual fun rememberPreciseLocationPermissionState(): PermissionUiState = grantedPermissionUiState()
+
+@Composable actual fun rememberBluetoothPermissionState(): PermissionUiState = grantedPermissionUiState()
+
+@Composable actual fun rememberNotificationPermissionState(): PermissionUiState = grantedPermissionUiState()
+
+@Composable actual fun rememberLocalNetworkPermissionState(): PermissionUiState = grantedPermissionUiState()
+
+@Composable actual fun rememberCameraPermissionState(): PermissionUiState = grantedPermissionUiState()
