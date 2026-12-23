@@ -16,20 +16,27 @@
  */
 package org.meshtastic.wear;
 
-import com.google.android.gms.common.data.DataHolder;
 import com.google.android.gms.wearable.DataEvent;
 import com.google.android.gms.wearable.DataEventBuffer;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import org.objenesis.ObjenesisStd;
 
-/** Java preserves the Play Services bridge implementation of EntityBuffer.getEntry. */
+/** A controlled event buffer: the listener must copy events and release the buffer exactly once. */
 public final class TestEventBuffer extends DataEventBuffer {
     public List<DataEvent> events = Collections.emptyList();
     public int releaseCount;
 
-    public TestEventBuffer() {
-        super(DataHolder.empty(0));
+    private TestEventBuffer() {
+        super(null);
+    }
+
+    /** The host JVM cannot verify Play Services' Android-only DataHolder constructor. */
+    public static TestEventBuffer create() {
+        TestEventBuffer buffer = new ObjenesisStd().newInstance(TestEventBuffer.class);
+        buffer.events = Collections.emptyList();
+        return buffer;
     }
 
     @Override
@@ -39,7 +46,7 @@ public final class TestEventBuffer extends DataEventBuffer {
 
     @Override
     public void release() {
+        // There is no real DataHolder to release in this test double.
         releaseCount++;
-        super.release();
     }
 }

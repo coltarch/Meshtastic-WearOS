@@ -16,6 +16,8 @@
  */
 package org.meshtastic.wear.presentation
 
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
@@ -52,17 +54,22 @@ import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.wear_node_card_content_description
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
+import java.util.Properties
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(WearComposeTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class NodeDetailsScreenTest {
 
     @Before
     fun setUp() {
         ContextServices.app = ApplicationProvider.getApplicationContext()
+        shadowOf(ContextServices.app.packageManager)
+            .addActivityIfNotPresent(ComponentName(ContextServices.app, ComponentActivity::class.java))
     }
 
     @Test
@@ -289,6 +296,15 @@ class NodeDetailsScreenTest {
         onNodeWithText("82%").assertIsDisplayed()
         onNodeWithContentDescription(getString(Res.string.wear_node_card_content_description, node.name))
             .assertDoesNotExist()
+    }
+}
+
+class WearComposeTestRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
+    override fun getBuildSystemApiProperties(): Properties = Properties().apply {
+        // The Toolchain's host tests do not automatically load the app's manifest or Compose resource assets.
+        val apk = File("../build/tasks/_wear_buildAndroidDebug/gradle-project-debug.apk")
+        check(apk.isFile) { "Build Wear before running Compose tests: ./kotlin build -m wear" }
+        setProperty("android_resource_apk", apk.absolutePath)
     }
 }
 

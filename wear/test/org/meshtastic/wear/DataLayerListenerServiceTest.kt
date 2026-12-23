@@ -89,7 +89,7 @@ class DataLayerListenerServiceTest {
         val category = WatchSyncCategory.QuickReplies
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
-            val buffer = TestEventBuffer()
+            val buffer = TestEventBuffer.create()
             buffer.events = listOf(quickReplyEvent(buffer, category.versionedRevocationPath(4), 4, version = 4))
             controller.get().onDataChanged(buffer)
             runCurrent()
@@ -97,7 +97,7 @@ class DataLayerListenerServiceTest {
             controller.destroy()
             val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
             try {
-                val delayed = TestEventBuffer()
+                val delayed = TestEventBuffer.create()
                 delayed.events = listOf(quickReplyEvent(delayed, category.dataPath, 100))
                 restarted.get().onDataChanged(delayed)
                 runCurrent()
@@ -153,25 +153,25 @@ class DataLayerListenerServiceTest {
         }
         try {
             service.readRevocations = { error("offline") }
-            val offline = TestEventBuffer()
+            val offline = TestEventBuffer.create()
             offline.events = listOf(quickReplyEvent(offline, category.snapshotPath(3), 0, version = 3))
             service.onDataChanged(offline)
             runCurrent()
             assertEquals(listOf("secret"), replies.replies.value)
             service.readRevocations = { listOf(Triple(category, 4, "phone")) }
-            val stale = TestEventBuffer()
+            val stale = TestEventBuffer.create()
             stale.events = listOf(quickReplyEvent(stale, category.snapshotPath(3), 1, version = 3))
             service.onDataChanged(stale)
             runCurrent()
             assertEquals(listOf("secret"), replies.replies.value)
             assertEquals(0, attempts)
-            val retry = TestEventBuffer()
+            val retry = TestEventBuffer.create()
             retry.events = listOf(quickReplyEvent(retry, category.snapshotPath(3), 1, version = 3))
             service.onDataChanged(retry)
             runCurrent()
             assertEquals(emptyList(), replies.replies.value)
             assertEquals(1, attempts)
-            val renewed = TestEventBuffer()
+            val renewed = TestEventBuffer.create()
             renewed.events = listOf(quickReplyEvent(renewed, category.snapshotPath(5), 2, version = 5))
             service.onDataChanged(renewed)
             runCurrent()
@@ -243,7 +243,7 @@ class DataLayerListenerServiceTest {
             )
         }
         val category = WatchSyncCategory.QuickReplies
-        val buffer = TestEventBuffer()
+        val buffer = TestEventBuffer.create()
         val snapshot = quickReplyEvent(buffer, category.dataPath, timestamp = 10L)
         buffer.events =
             if (deleteBeforeStartup) {
@@ -266,7 +266,7 @@ class DataLayerListenerServiceTest {
             assertEquals(if (deleteBeforeStartup) emptyList() else listOf("Hello"), replies.replies.value)
             assertEquals(1, buffer.releaseCount)
             if (deleteBeforeStartup) {
-                val reconnect = TestEventBuffer()
+                val reconnect = TestEventBuffer.create()
                 reconnect.events =
                     listOf(
                         quickReplyEvent(reconnect, category.dataPath, timestamp = 15L),
@@ -276,7 +276,7 @@ class DataLayerListenerServiceTest {
                 runCurrent()
                 assertEquals(emptyList(), replies.replies.value)
 
-                val reenabled = TestEventBuffer()
+                val reenabled = TestEventBuffer.create()
                 reenabled.events = listOf(quickReplyEvent(reenabled, category.dataPath, timestamp = 30L))
                 service.onDataChanged(reenabled)
                 runCurrent()
@@ -331,7 +331,7 @@ class DataLayerListenerServiceTest {
 
     @Test
     fun emptyBufferIsReleased() {
-        val buffer = TestEventBuffer()
+        val buffer = TestEventBuffer.create()
         DataLayerListenerService().onDataChanged(buffer)
         assertEquals(1, buffer.releaseCount)
     }
@@ -339,7 +339,7 @@ class DataLayerListenerServiceTest {
     @Test
     fun processingExceptionStillReleasesBuffer() {
         val buffer =
-            TestEventBuffer().apply {
+            TestEventBuffer.create().apply {
                 events =
                     listOf(
                         object : DataEvent {

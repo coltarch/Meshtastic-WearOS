@@ -25,7 +25,6 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -82,9 +81,7 @@ class WatchNotificationManagerTest {
         val firstAction = posted.getValue(FIRST_CONTACT).actions.single()
         val secondAction = posted.getValue(SECOND_CONTACT).actions.single()
         assertNotEquals(firstAction.actionIntent, secondAction.actionIntent)
-        val flags =
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         val service = Robolectric.buildService(WatchReplyService::class.java).create()
         try {
             listOf(firstAction to "First reply", secondAction to "Second reply").forEachIndexed {

@@ -58,8 +58,16 @@ test-dependencies:
   - $libs.compose.multiplatform.ui.test
   - $libs.koin.test
   - $libs.kotlinx.coroutines.test
+  - org.objenesis:objenesis:3.4
   - $libs.robolectric
   - $libs.junit.vintage.engine
+
+test-settings:
+  jvm:
+    test:
+      freeJvmArgs:
+        # The Toolchain's host-test classpath omits AGP's generated Android resource classes.
+        - -Xbootclasspath/a:../build/tasks/_wear_buildAndroidDebug/gradle-project/build/_wear/intermediates/compile_and_runtime_r_class_jar/debug/processDebugResources/R.jar
 
 settings:
   kotlin:
