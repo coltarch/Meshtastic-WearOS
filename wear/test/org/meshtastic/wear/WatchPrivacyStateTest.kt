@@ -138,4 +138,3 @@ class WatchPrivacyStateTest {
         assertTrue(state.allows(category, 8))
     }
 }
-
