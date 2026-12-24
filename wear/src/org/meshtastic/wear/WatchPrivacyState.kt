@@ -41,10 +41,9 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
     /** Persist before applying; equal sequences may replay to restore volatile repositories after restart. */
     fun acceptSnapshot(category: WatchSyncCategory, version: Long, sequence: Long?): Boolean {
         val previous = preferences.getLong(key(category, "sequence"), -1L)
-        if (
-            !allows(category, version) || (sequence != null && sequence < 0) ||
-            (version == accepted(category) && previous >= 0 && (sequence == null || sequence < previous))
-        ) return false
+        val invalidSequence = sequence != null && sequence < 0
+        val staleSequence = version == accepted(category) && previous >= 0 && (sequence == null || sequence < previous)
+        if (!allows(category, version) || invalidSequence || staleSequence) return false
         return preferences
             .edit()
             .putLong(key(category, "accepted"), version)
