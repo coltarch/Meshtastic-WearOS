@@ -39,15 +39,28 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
     }
 
     /** Persist before applying; equal sequences may replay to restore volatile repositories after restart. */
-    fun acceptSnapshot(category: WatchSyncCategory, version: Long, sequence: Long?): Boolean {
+    fun acceptSnapshot(
+        category: WatchSyncCategory,
+        version: Long,
+        sequence: Long?,
+        fingerprint: String? = null,
+    ): Boolean {
         val previous = preferences.getLong(key(category, "sequence"), -1L)
+        val previousFingerprint = preferences.getString(key(category, "fingerprint"), null)
         val invalidSequence = sequence != null && sequence < 0
         val staleSequence = version == accepted(category) && previous >= 0 && (sequence == null || sequence < previous)
-        if (!allows(category, version) || invalidSequence || staleSequence) return false
+        val conflictingReplay =
+            version == accepted(category) &&
+                sequence != null &&
+                sequence == previous &&
+                previousFingerprint != null &&
+                fingerprint != previousFingerprint
+        if (!allows(category, version) || invalidSequence || staleSequence || conflictingReplay) return false
         return preferences
             .edit()
             .putLong(key(category, "accepted"), version)
             .putLong(key(category, "sequence"), sequence ?: -1L)
+            .putString(key(category, "fingerprint"), fingerprint)
             .commit()
     }
 
@@ -56,8 +69,9 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
         if (version < 0) return false
         val current = watermark(category)
         val needsCleanup = version > current
-        return preferences
-            .edit()
+        val editor = preferences.edit()
+        if (version >= accepted(category)) editor.remove(key(category, "fingerprint"))
+        return editor
             // Retry the disk write even for duplicates: commit() can fail after updating the in-memory map.
             .putLong(key(category, "revoked"), maxOf(current, version))
             .putBoolean(key(category, "cleanupPending"), cleanupPending(category) || needsCleanup)

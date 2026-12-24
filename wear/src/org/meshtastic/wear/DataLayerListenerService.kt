@@ -20,6 +20,7 @@ package org.meshtastic.wear
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import co.touchlab.kermit.Logger
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -37,6 +38,7 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
@@ -62,6 +64,8 @@ import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
+import java.security.MessageDigest
+import kotlin.time.Duration.Companion.seconds
 
 /** Listener that receives data updates from the phone via the Wearable Data Layer and Message API. */
 @Suppress("TooManyFunctions") // Each synchronized category has its own decoder and clear handler.
@@ -87,6 +91,7 @@ class DataLayerListenerService : WearableListenerService() {
     private val privacy by lazy { WatchPrivacyState(getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)) }
     internal var clearSynchronizedCategory: (WatchSyncCategory) -> Unit = ::clearCategory
     internal var readRevocations: suspend () -> List<Triple<WatchSyncCategory, Long, String>> = ::queryRevocations
+    internal var readSnapshots: suspend () -> List<RetainedSnapshot> = ::querySnapshots
     internal var sendAcknowledgment: suspend (String, ByteArray) -> Unit = { source, bytes ->
         Wearable.getMessageClient(this).sendMessage(source, WatchSyncPaths.VERSIONED_ACK, bytes).await()
     }
@@ -119,6 +124,19 @@ class DataLayerListenerService : WearableListenerService() {
         super.onCreate()
         Logger.d { "DataLayerListenerService created" }
         dispatchWhenCompanion { retryPendingCleanup() }
+        scope.launch {
+            val snapshots =
+                withTimeoutOrNull(5.seconds) {
+                    try {
+                        readSnapshots()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } ?: return@launch
+            if (snapshots.isNotEmpty()) dispatchWhenCompanion { recoverRetainedSnapshots(snapshots) }
+        }
     }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
@@ -287,6 +305,42 @@ class DataLayerListenerService : WearableListenerService() {
         companionUpdates.trySend(block)
     }
 
+    private suspend fun recoverRetainedSnapshots(snapshots: List<RetainedSnapshot>) {
+        if (!reconcileRevocations()) return
+        for (snapshot in snapshots) {
+            if (!reconcileRevocations()) return
+            applyVersioned(snapshot.category, snapshot.version, snapshot.payload, snapshot.sequence)
+        }
+    }
+
+    @Suppress("LoopWithTooManyJumpStatements") // Ignore malformed retained items independently.
+    private suspend fun querySnapshots(): List<RetainedSnapshot> {
+        val uri = Uri.Builder().scheme("wear").authority("*").path(WatchSyncPaths.SNAPSHOT_PREFIX).build()
+        val items = Wearable.getDataClient(this).getDataItems(uri, DataClient.FILTER_PREFIX).await()
+        val snapshots = mutableListOf<RetainedSnapshot>()
+        try {
+            for (item in items) {
+                val path = item.uri.path ?: continue
+                if (item.uri.host == null) continue
+                val category = WatchSyncCategory.entries.firstOrNull { path.startsWith(it.snapshotPrefix) } ?: continue
+                val version = path.removePrefix(category.snapshotPrefix).toLongOrNull() ?: continue
+                val map = DataMapItem.fromDataItem(item).dataMap
+                if (version < 0 || path != category.snapshotPath(version)) continue
+                if (!map.containsKey(WatchSyncPaths.PRIVACY_VERSION_KEY)) continue
+                if (map.getLong(WatchSyncPaths.PRIVACY_VERSION_KEY) != version) continue
+                val payload = map.getString(category.payloadKey) ?: continue
+                val sequence =
+                    map.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY).takeIf {
+                        map.containsKey(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
+                    }
+                snapshots.add(RetainedSnapshot(category, version, payload, sequence))
+            }
+        } finally {
+            items.release()
+        }
+        return snapshots
+    }
+
     /** Query on each private update, including after reconnect; a failed query rejects that update. */
     @Suppress("ReturnCount") // Each failed reconciliation step fails closed.
     private suspend fun reconcileRevocations(): Boolean {
@@ -377,7 +431,11 @@ class DataLayerListenerService : WearableListenerService() {
 
     private fun applyVersioned(category: WatchSyncCategory, version: Long, payload: String, sequence: Long?) {
         if (!privacy.allows(category, version) || !validPayload(category, payload)) return
-        if (!privacy.acceptSnapshot(category, version, sequence)) return
+        val fingerprint = sequence?.let {
+            val digest = MessageDigest.getInstance("SHA-256").digest(payload.encodeToByteArray())
+            Base64.encodeToString(digest, Base64.NO_WRAP)
+        }
+        if (!privacy.acceptSnapshot(category, version, sequence, fingerprint)) return
         val applied =
             when (category) {
                 WatchSyncCategory.Nodes ->
@@ -558,6 +616,13 @@ class DataLayerListenerService : WearableListenerService() {
         val processingMutex = Mutex()
     }
 }
+
+internal data class RetainedSnapshot(
+    val category: WatchSyncCategory,
+    val version: Long,
+    val payload: String,
+    val sequence: Long?,
+)
 
 private val WatchSyncCategory.payloadKey: String
     get() =

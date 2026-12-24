@@ -27,6 +27,7 @@ import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataItemAsset
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.MessageEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -62,6 +63,82 @@ class DataLayerListenerServiceTest {
     @Test
     fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = verifyQuickReplyEvents(deleteBeforeStartup = false)
 
+    @Test
+    fun listenerStartupRecoversRetainedSnapshotAndFailsClosedOnRevocationQueryFailure() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val category = WatchSyncCategory.QuickReplies
+        // Model a process stop after position persistence and before repository application.
+        WatchPrivacyState(preferences).acceptSnapshot(category, 5, 12)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        val replies = WearableQuickReplyRepository()
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { replies }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        fun retained() = listOf(RetainedSnapshot(category, 5, "[\"recovered\"]", 12))
+        val failed = Robolectric.buildService(DataLayerListenerService::class.java).create()
+        try {
+            failed.get().readRevocations = { error("unavailable") }
+            failed.get().readSnapshots = { retained() }
+            runCurrent()
+            assertNull(replies.replies.value)
+            failed.destroy()
+            val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
+            try {
+                restarted.get().readRevocations = { emptyList() }
+                restarted.get().readSnapshots = { retained() }
+                runCurrent()
+                assertEquals(listOf("recovered"), replies.replies.value)
+            } finally {
+                restarted.destroy()
+            }
+            val delayed = CompletableDeferred<List<RetainedSnapshot>>()
+            val clearing = Robolectric.buildService(DataLayerListenerService::class.java).create()
+            try {
+                clearing.get().readSnapshots = { delayed.await() }
+                clearing.get().readRevocations = { emptyList() }
+                clearing.get().sendAcknowledgment = { _, _ -> }
+                val clear = Json.encodeToString(WatchSyncRevocation(category, 5)).encodeToByteArray()
+                clearing
+                    .get()
+                    .onMessageReceived(
+                        object : MessageEvent {
+                            override fun getRequestId() = 2
+
+                            override fun getPath() = WatchSyncPaths.VERSIONED_CLEAR
+
+                            override fun getSourceNodeId() = "phone"
+
+                            override fun getData() = clear
+                        },
+                    )
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+                delayed.complete(retained())
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+            } finally {
+                clearing.destroy()
+            }
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
     @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(deleteBeforeStartup = true)
 
     @Test
@@ -89,6 +166,7 @@ class DataLayerListenerServiceTest {
         val category = WatchSyncCategory.QuickReplies
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
+            controller.get().readSnapshots = { emptyList() }
             val buffer = TestEventBuffer.create()
             buffer.events = listOf(quickReplyEvent(buffer, category.versionedRevocationPath(4), 4, version = 4))
             controller.get().onDataChanged(buffer)
@@ -97,6 +175,7 @@ class DataLayerListenerServiceTest {
             controller.destroy()
             val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
             try {
+                restarted.get().readSnapshots = { emptyList() }
                 val delayed = TestEventBuffer.create()
                 delayed.events = listOf(quickReplyEvent(delayed, category.dataPath, 100))
                 restarted.get().onDataChanged(delayed)
@@ -146,19 +225,24 @@ class DataLayerListenerServiceTest {
         }
         val first = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
+            first.get().readSnapshots = { emptyList() }
             first.get().readRevocations = { emptyList() }
             first.get().onMessageReceived(payload(12, "new"))
             val delayed = TestEventBuffer.create()
             delayed.events = listOf(quickReplyEvent(delayed, category.snapshotPath(5), 0, version = 5, sequence = 11))
             first.get().onDataChanged(delayed)
             first.get().onMessageReceived(payload(12, "new"))
+            // A reset phone can reuse a counter with different contents. It is not an equal replay.
+            first.get().onMessageReceived(payload(12, "conflict"))
             runCurrent()
             assertEquals(listOf("new"), replies.replies.value)
             first.destroy()
             replies.clear()
             val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
             try {
+                restarted.get().readSnapshots = { emptyList() }
                 restarted.get().readRevocations = { emptyList() }
+                restarted.get().onMessageReceived(payload(12, "conflict"))
                 restarted.get().onMessageReceived(payload(11, "old"))
                 runCurrent()
                 assertEquals(emptyList(), replies.replies.value)
@@ -203,6 +287,7 @@ class DataLayerListenerServiceTest {
         val category = WatchSyncCategory.QuickReplies
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         val service = controller.get()
+        service.readSnapshots = { emptyList() }
         val acknowledgments = mutableListOf<WatchSyncRevocation>()
         var attempts = 0
         var cleanupAttempts = 0
@@ -324,6 +409,7 @@ class DataLayerListenerServiceTest {
             }
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         val service = controller.get()
+        service.readSnapshots = { emptyList() }
         try {
             service.onDataChanged(buffer)
             assertEquals(1, buffer.releaseCount)
