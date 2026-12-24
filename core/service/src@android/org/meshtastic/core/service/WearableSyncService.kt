@@ -107,6 +107,7 @@ class WearableSyncService(
     context: Context,
 ) {
     private val sendStore by lazy { WearableSendStore(context) }
+    private val sequencePreferences = context.getSharedPreferences("watch_snapshot_sequences", Context.MODE_PRIVATE)
     private val failureLogger = WearableFailureLogger(Logger.withTag("WearableSyncService"))
     private val serviceJob: Job = SupervisorJob(applicationScope.coroutineContext[Job])
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -656,11 +657,13 @@ class WearableSyncService(
         settings: WatchSyncPrivacy,
     ): Boolean {
         val category = WatchSyncCategory.entries.first { it.dataPath == path }
-        val dataSent = putPrivateSnapshot(snapshot(path, dataKey, payload, settings), settings)
+        val request = snapshot(path, dataKey, payload, settings)
+        val sequence = request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
+        val dataSent = putPrivateSnapshot(request, settings)
 
         val bytes =
             json
-                .encodeToString(WatchSyncPayload(category, settings.versions[category] ?: 0L, payload))
+                .encodeToString(WatchSyncPayload(category, settings.versions[category] ?: 0L, payload, sequence))
                 .encodeToByteArray()
         val messagesSent =
             targetNodeIds
@@ -723,7 +726,19 @@ class WearableSyncService(
             .apply {
                 dataMap.putString(key, payload)
                 dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+                dataMap.putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, nextSnapshotSequence())
             }
+
+    // Publications are serialized by syncMutex; persist before sending so process restarts do not reuse a sequence.
+    private fun nextSnapshotSequence(): Long = synchronized(sequencePreferences) {
+        val previous = sequencePreferences.getLong("sequence", 0L)
+        check(previous < Long.MAX_VALUE) { "Watch snapshot sequence exhausted" }
+        val next = maxOf(previous + 1, nowMillis)
+        check(sequencePreferences.edit().putLong("sequence", next).commit()) {
+            "Unable to save watch snapshot sequence"
+        }
+        next
+    }
 
     private suspend fun putSnapshot(request: PutDataMapRequest, timeout: Duration = COMMAND_TIMEOUT): Boolean =
         safeCatching {

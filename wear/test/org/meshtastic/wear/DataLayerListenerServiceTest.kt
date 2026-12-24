@@ -111,6 +111,74 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun orderedSnapshotsSurviveReorderingRevocationAndListenerRestart() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        val replies = WearableQuickReplyRepository()
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { replies }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        val category = WatchSyncCategory.QuickReplies
+        fun payload(sequence: Long, text: String) = object : MessageEvent {
+            override fun getRequestId() = 1
+
+            override fun getPath() = WatchSyncPaths.VERSIONED_PAYLOAD
+
+            override fun getSourceNodeId() = "phone"
+
+            override fun getData() =
+                Json.encodeToString(WatchSyncPayload(category, 5, "[\"$text\"]", sequence)).encodeToByteArray()
+        }
+        val first = Robolectric.buildService(DataLayerListenerService::class.java).create()
+        try {
+            first.get().readRevocations = { emptyList() }
+            first.get().onMessageReceived(payload(12, "new"))
+            val delayed = TestEventBuffer.create()
+            delayed.events = listOf(quickReplyEvent(delayed, category.snapshotPath(5), 0, version = 5, sequence = 11))
+            first.get().onDataChanged(delayed)
+            first.get().onMessageReceived(payload(12, "new"))
+            runCurrent()
+            assertEquals(listOf("new"), replies.replies.value)
+            first.destroy()
+            replies.clear()
+            val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
+            try {
+                restarted.get().readRevocations = { emptyList() }
+                restarted.get().onMessageReceived(payload(11, "old"))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+                restarted.get().onMessageReceived(payload(12, "new"))
+                runCurrent()
+                assertEquals(listOf("new"), replies.replies.value)
+                restarted.get().readRevocations = { listOf(Triple(category, 5, "phone")) }
+                restarted.get().sendAcknowledgment = { _, _ -> }
+                restarted.get().onMessageReceived(payload(13, "revoked"))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+            } finally {
+                restarted.destroy()
+            }
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun reconnectReconcilesRevocationBeforeSnapshotsAndRetriesAcknowledgment() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
@@ -293,6 +361,7 @@ class DataLayerListenerServiceTest {
         timestamp: Long,
         type: Int = DataEvent.TYPE_CHANGED,
         version: Long? = null,
+        sequence: Long? = null,
     ): DataEvent = object : DataEvent {
         override fun getType(): Int = type
 
@@ -305,6 +374,7 @@ class DataLayerListenerServiceTest {
                     .apply {
                         putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
                         version?.let { putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, it) }
+                        sequence?.let { putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, it) }
                         if (
                             path == WatchSyncPaths.QUICK_REPLIES ||
                             path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)

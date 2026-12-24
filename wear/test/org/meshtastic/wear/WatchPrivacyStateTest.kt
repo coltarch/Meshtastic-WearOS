@@ -43,6 +43,22 @@ class WatchPrivacyStateTest {
     }
 
     @Test
+    fun sequenceRejectsOlderAndUnsequencedSnapshotsAcrossRestart() {
+        val state = WatchPrivacyState(preferences)
+        assertTrue(state.acceptSnapshot(category, 4, 100))
+        assertTrue(state.acceptSnapshot(category, 4, 100))
+        assertTrue(state.acceptSnapshot(category, 4, 102))
+        val restarted = WatchPrivacyState(preferences)
+        assertFalse(restarted.acceptSnapshot(category, 4, 101))
+        assertFalse(restarted.acceptSnapshot(category, 4, null))
+        assertTrue(restarted.beginRevocation(category, 4))
+        assertTrue(restarted.finishCleanup(category))
+        assertFalse(restarted.acceptSnapshot(category, 4, 103))
+        assertTrue(restarted.acceptSnapshot(category, 5, 103))
+        assertFalse(restarted.acceptSnapshot(category, 4, 104))
+    }
+
+    @Test
     fun revocationSurvivesRestartAndRejectsStaleData() {
         val state = WatchPrivacyState(preferences)
         assertTrue(state.recordAccepted(category, 2))

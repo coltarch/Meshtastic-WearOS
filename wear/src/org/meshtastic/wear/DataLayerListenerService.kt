@@ -34,6 +34,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
@@ -101,7 +103,7 @@ class DataLayerListenerService : WearableListenerService() {
                 for (update in updates) {
                     if (isCompanion) {
                         try {
-                            update()
+                            processingMutex.withLock { update() }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -163,7 +165,13 @@ class DataLayerListenerService : WearableListenerService() {
             }
             if (isSnapshot) {
                 val payload = map.getString(versioned.payloadKey) ?: return
-                snapshotUpdates.add { if (reconcileRevocations()) applyVersioned(versioned, version, payload) }
+                val sequence =
+                    map.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY).takeIf {
+                        map.containsKey(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
+                    }
+                snapshotUpdates.add {
+                    if (reconcileRevocations()) applyVersioned(versioned, version, payload, sequence)
+                }
             } else {
                 revocationUpdates.add { applyRevocation(versioned, version, source) }
             }
@@ -245,7 +253,9 @@ class DataLayerListenerService : WearableListenerService() {
                         return
                     }
                 dispatchWhenCompanion {
-                    if (reconcileRevocations()) applyVersioned(payload.category, payload.version, payload.payload)
+                    if (reconcileRevocations()) {
+                        applyVersioned(payload.category, payload.version, payload.payload, payload.sequence)
+                    }
                 }
             }
 
@@ -365,8 +375,9 @@ class DataLayerListenerService : WearableListenerService() {
         return true
     }
 
-    private fun applyVersioned(category: WatchSyncCategory, version: Long, payload: String) {
-        if (!privacy.allows(category, version)) return
+    private fun applyVersioned(category: WatchSyncCategory, version: Long, payload: String, sequence: Long?) {
+        if (!privacy.allows(category, version) || !validPayload(category, payload)) return
+        if (!privacy.acceptSnapshot(category, version, sequence)) return
         val applied =
             when (category) {
                 WatchSyncCategory.Nodes ->
@@ -385,7 +396,20 @@ class DataLayerListenerService : WearableListenerService() {
 
                 WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
             }
-        if (applied) privacy.recordAccepted(category, version)
+        if (!applied) syncStateHolder.syncFailed()
+    }
+
+    private fun validPayload(category: WatchSyncCategory, payload: String): Boolean = try {
+        when (category) {
+            WatchSyncCategory.Nodes -> json.decodeFromString<List<WearableNode>>(payload)
+            WatchSyncCategory.Channels -> json.decodeFromString<List<WearableChannel>>(payload)
+            WatchSyncCategory.RecentMessages -> json.decodeFromString<List<WearableMessage>>(payload)
+            WatchSyncCategory.QuickReplies -> json.decodeFromString<List<String>>(payload)
+            WatchSyncCategory.RadioStatus -> json.decodeFromString<WearableRadioStatus>(payload)
+        }.let { true }
+    } catch (_: Exception) {
+        syncStateHolder.syncFailed()
+        false
     }
 
     private fun cleanupRevokedCategory(category: WatchSyncCategory) {
@@ -527,6 +551,11 @@ class DataLayerListenerService : WearableListenerService() {
     override fun onDestroy() {
         serviceJob.cancel()
         super.onDestroy()
+    }
+
+    private companion object {
+        // A replacement service can start while the previous instance is still finishing synchronous work.
+        val processingMutex = Mutex()
     }
 }
 

@@ -22,6 +22,7 @@ import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
@@ -107,9 +108,17 @@ class WatchPrivacyStartupTest {
                 Tasks.forResult(1)
             }
         val calls = mutableListOf<String>()
+        val snapshotSequences = mutableListOf<Long>()
         every { clients.putDataItem(any()) } calls
             {
-                val path = (it.args[0] as PutDataRequest).uri.path
+                val request = it.args[0] as PutDataRequest
+                val path = request.uri.path
+                if (path == category.snapshotPath(2)) {
+                    snapshotSequences.add(
+                        DataMap.fromByteArray(requireNotNull(request.data))
+                            .getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY),
+                    )
+                }
                 calls.add("put:$path")
                 stored.add(Uri.parse("wear://phone$path"))
                 Tasks.forResult(mock<DataItem>())
@@ -152,6 +161,7 @@ class WatchPrivacyStartupTest {
         assertTrue(calls.indexOf("delete:${category.dataPath}") < calls.indexOf("put:${category.snapshotPath(2)}"))
         assertEquals(1L, state.value.pendingRevocations[category])
         assertTrue(messages.any { it.category == category && it.version == 2L })
+        assertEquals(snapshotSequences.last(), messages.last { it.category == category }.sequence)
 
         // The old Play Services task can finish after deletion and outlive the original service.
         val stale = Uri.parse("wear://phone${category.snapshotPath(0)}")
@@ -175,6 +185,8 @@ class WatchPrivacyStartupTest {
         restarted.performSynchronization(null, reportDisconnectedAsError = false)
         assertFalse(stale in stored)
         assertTrue(stored.any { it.path == category.snapshotPath(2) })
+        assertTrue(snapshotSequences.last() > snapshotSequences.first())
+        assertEquals(snapshotSequences.last(), messages.last { it.category == category }.sequence)
 
         state.value = state.value.copy(versions = mapOf(category to 4L), pendingRevocations = mapOf(category to 3L))
         restarted.performSynchronization(null, reportDisconnectedAsError = false)

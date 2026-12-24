@@ -36,6 +36,7 @@ object WatchSyncPaths {
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
     const val TIMESTAMP_KEY = "timestamp"
+    const val SNAPSHOT_SEQUENCE_KEY = "snapshot_sequence"
 
     /** Per-category privacy generation on both snapshots and revocation DataItems. */
     const val PRIVACY_VERSION_KEY = "privacy_version"
@@ -64,7 +65,13 @@ enum class WatchSyncCategory(val dataPath: String) {
 }
 
 /** Versioned live payload; receivers must compare [version] with their persisted revocation watermark. */
-@Serializable data class WatchSyncPayload(val category: WatchSyncCategory, val version: Long, val payload: String)
+@Serializable
+data class WatchSyncPayload(
+    val category: WatchSyncCategory,
+    val version: Long,
+    val payload: String,
+    val sequence: Long? = null,
+)
 
 @Serializable data class WatchSyncRevocation(val category: WatchSyncCategory, val version: Long)
 
