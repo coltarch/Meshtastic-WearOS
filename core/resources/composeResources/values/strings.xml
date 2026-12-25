@@ -2708,6 +2708,7 @@
     <string name="wear_alternate_colors">Alternate colors</string>
     <string name="wear_messages_badge_chats">CHATS</string>
     <string name="wear_messages_badge_dms">DMS</string>
+    <string name="wear_messages_recent_activity">Recent activity</string>
     <string name="wear_mode_change_continue">Continue</string>
     <string name="wear_no_channels">No channels available</string>
     <string name="wear_no_channels_description">Channels appear after the phone completes synchronization.</string>
