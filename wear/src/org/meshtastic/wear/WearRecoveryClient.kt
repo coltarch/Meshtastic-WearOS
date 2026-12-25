@@ -22,6 +22,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
@@ -34,11 +36,21 @@ import org.meshtastic.core.model.WatchSyncPayload
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
+internal enum class SnapshotState { Applied, Cleared }
+
 /** Tracks only data applied in this process. No private payload is persisted by the watch. */
 internal object WearRecoveryClient {
     private data class Applied(val epoch: String?, val version: Long, val sequence: Long)
 
-    private val applied = MutableStateFlow<Map<WatchSyncCategory, Applied>>(emptyMap())
+    // Absent means unknown. A clear still counts as missing for recovery, but the UI can explain it.
+    private val applied = MutableStateFlow<Map<WatchSyncCategory, Applied?>>(emptyMap())
+    val snapshotStates = applied.map { it.states() }.distinctUntilChanged()
+
+    fun currentSnapshotStates() = applied.value.states()
+
+    private fun Map<WatchSyncCategory, Applied?>.states() =
+        mapValues { if (it.value == null) SnapshotState.Cleared else SnapshotState.Applied }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     fun applied(snapshot: WatchSyncPayload) {
@@ -51,7 +63,7 @@ internal object WearRecoveryClient {
     }
 
     fun cleared(category: WatchSyncCategory) {
-        applied.update { it - category }
+        applied.update { it + (category to null) }
     }
 
     suspend fun recover(

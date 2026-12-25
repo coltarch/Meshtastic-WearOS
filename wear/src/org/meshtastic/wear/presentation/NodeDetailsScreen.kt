@@ -57,6 +57,7 @@ import org.koin.compose.koinInject
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.common.util.MetricFormatter
 import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.battery
@@ -73,6 +74,8 @@ import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.short_name
 import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.unavailable
+import org.meshtastic.core.resources.wear_node_unavailable_hint
+import org.meshtastic.core.resources.wear_sharing_cleared
 import org.meshtastic.core.resources.yes
 import org.meshtastic.core.ui.icon.BatteryEmpty
 import org.meshtastic.core.ui.icon.Device
@@ -84,18 +87,38 @@ import org.meshtastic.core.ui.icon.Person
 import org.meshtastic.core.ui.icon.PersonQuestion
 import org.meshtastic.core.ui.icon.PowerSettingsNew
 import org.meshtastic.core.ui.icon.Snr
+import org.meshtastic.wear.SnapshotState
+import org.meshtastic.wear.data.WearCompanionSyncState
+import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 
 @Composable
-fun NodeDetailsScreen(nodeNum: Int?, onOpenOnPhone: (Int) -> Unit, repository: WearableNodeRepository = koinInject()) {
+fun NodeDetailsScreen(
+    nodeNum: Int?,
+    onOpenOnPhone: (Int) -> Unit,
+    repository: WearableNodeRepository = koinInject(),
+    syncState: WearCompanionSyncState = WearCompanionSyncState.Ready,
+    onRetry: () -> Unit = {},
+) {
     val nodes by repository.syncedNodes.collectAsStateWithLifecycle()
     val selectedNode = nodeNum?.let { selectedNum -> nodes.firstOrNull { it.num == selectedNum } }
 
-    NodeDetailsContent(node = selectedNode, onOpenOnPhone = onOpenOnPhone)
+    NodeDetailsContent(node = selectedNode, onOpenOnPhone = onOpenOnPhone) {
+        if (nodeNum != null && syncState != WearCompanionSyncState.Ready) {
+            CompanionSyncStatus(state = syncState, onRetry = onRetry)
+        } else {
+            val cleared = nodeNum != null && snapshotState(WatchSyncCategory.Nodes) == SnapshotState.Cleared
+            NodeUnavailableCard(cleared = cleared)
+        }
+    }
 }
 
 @Composable
-internal fun NodeDetailsContent(node: WearableNode?, onOpenOnPhone: (Int) -> Unit = {}) {
+internal fun NodeDetailsContent(
+    node: WearableNode?,
+    onOpenOnPhone: (Int) -> Unit = {},
+    unavailable: @Composable () -> Unit = { NodeUnavailableCard() },
+) {
     val listState = rememberTransformingLazyColumnState()
 
     ScreenScaffold(scrollState = listState) { contentPadding ->
@@ -108,7 +131,7 @@ internal fun NodeDetailsContent(node: WearableNode?, onOpenOnPhone: (Int) -> Uni
             item { ListHeader { Text(text = stringResource(Res.string.node_list_help_node_details)) } }
 
             if (node == null) {
-                item { NodeUnavailableCard() }
+                item { unavailable() }
             } else {
                 nodeDetailsItems(node = node, onOpenOnPhone = onOpenOnPhone)
             }
@@ -261,7 +284,7 @@ private fun NodeInformationRow(icon: ImageVector, label: String, value: String) 
 }
 
 @Composable
-private fun NodeUnavailableCard() {
+private fun NodeUnavailableCard(cleared: Boolean = false) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         colors = CardDefaults.cardColors(containerColor = COLOR_SURFACE1),
@@ -276,9 +299,21 @@ private fun NodeUnavailableCard() {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(Res.string.node_unavailable),
+                text = stringResource(if (cleared) Res.string.wear_sharing_cleared else Res.string.node_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = COLOR_TEXT_PRIMARY,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text =
+                    if (cleared) {
+                        sharingHint(WatchSyncCategory.Nodes)
+                    } else {
+                        stringResource(Res.string.wear_node_unavailable_hint)
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = COLOR_TEXT_SECONDARY,
                 textAlign = TextAlign.Center,
             )
         }

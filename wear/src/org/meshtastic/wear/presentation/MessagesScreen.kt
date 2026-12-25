@@ -51,17 +51,19 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.channels
+import org.meshtastic.core.resources.wear_channels_description
 import org.meshtastic.core.resources.wear_messages_badge_chats
 import org.meshtastic.core.resources.wear_messages_badge_dms
 import org.meshtastic.core.resources.wear_no_channels
 import org.meshtastic.core.resources.wear_no_channels_description
 import org.meshtastic.core.resources.wear_no_messages
+import org.meshtastic.core.resources.wear_no_private_messages
 import org.meshtastic.core.resources.wear_private_messages
 import org.meshtastic.core.resources.wear_private_messages_description
-import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.components.SectionHeader
@@ -79,6 +81,7 @@ fun MessagesRootScreen(
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val listState = rememberTransformingLazyColumnState()
 
+    val hasDirectMessages = messages.any { it.address != null }
     val threads =
         remember(messages) {
             messages.filter { it.timestamp > 0 }.sortedByDescending { it.timestamp }.distinctBy { it.contactKey }
@@ -100,9 +103,14 @@ fun MessagesRootScreen(
                 ConvTile(
                     icon = stringResource(Res.string.wear_messages_badge_dms),
                     title = stringResource(Res.string.wear_private_messages),
-                    subtitle = stringResource(Res.string.wear_private_messages_description),
+                    subtitle =
+                        if (!hasDirectMessages && syncState == WearCompanionSyncState.Ready) {
+                            stringResource(Res.string.wear_no_private_messages)
+                        } else {
+                            stringResource(Res.string.wear_private_messages_description)
+                        },
                     unread = 0,
-                    enabled = messages.any { it.address != null },
+                    enabled = hasDirectMessages,
                     onClick = onDMsClick,
                 )
             }
@@ -112,11 +120,11 @@ fun MessagesRootScreen(
                     icon = stringResource(Res.string.wear_messages_badge_chats),
                     title = stringResource(Res.string.channels),
                     subtitle =
-                    if (channels.isEmpty() && syncState == WearCompanionSyncState.Ready) {
-                        stringResource(Res.string.wear_no_channels)
-                    } else {
-                        "Public & Private mesh groups"
-                    },
+                        if (channels.isEmpty() && syncState == WearCompanionSyncState.Ready) {
+                            stringResource(Res.string.wear_no_channels)
+                        } else {
+                            stringResource(Res.string.wear_channels_description)
+                        },
                     unread = 0,
                     onClick = onChatsClick,
                 )
@@ -126,13 +134,11 @@ fun MessagesRootScreen(
 
             if (threads.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(Res.string.wear_no_messages),
-                            fontSize = 11.sp,
-                            color = COLOR_TEXT_SECONDARY,
-                        )
-                    }
+                    EmptySynchronizedCollection(
+                        category = WatchSyncCategory.RecentMessages,
+                        title = stringResource(Res.string.wear_no_messages),
+                        onRetry = viewModel::retrySync,
+                    )
                 }
             } else {
                 items(threads.take(8)) { msg -> DMRow(msg = msg, onClick = { onThreadSelect(msg.contactKey) }) }
@@ -188,6 +194,7 @@ fun ChatsMenuScreen(onChatSelect: (String) -> Unit, viewModel: ChannelsViewModel
             if (channels.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
                     EmptySynchronizedCollection(
+                        category = WatchSyncCategory.Channels,
                         title = stringResource(Res.string.wear_no_channels),
                         description = stringResource(Res.string.wear_no_channels_description),
                         onRetry = viewModel::retrySync,
@@ -233,33 +240,17 @@ fun DMListScreen(onDMSelect: (String) -> Unit = {}, viewModel: MessagesViewModel
             }
             if (threads.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(Res.string.wear_no_messages),
-                            fontSize = 12.sp,
-                            color = COLOR_TEXT_SECONDARY,
-                        )
-                    }
+                    EmptySynchronizedCollection(
+                        category = WatchSyncCategory.RecentMessages,
+                        title = stringResource(Res.string.wear_no_private_messages),
+                        onRetry = viewModel::retrySync,
+                    )
                 }
             } else {
                 items(threads) { msg -> DMRow(msg = msg, onClick = { onDMSelect(msg.contactKey) }) }
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
-    }
-}
-
-@Composable
-private fun EmptySynchronizedCollection(title: String, description: String, onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text = title, fontSize = 12.sp, color = COLOR_TEXT_PRIMARY)
-        Spacer(Modifier.height(4.dp))
-        Text(text = description, fontSize = 10.sp, color = COLOR_TEXT_SECONDARY)
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.wear_sync_now)) }
     }
 }
 

@@ -67,12 +67,14 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.model.MessageStatus
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.message_delivery_status
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.retry
-import org.meshtastic.core.resources.wear_no_messages
+import org.meshtastic.core.resources.wear_chat_empty
+import org.meshtastic.core.resources.wear_chat_unavailable
 import org.meshtastic.core.resources.wear_quick_reply
 import org.meshtastic.core.resources.wear_reply_mic_keys
 import org.meshtastic.core.ui.icon.Acknowledged
@@ -141,9 +143,11 @@ fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
 
             if (chatMessages.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
-                    Text(
-                        text = stringResource(Res.string.wear_no_messages),
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    val hint = if (validConversation) Res.string.wear_chat_empty else Res.string.wear_chat_unavailable
+                    EmptySynchronizedCollection(
+                        category = WatchSyncCategory.RecentMessages,
+                        title = stringResource(hint),
+                        onRetry = viewModel::retrySync,
                     )
                 }
             }
