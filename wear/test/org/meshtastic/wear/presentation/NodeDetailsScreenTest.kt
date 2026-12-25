@@ -20,10 +20,16 @@ import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -49,9 +55,13 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.battery
 import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.node_unavailable
+import org.meshtastic.core.resources.offline
+import org.meshtastic.core.resources.online
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.wear_node_card_content_description
+import org.meshtastic.core.resources.wear_nodes_tab_all
+import org.meshtastic.core.resources.wear_nodes_tab_favorites
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -290,12 +300,39 @@ class NodeDetailsScreenTest {
     @Test
     fun `a node card does not hide its status behind a content description`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Alpha", battery = 82)
-        setContent { MaterialTheme { NodeCard(node = node, onNodeSelect = {}) } }
+        val offlineNode = testNode(num = 202, name = "Bravo", online = false)
+        setContent {
+            MaterialTheme {
+                Column {
+                    NodeCard(node = node, onNodeSelect = {})
+                    NodeCard(node = offlineNode, onNodeSelect = {})
+                }
+            }
+        }
 
         onNodeWithText(node.name).assertIsDisplayed()
         onNodeWithText("82%").assertIsDisplayed()
+        onNodeWithText(getString(Res.string.online)).assertIsDisplayed()
+        onNodeWithText(getString(Res.string.offline)).assertIsDisplayed()
         onNodeWithContentDescription(getString(Res.string.wear_node_card_content_description, node.name))
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun `node filters expose the selected tab`() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                var showFavorites by remember { mutableStateOf(false) }
+                NodesTabSelection(showFavs = showFavorites, onTabSelect = { showFavorites = it })
+            }
+        }
+
+        val all = onNodeWithText(getString(Res.string.wear_nodes_tab_all))
+        val favorites = onNodeWithText(getString(Res.string.wear_nodes_tab_favorites))
+        all.assertIsSelected()
+        favorites.assertIsNotSelected().performClick()
+        all.assertIsNotSelected()
+        favorites.assertIsSelected()
     }
 }
 
