@@ -44,7 +44,6 @@ import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.util.nowMillis
-import org.meshtastic.core.common.wear.NewMessageDetector
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncConfirmation
@@ -83,12 +82,6 @@ class DataLayerListenerService : WearableListenerService() {
     private val startupState: WearStartupState by inject()
     private val dispatchers: CoroutineDispatchers by inject()
 
-    /** Ids already offered to the notification, so a snapshot only announces what is genuinely new. */
-    private val seenMessageIds = mutableSetOf<Long>()
-
-    /** The first snapshot of a run is history, not news: it fills [seenMessageIds] without announcing anything. */
-    private var messagesPrimed = false
-    private var notificationPhoneEpoch: String? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val revocations by lazy { getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE) }
     private val privacy by lazy { watchPrivacyState(this) }
@@ -435,24 +428,27 @@ class DataLayerListenerService : WearableListenerService() {
         val (category, version, payload) = snapshot
         val digest = MessageDigest.getInstance("SHA-256").digest(payload.encodeToByteArray())
         val fingerprint = Base64.encodeToString(digest, Base64.NO_WRAP)
-        if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint)) return
+        val messages =
+            if (category == WatchSyncCategory.RecentMessages) {
+                json.decodeFromString<List<WearableMessage>>(payload)
+            } else {
+                null
+            }
+        val previous = messages?.let { privacy.messageNotificationCursor(version) }
+        val cursor = messages?.let {
+            maxOf(
+                previous ?: MessageNotificationCursor.Empty,
+                it.maxOfOrNull(::notificationCursor) ?: MessageNotificationCursor.Empty,
+            )
+        }
+        // Commit the cursor with the accepted sequence before posting so either transport can safely replay.
+        if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint, cursor)) return
         val applied =
             when (category) {
                 WatchSyncCategory.Nodes -> handleNodesJson(payload, includeRadioStatus)
-
                 WatchSyncCategory.Channels -> handleChannelsJson(payload)
-
-                WatchSyncCategory.RecentMessages -> {
-                    if (notificationPhoneEpoch != snapshot.phoneEpoch) {
-                        seenMessageIds.clear()
-                        messagesPrimed = false
-                        notificationPhoneEpoch = snapshot.phoneEpoch
-                    }
-                    handleMessagesJson(payload)
-                }
-
+                WatchSyncCategory.RecentMessages -> handleMessages(requireNotNull(messages), previous)
                 WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
-
                 WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
             }
         if (applied) {
@@ -506,22 +502,16 @@ class DataLayerListenerService : WearableListenerService() {
         }
     }
 
-    private fun handleMessagesJson(jsonStr: String): Boolean {
+    private fun handleMessages(messages: List<WearableMessage>, previous: MessageNotificationCursor?): Boolean {
         try {
-            val messages = json.decodeFromString<List<WearableMessage>>(jsonStr)
             messageRepository.updateMessages(messages)
 
-            // Direct messages only — `address != null`, the rule the message list already uses — one notification per
-            // chat. The first snapshot after a start primes the seen set instead of announcing the whole history.
-            val refs = messages.map { NewMessageDetector.MessageRef(it.uuid, it.contactKey, it.isMe) }
-            val fresh = NewMessageDetector.newIncoming(seenMessageIds, refs).map { it.uuid }.toSet()
-            seenMessageIds.addAll(refs.map { it.uuid })
-            if (!messagesPrimed) {
-                messagesPrimed = true
-            } else {
+            // The first confirmed snapshot of a sharing generation establishes a silent baseline.
+            if (previous != null) {
                 val notifications = WatchNotificationManager(this)
                 messages
-                    .filter { it.uuid in fresh && it.address != null }
+                    .filter { !it.isMe && it.address != null && notificationCursor(it) > previous }
+                    .distinctBy { it.uuid }
                     .groupBy { it.contactKey }
                     .forEach { (contactKey, group) ->
                         val last = group.last()
@@ -537,7 +527,7 @@ class DataLayerListenerService : WearableListenerService() {
             return true
         } catch (_: Exception) {
             syncStateHolder.syncFailed()
-            Logger.w { "Unable to decode synchronized messages" }
+            Logger.w { "Unable to apply synchronized messages" }
             return false
         }
     }
@@ -594,8 +584,7 @@ class DataLayerListenerService : WearableListenerService() {
 
             WatchSyncCategory.RecentMessages -> {
                 messageRepository.updateMessages(emptyList())
-                seenMessageIds.clear()
-                messagesPrimed = false
+                privacy.resetMessageNotificationCursor()
                 WatchNotificationManager(this).cancelSyncedMessages()
             }
 

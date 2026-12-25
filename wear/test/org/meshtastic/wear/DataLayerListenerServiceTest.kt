@@ -19,6 +19,8 @@
 package org.meshtastic.wear
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
@@ -47,10 +49,12 @@ import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
+import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.repository.WearOperatingMode
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
+import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
@@ -116,6 +120,94 @@ class DataLayerListenerServiceTest {
     }
 
     @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(revokeBeforeStartup = true)
+
+    @Test
+    fun restartedListenerNotifiesOnlyNewIncomingDirectMessages() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val messages = WearableMessageRepository()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { messages }
+                    single { WearableQuickReplyRepository() }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        val category = WatchSyncCategory.RecentMessages
+        fun listener(version: Long) = Robolectric.buildService(DataLayerListenerService::class.java).create().apply {
+            get().readRevocations = { emptyList() }
+            get().confirmPermissions = { grant(category, version) }
+            get().sendAcknowledgment = { _, _ -> }
+        }
+        fun snapshot(sequence: Long, vararg rows: WearableMessage, version: Long = 5) = event(
+            WatchSyncPaths.VERSIONED_PAYLOAD,
+            WatchSyncPayload(category, version, Json.encodeToString(rows.toList()), sequence, "test-epoch"),
+        )
+        fun previews() = notifications.activeNotifications.map {
+            it.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        }
+
+        val history = WearableMessage(2, "0!abc", "Sender", "SE", "history", false, 100, address = "!abc")
+        val fresh = history.copy(uuid = 3, text = "arrived while listener was down")
+        val backfill = history.copy(uuid = 1, text = "older history", timestamp = 99)
+        val first = listener(5)
+        try {
+            first.get().onMessageReceived(snapshot(10, history))
+            runCurrent()
+            assertEquals(listOf(history), messages.syncedMessages.value)
+            assertEquals(emptyList(), previews())
+        } finally {
+            first.destroy()
+        }
+
+        val restarted = listener(5)
+        try {
+            val delivery = snapshot(12, backfill, fresh, history, fresh)
+            restarted.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(listOf(fresh.text), previews())
+            notifications.cancelAll()
+
+            restarted.get().onMessageReceived(delivery)
+            restarted.get().onMessageReceived(snapshot(11, history.copy(uuid = 4, text = "stale", timestamp = 101)))
+            runCurrent()
+            assertEquals(emptyList(), previews())
+            assertTrue(messages.syncedMessages.value.any { it.uuid == fresh.uuid })
+
+            val next = history.copy(uuid = 5, text = "next", timestamp = 101)
+            val outgoing = next.copy(uuid = 6, text = "outgoing", isMe = true)
+            val broadcast = next.copy(uuid = 7, text = "broadcast", address = null)
+            restarted.get().onMessageReceived(snapshot(13, history, fresh, outgoing, next, broadcast))
+            runCurrent()
+            assertEquals(listOf(next.text), previews())
+
+            restarted
+                .get()
+                .onMessageReceived(
+                    event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 5, "test-epoch")),
+                )
+            runCurrent()
+            assertEquals(emptyList(), previews())
+            assertEquals(emptyList(), messages.syncedMessages.value)
+            restarted.get().confirmPermissions = { grant(category, 6) }
+            restarted.get().onMessageReceived(snapshot(14, history, next, version = 6))
+            runCurrent()
+            assertEquals(emptyList(), previews())
+        } finally {
+            restarted.destroy()
+        }
+    }
 
     @Test
     fun versionedRevocationClearsAndRejectsLegacyAfterRestart() = runTest {

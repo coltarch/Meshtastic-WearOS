@@ -45,7 +45,7 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
             editor.remove(key(category, "sequence"))
             editor.remove(key(category, "fingerprint"))
         }
-        return editor.commit().also { failedReplacement = !it }
+        return editor.removeMessageNotificationCursor().commit().also { failedReplacement = !it }
     }
 
     fun phoneSource(): String? = preferences.getString("phoneSource", null)
@@ -82,12 +82,27 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
         return preferences.edit().putLong(key(category, "accepted"), version).commit()
     }
 
+    fun messageNotificationCursor(version: Long): MessageNotificationCursor? {
+        if (version != accepted(WatchSyncCategory.RecentMessages) || !preferences.contains(MESSAGE_CURSOR_TIME)) {
+            return null
+        }
+        return MessageNotificationCursor(
+            preferences.getLong(MESSAGE_CURSOR_TIME, Long.MIN_VALUE),
+            preferences.getLong(MESSAGE_CURSOR_ID, Long.MIN_VALUE),
+        )
+    }
+
+    fun resetMessageNotificationCursor() {
+        if (preferences.contains(MESSAGE_CURSOR_TIME)) preferences.edit().removeMessageNotificationCursor().apply()
+    }
+
     /** Persist before applying; equal sequences may replay to restore volatile repositories after restart. */
     fun acceptSnapshot(
         category: WatchSyncCategory,
         version: Long,
         sequence: Long?,
         fingerprint: String? = null,
+        messageCursor: MessageNotificationCursor? = null,
     ): Boolean {
         val previous = preferences.getLong(key(category, "sequence"), -1L)
         val previousFingerprint = preferences.getString(key(category, "fingerprint"), null)
@@ -100,12 +115,16 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
                 previousFingerprint != null &&
                 fingerprint != previousFingerprint
         if (!allows(category, version) || invalidSequence || staleSequence || conflictingReplay) return false
-        return preferences
-            .edit()
-            .putLong(key(category, "accepted"), version)
-            .putLong(key(category, "sequence"), sequence ?: -1L)
-            .putString(key(category, "fingerprint"), fingerprint)
-            .commit()
+        val editor =
+            preferences
+                .edit()
+                .putLong(key(category, "accepted"), version)
+                .putLong(key(category, "sequence"), sequence ?: -1L)
+                .putString(key(category, "fingerprint"), fingerprint)
+        if (messageCursor != null) {
+            editor.putLong(MESSAGE_CURSOR_TIME, messageCursor.timestamp).putLong(MESSAGE_CURSOR_ID, messageCursor.uuid)
+        }
+        return editor.commit()
     }
 
     /** Persist before clearing so a crash cannot make old payloads acceptable again. */
@@ -114,7 +133,10 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
         val current = watermark(category)
         val needsCleanup = version > current
         val editor = preferences.edit()
-        if (version >= accepted(category)) editor.remove(key(category, "fingerprint"))
+        if (version >= accepted(category)) {
+            editor.remove(key(category, "fingerprint"))
+            if (category == WatchSyncCategory.RecentMessages) editor.removeMessageNotificationCursor()
+        }
         return editor
             // Retry the disk write even for duplicates: commit() can fail after updating the in-memory map.
             .putLong(key(category, "revoked"), maxOf(current, version))
@@ -125,7 +147,13 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
     fun finishCleanup(category: WatchSyncCategory): Boolean =
         preferences.edit().putBoolean(key(category, "cleanupPending"), false).commit()
 
+    private fun SharedPreferences.Editor.removeMessageNotificationCursor() =
+        remove(MESSAGE_CURSOR_TIME).remove(MESSAGE_CURSOR_ID)
+
     private companion object {
+        const val MESSAGE_CURSOR_TIME = "RecentMessages.notificationTime"
+        const val MESSAGE_CURSOR_ID = "RecentMessages.notificationId"
+
         // commit() can update the in-memory preferences even when the disk write fails.
         var failedReplacement = false
     }
