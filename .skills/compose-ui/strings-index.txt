@@ -2597,6 +2597,7 @@ waypoint_received
 wear_alternate_colors
 wear_messages_badge_chats
 wear_messages_badge_dms
+wear_messages_recent_activity
 wear_mode_change_continue
 wear_no_channels
 wear_no_channels_description
