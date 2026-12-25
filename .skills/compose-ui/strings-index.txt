@@ -2595,6 +2595,10 @@ waypoint_new
 waypoint_received
 ### WEAR ###
 wear_alternate_colors
+wear_channels_description
+wear_chat_empty
+wear_chat_unavailable
+wear_check_sharing
 wear_messages_badge_chats
 wear_messages_badge_dms
 wear_mode_change_continue
@@ -2603,8 +2607,10 @@ wear_no_channels_description
 wear_no_messages
 wear_no_nodes
 wear_no_nodes_description
+wear_no_private_messages
 wear_node_card_content_description
 wear_node_snr
+wear_node_unavailable_hint
 wear_nodes_empty_favorites
 wear_nodes_tab_all
 wear_nodes_tab_favorites
@@ -2628,6 +2634,7 @@ wear_send_no_phone
 wear_send_refused
 wear_send_sending
 wear_send_unconfirmed
+wear_sharing_cleared
 wear_sync_failed
 wear_sync_failed_description
 wear_sync_in_progress

@@ -27,6 +27,12 @@ import org.meshtastic.core.service.WearableIncomingActionRouter
 import org.meshtastic.wear.data.WearDataLayerClient
 
 class NodeDetailsViewModel(private val dataLayerClient: WearDataLayerClient) : ViewModel() {
+    val syncState = dataLayerClient.syncState
+
+    fun retrySync() {
+        viewModelScope.launch { dataLayerClient.synchronize() }
+    }
+
     fun openOnPhone(nodeNum: Int) {
         viewModelScope.launch {
             try {

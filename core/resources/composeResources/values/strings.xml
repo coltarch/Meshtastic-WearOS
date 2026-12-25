@@ -2706,17 +2706,23 @@
     <string name="waypoint_received">Received waypoint: %1$s</string>
     <!-- WEAR -->
     <string name="wear_alternate_colors">Alternate colors</string>
+    <string name="wear_channels_description">Public and private mesh groups</string>
+    <string name="wear_chat_empty">No recent messages in this chat.</string>
+    <string name="wear_chat_unavailable">Chat unavailable on this watch. Try opening it on your phone.</string>
+    <string name="wear_check_sharing">Check %1$s in Watch settings on your phone.</string>
     <string name="wear_messages_badge_chats">CHATS</string>
     <string name="wear_messages_badge_dms">DMS</string>
     <string name="wear_mode_change_continue">Continue</string>
-    <string name="wear_no_channels">No channels available</string>
-    <string name="wear_no_channels_description">Channels appear after the phone completes synchronization.</string>
-    <string name="wear_no_messages">No messages yet</string>
-    <string name="wear_no_nodes">No nodes available</string>
-    <string name="wear_no_nodes_description">Nodes appear after the connected radio receives them.</string>
+    <string name="wear_no_channels">No channels on this watch</string>
+    <string name="wear_no_channels_description">Check your channels on the phone, then sync again.</string>
+    <string name="wear_no_messages">No recent messages on this watch</string>
+    <string name="wear_no_nodes">No nodes on this watch</string>
+    <string name="wear_no_nodes_description">Check the node list on your phone, then sync again.</string>
+    <string name="wear_no_private_messages">No recent private messages here</string>
     <string name="wear_node_card_content_description">Open details for %1$s</string>
     <string name="wear_node_snr">SNR %1$d</string>
-    <string name="wear_nodes_empty_favorites">No favourites yet</string>
+    <string name="wear_node_unavailable_hint">Check the Nodes list or look on your phone.</string>
+    <string name="wear_nodes_empty_favorites">No favourites here. Select All to see other nodes.</string>
     <string name="wear_nodes_tab_all">ALL</string>
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
@@ -2739,6 +2745,7 @@
     <string name="wear_send_refused">Phone refused message</string>
     <string name="wear_send_sending">Waiting for phone…</string>
     <string name="wear_send_unconfirmed">Phone didn’t confirm. Check the phone app and try again.</string>
+    <string name="wear_sharing_cleared">Your phone cleared this data from the watch.</string>
     <string name="wear_sync_failed">Sync failed</string>
     <string name="wear_sync_failed_description">The last attempt did not complete. Previously synchronized data is still available.</string>
     <string name="wear_sync_in_progress">Synchronizing…</string>

@@ -20,6 +20,7 @@ import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -50,8 +51,12 @@ import org.meshtastic.core.resources.battery
 import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.node_unavailable
 import org.meshtastic.core.resources.open_on_phone
+import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.wear_node_card_content_description
+import org.meshtastic.core.resources.wear_phone_not_linked
+import org.meshtastic.core.resources.wear_sync_in_progress
+import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -205,6 +210,36 @@ class NodeDetailsScreenTest {
         }
 
         onNodeWithText("Open missing node").performClick()
+        onNodeWithText(getString(Res.string.node_unavailable)).assertIsDisplayed()
+    }
+
+    @Test
+    fun missingNodeShowsSyncProgressAndPhoneRetryBeforeUnavailable() = runComposeUiTest {
+        val repository = WearableNodeRepository()
+        val state = mutableStateOf<WearCompanionSyncState>(WearCompanionSyncState.Loading)
+        var retries = 0
+        setContent {
+            MaterialTheme {
+                NodeDetailsScreen(
+                    nodeNum = 404,
+                    onOpenOnPhone = {},
+                    repository = repository,
+                    syncState = state.value,
+                    onRetry = { retries++ },
+                )
+            }
+        }
+
+        onNodeWithText(getString(Res.string.wear_sync_in_progress)).assertIsDisplayed()
+        onNodeWithText(getString(Res.string.node_unavailable)).assertDoesNotExist()
+        runOnIdle { state.value = WearCompanionSyncState.PhoneUnavailable }
+        onNodeWithText(getString(Res.string.wear_phone_not_linked)).assertIsDisplayed()
+        onNodeWithText(getString(Res.string.node_unavailable)).assertDoesNotExist()
+        onNodeWithText(getString(Res.string.retry)).performClick()
+        runOnIdle {
+            assertEquals(1, retries)
+            state.value = WearCompanionSyncState.Ready
+        }
         onNodeWithText(getString(Res.string.node_unavailable)).assertIsDisplayed()
     }
 
