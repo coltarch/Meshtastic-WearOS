@@ -27,7 +27,10 @@ import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataItemAsset
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.MessageEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -40,27 +43,42 @@ import org.koin.dsl.module
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
+import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.repository.WearOperatingMode
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
+import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
+import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DataLayerListenerServiceTest {
-    @After fun tearDown() = stopKoin()
+    @After
+    fun tearDown() {
+        stopKoin()
+        WearRecoveryClient.clear()
+    }
+
+    private fun grant(category: WatchSyncCategory, version: Long, epoch: String = "test-epoch") =
+        WatchSyncConfirmation("test-request", epoch, mapOf(category to version), emptyMap())
+
+    private fun revocation(category: WatchSyncCategory, version: Long) =
+        "phone" to WatchSyncRevocation(category, version, "test-epoch")
 
     @Test
-    fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = verifyQuickReplyEvents(deleteBeforeStartup = false)
+    fun copiedPayloadIsProcessedAfterBufferReleaseAndStartup() = verifyQuickReplyEvents(revokeBeforeStartup = false)
 
     @Test
     fun listenerStartupDoesNotAutomaticallyReplayRetainedSnapshots() = runTest {
@@ -97,7 +115,7 @@ class DataLayerListenerServiceTest {
         }
     }
 
-    @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(deleteBeforeStartup = true)
+    @Test fun reconnectCleanupRejectsStaleQuickReplySnapshots() = verifyQuickReplyEvents(revokeBeforeStartup = true)
 
     @Test
     fun versionedRevocationClearsAndRejectsLegacyAfterRestart() = runTest {
@@ -126,6 +144,7 @@ class DataLayerListenerServiceTest {
         try {
             val buffer = TestEventBuffer.create()
             buffer.events = listOf(quickReplyEvent(buffer, category.versionedRevocationPath(4), 4, version = 4))
+            controller.get().sendAcknowledgment = { _, _ -> }
             controller.get().onDataChanged(buffer)
             runCurrent()
             assertEquals(emptyList(), replies.replies.value)
@@ -169,19 +188,12 @@ class DataLayerListenerServiceTest {
             )
         }
         val category = WatchSyncCategory.QuickReplies
-        fun payload(sequence: Long, text: String) = object : MessageEvent {
-            override fun getRequestId() = 1
-
-            override fun getPath() = WatchSyncPaths.VERSIONED_PAYLOAD
-
-            override fun getSourceNodeId() = "phone"
-
-            override fun getData() =
-                Json.encodeToString(WatchSyncPayload(category, 5, "[\"$text\"]", sequence)).encodeToByteArray()
-        }
+        fun payload(sequence: Long, text: String, version: Long = 5, epoch: String = "test-epoch") =
+            event(WatchSyncPaths.VERSIONED_PAYLOAD, WatchSyncPayload(category, version, "[\"$text\"]", sequence, epoch))
         val first = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
             first.get().readRevocations = { emptyList() }
+            first.get().confirmPermissions = { grant(category, 5) }
             first.get().onMessageReceived(payload(12, "new"))
             val delayed = TestEventBuffer.create()
             delayed.events = listOf(quickReplyEvent(delayed, category.snapshotPath(5), 0, version = 5, sequence = 11))
@@ -196,6 +208,11 @@ class DataLayerListenerServiceTest {
             val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
             try {
                 restarted.get().readRevocations = { emptyList() }
+                restarted.get().confirmPermissions = { null }
+                restarted.get().onMessageReceived(payload(12, "new"))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+                restarted.get().confirmPermissions = { grant(category, 5) }
                 restarted.get().onMessageReceived(payload(12, "conflict"))
                 restarted.get().onMessageReceived(payload(11, "old"))
                 runCurrent()
@@ -203,11 +220,49 @@ class DataLayerListenerServiceTest {
                 restarted.get().onMessageReceived(payload(12, "new"))
                 runCurrent()
                 assertEquals(listOf("new"), replies.replies.value)
-                restarted.get().readRevocations = { listOf(Triple(category, 5, "phone")) }
-                restarted.get().sendAcknowledgment = { _, _ -> }
+                // A clear received while the snapshot confirmation is in flight must win.
+                val delayedConfirmation = CompletableDeferred<WatchSyncConfirmation>()
+                restarted.get().confirmPermissions = { delayedConfirmation.await() }
                 restarted.get().onMessageReceived(payload(13, "revoked"))
                 runCurrent()
+                restarted.get().sendAcknowledgment = { _, _ -> }
+                restarted
+                    .get()
+                    .onMessageReceived(
+                        event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 5, "test-epoch")),
+                    )
+                runCurrent()
                 assertEquals(emptyList(), replies.replies.value)
+                delayedConfirmation.complete(grant(category, 5))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+
+                // No automatic generation reset, even after the replacement answers a live request.
+                restarted.get().confirmPermissions = { grant(category, 0, "new-epoch") }
+                restarted.get().onMessageReceived(payload(12, "replacement", version = 0, epoch = "new-epoch"))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+
+                assertTrue(WatchPrivacyState(preferences).replacePhone("phone", "new-epoch") { replies.clear() })
+                restarted.get().onMessageReceived(payload(12, "replacement", version = 0, epoch = "new-epoch"))
+                restarted.get().onMessageReceived(payload(999, "old phone"))
+                restarted
+                    .get()
+                    .onMessageReceived(
+                        event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 5, "test-epoch")),
+                    )
+                runCurrent()
+                assertEquals(listOf("replacement"), replies.replies.value)
+                restarted.get().confirmPermissions = { null }
+                restarted
+                    .get()
+                    .onMessageReceived(event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 100)))
+                runCurrent()
+                assertEquals(emptyList(), replies.replies.value)
+                restarted.get().confirmPermissions = { grant(category, 0, "new-epoch") }
+                restarted.get().onMessageReceived(payload(12, "replacement", version = 0, epoch = "new-epoch"))
+                runCurrent()
+                assertEquals(listOf("replacement"), replies.replies.value)
             } finally {
                 restarted.destroy()
             }
@@ -250,7 +305,9 @@ class DataLayerListenerServiceTest {
             if (cleanupAttempts == 1) error("cleanup failed")
             clearCategory(it)
         }
-        service.readRevocations = { listOf(Triple(category, 4, "phone")) }
+        WatchPrivacyState(app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE))
+            .bindsPhone("phone", "test-epoch")
+        service.confirmPermissions = { grant(category, 5) }
         service.sendAcknowledgment = { source, data ->
             assertEquals("phone", source)
             attempts++
@@ -264,7 +321,7 @@ class DataLayerListenerServiceTest {
             service.onDataChanged(offline)
             runCurrent()
             assertEquals(listOf("secret"), replies.replies.value)
-            service.readRevocations = { listOf(Triple(category, 4, "phone")) }
+            service.readRevocations = { listOf(revocation(category, 4)) }
             val stale = TestEventBuffer.create()
             stale.events = listOf(quickReplyEvent(stale, category.snapshotPath(3), 1, version = 3))
             service.onDataChanged(stale)
@@ -282,7 +339,7 @@ class DataLayerListenerServiceTest {
             service.onDataChanged(renewed)
             runCurrent()
             assertEquals(listOf("Hello"), replies.replies.value)
-            assertEquals(listOf(WatchSyncRevocation(category, 4)), acknowledgments)
+            assertEquals(listOf(WatchSyncRevocation(category, 4, "test-epoch")), acknowledgments)
             val livePayload = Json.encodeToString(WatchSyncPayload(category, 3, "[\"stale\"]")).encodeToByteArray()
             service.onMessageReceived(
                 object : MessageEvent {
@@ -310,7 +367,7 @@ class DataLayerListenerServiceTest {
                 },
             )
             runCurrent()
-            val clear = Json.encodeToString(WatchSyncRevocation(category, 5)).encodeToByteArray()
+            val clear = Json.encodeToString(WatchSyncRevocation(category, 5, "test-epoch")).encodeToByteArray()
             service.onMessageReceived(
                 object : MessageEvent {
                     override fun getRequestId() = 3
@@ -330,7 +387,136 @@ class DataLayerListenerServiceTest {
         }
     }
 
-    private fun verifyQuickReplyEvents(deleteBeforeStartup: Boolean) = runTest {
+    @Test
+    fun nodeTelemetryRequiresAnIndependentCurrentRadioGrant() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val nodes = WearableNodeRepository()
+        val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+        startKoin {
+            modules(
+                module {
+                    single { CoroutineDispatchers(dispatcher, dispatcher, dispatcher) }
+                    single { startup }
+                    single { nodes }
+                    single { WearableRadioStatusRepository() }
+                    single { WearCompanionSyncStateHolder() }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = backgroundScope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
+        val nodeCategory = WatchSyncCategory.Nodes
+        val radio = WatchSyncCategory.RadioStatus
+        val node = WearableNode(1, "Node", "N", true, 90, 1f, 100)
+        fun snapshot(sequence: Long, radioVersion: Long) = event(
+            WatchSyncPaths.VERSIONED_PAYLOAD,
+            WatchSyncPayload(
+                nodeCategory,
+                7,
+                Json.encodeToString(listOf(node)),
+                sequence,
+                "test-epoch",
+                radioVersion,
+            ),
+        )
+        val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
+        try {
+            val service = controller.get()
+            service.readRevocations = { emptyList() }
+            service.sendAcknowledgment = { _, _ -> }
+            service.confirmPermissions = { grant(nodeCategory, 7) }
+            service.onMessageReceived(snapshot(1, 3))
+            runCurrent()
+            assertEquals("Node", nodes.syncedNodes.value.single().name)
+            assertNull(nodes.syncedNodes.value.single().battery)
+
+            service.confirmPermissions = {
+                grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to 3))
+            }
+            service.onMessageReceived(snapshot(2, 3))
+            runCurrent()
+            assertEquals(90, nodes.syncedNodes.value.single().battery)
+
+            service.onMessageReceived(
+                event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(radio, 3, "test-epoch")),
+            )
+            service.onMessageReceived(snapshot(3, 3))
+            runCurrent()
+            assertNull(nodes.syncedNodes.value.single().battery)
+
+            service.confirmPermissions = {
+                grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to 4))
+            }
+            service.onMessageReceived(snapshot(4, 3))
+            runCurrent()
+            assertNull(nodes.syncedNodes.value.single().battery)
+            service.onMessageReceived(snapshot(5, 4))
+            runCurrent()
+            assertEquals(90, nodes.syncedNodes.value.single().battery)
+        } finally {
+            controller.destroy()
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun startupRetriesWhenPhoneIsUnavailableAndWhenNoSnapshotWasApplied() = runTest {
+        val category = WatchSyncCategory.QuickReplies
+        var source: String? = null
+        var confirmed = false
+        var syncs = 0
+        val recovery = backgroundScope.launch {
+            WearRecoveryClient.recover(
+                { source },
+                { if (confirmed) grant(category, 5).copy(lastSequence = 10) else null },
+                {
+                    syncs++
+                    // The first pass delivers only a delayed snapshot from before startup.
+                    val sequence = if (syncs == 1) 10L else 12L
+                    WearRecoveryClient.applied(WatchSyncPayload(category, 5, "[]", sequence, "test-epoch"))
+                },
+            )
+        }
+        runCurrent()
+        assertEquals(0, syncs)
+        source = "phone"
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(0, syncs)
+        confirmed = true
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(1, syncs)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(2, syncs)
+        assertTrue(recovery.isCompleted)
+    }
+
+    private inline fun <reified T> event(path: String, data: T): MessageEvent {
+        val bytes = Json.encodeToString(data).encodeToByteArray()
+        return object : MessageEvent {
+            override fun getRequestId() = 1
+
+            override fun getPath() = path
+
+            override fun getSourceNodeId() = "phone"
+
+            override fun getData() = bytes
+        }
+    }
+
+    private fun verifyQuickReplyEvents(revokeBeforeStartup: Boolean) = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        WatchPrivacyState(prefs).bindsPhone("phone", "test-epoch")
         val dispatcher = StandardTestDispatcher(testScheduler)
         val startup = WearStartupState()
         val replies = WearableQuickReplyRepository()
@@ -350,18 +536,27 @@ class DataLayerListenerServiceTest {
         }
         val category = WatchSyncCategory.QuickReplies
         val buffer = TestEventBuffer.create()
-        val snapshot = quickReplyEvent(buffer, category.dataPath, timestamp = 10L)
+        val snapshot = quickReplyEvent(buffer, category.snapshotPath(1), timestamp = 10L, version = 1, sequence = 1)
         buffer.events =
-            if (deleteBeforeStartup) {
+            if (revokeBeforeStartup) {
                 listOf(
                     snapshot,
-                    quickReplyEvent(buffer, category.dataPath, timestamp = 10L, type = DataEvent.TYPE_DELETED),
+                    quickReplyEvent(
+                        buffer,
+                        category.versionedRevocationPath(1),
+                        timestamp = 10L,
+                        version = 1,
+                        epoch = "test-epoch",
+                    ),
                 )
             } else {
                 listOf(snapshot)
             }
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         val service = controller.get()
+        service.confirmPermissions = { grant(category, 1) }
+        service.readRevocations = { emptyList() }
+        service.sendAcknowledgment = { _, _ -> }
         try {
             service.onDataChanged(buffer)
             assertEquals(1, buffer.releaseCount)
@@ -369,27 +564,11 @@ class DataLayerListenerServiceTest {
             assertNull(replies.replies.value)
             startup.initialize(WearOperatingMode.COMPANION, standaloneSupported = false)
             runCurrent()
-            assertEquals(if (deleteBeforeStartup) emptyList() else listOf("Hello"), replies.replies.value)
+            assertEquals(if (revokeBeforeStartup) emptyList() else listOf("Hello"), replies.replies.value)
             assertEquals(1, buffer.releaseCount)
-            if (deleteBeforeStartup) {
-                val reconnect = TestEventBuffer.create()
-                reconnect.events =
-                    listOf(
-                        quickReplyEvent(reconnect, category.dataPath, timestamp = 15L),
-                        quickReplyEvent(reconnect, category.revocationPath, timestamp = 20L),
-                    )
-                service.onDataChanged(reconnect)
-                runCurrent()
-                assertEquals(emptyList(), replies.replies.value)
-
-                val reenabled = TestEventBuffer.create()
-                reenabled.events = listOf(quickReplyEvent(reenabled, category.dataPath, timestamp = 30L))
-                service.onDataChanged(reenabled)
-                runCurrent()
-                assertEquals(listOf("Hello"), replies.replies.value)
-            }
         } finally {
             controller.destroy()
+            prefs.edit().clear().commit()
         }
     }
 
@@ -399,7 +578,8 @@ class DataLayerListenerServiceTest {
         timestamp: Long,
         type: Int = DataEvent.TYPE_CHANGED,
         version: Long? = null,
-        sequence: Long? = null,
+        sequence: Long? = version,
+        epoch: String? = if (path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)) "test-epoch" else null,
     ): DataEvent = object : DataEvent {
         override fun getType(): Int = type
 
@@ -413,6 +593,7 @@ class DataLayerListenerServiceTest {
                         putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
                         version?.let { putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, it) }
                         sequence?.let { putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, it) }
+                        epoch?.let { putString(WatchSyncPaths.PHONE_EPOCH_KEY, it) }
                         if (
                             path == WatchSyncPaths.QUICK_REPLIES ||
                             path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)

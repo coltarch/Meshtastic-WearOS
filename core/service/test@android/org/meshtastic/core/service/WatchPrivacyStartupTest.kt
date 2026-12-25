@@ -44,6 +44,7 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
@@ -188,6 +189,22 @@ class WatchPrivacyStartupTest {
         assertTrue(snapshotSequences.last() > snapshotSequences.first())
         assertEquals(snapshotSequences.last(), messages.last { it.category == category }.sequence)
 
+        val lastPayload = messages.last { it.category == category }
+        restarted.confirmPrivacy("watch-request") { bytes ->
+            val confirmation = Json.decodeFromString<WatchSyncConfirmation>(bytes.decodeToString())
+            assertEquals("watch-request", confirmation.requestId)
+            assertEquals(lastPayload.phoneEpoch, confirmation.phoneEpoch)
+            assertEquals(lastPayload.sequence, confirmation.lastSequence)
+            assertEquals(mapOf(category to 2L), confirmation.enabledVersions)
+            assertEquals(mapOf(category to 1L), confirmation.pendingRevocations)
+        }
+        state.value = state.value.copy(connectivityEnabled = false)
+        restarted.confirmPrivacy("new-request") { bytes ->
+            val confirmation = Json.decodeFromString<WatchSyncConfirmation>(bytes.decodeToString())
+            assertTrue(confirmation.enabledVersions.isEmpty())
+            assertEquals(lastPayload.phoneEpoch, confirmation.phoneEpoch)
+        }
+        state.value = state.value.copy(connectivityEnabled = true)
         state.value = state.value.copy(versions = mapOf(category to 4L), pendingRevocations = mapOf(category to 3L))
         restarted.performSynchronization(null, reportDisconnectedAsError = false)
         val reordered = messages.filter { it.category == category }.distinctBy { it.version }.reversed()

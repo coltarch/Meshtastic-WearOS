@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.model.WatchSyncCategory
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -81,6 +82,30 @@ class WatchPrivacyStateTest {
         assertFalse(restarted.acceptSnapshot(category, 0, 200))
         // A lower counter in the same generation is also rejected.
         assertFalse(restarted.acceptSnapshot(category, 4, 99))
+    }
+
+    @Test
+    fun interruptedRelinkRetainsOldWatermarkAndCompletedRelinkRetiresOldEpoch() {
+        val state = WatchPrivacyState(preferences)
+        assertTrue(state.bindsPhone("phone", "old"))
+        assertTrue(state.acceptSnapshot(category, 8, 12))
+        assertTrue(state.beginRevocation(category, 8))
+        assertTrue(state.finishCleanup(category))
+        assertFalse(state.canReplacePhone("different-phone", "new"))
+        assertFalse(state.canReplacePhone("phone", "old"))
+        assertFailsWith<IllegalStateException> {
+            state.replacePhone("phone", "new") { error("Interrupted before committing the replacement") }
+        }
+        val restarted = WatchPrivacyState(preferences)
+        assertFalse(restarted.bindsPhone("phone", "new"))
+        assertFalse(restarted.allows(category, 8))
+        assertTrue(restarted.replacePhone("phone", "new") {})
+        val afterCommit = WatchPrivacyState(preferences)
+        assertTrue(afterCommit.bindsPhone("phone", "new"))
+        assertFalse(afterCommit.matchesPhone("phone", "old"))
+        assertFalse(afterCommit.matchesPhone("phone", null))
+        assertFalse(afterCommit.canReplacePhone("phone", "old"))
+        assertTrue(afterCommit.acceptSnapshot(category, 0, 12))
     }
 
     @Test

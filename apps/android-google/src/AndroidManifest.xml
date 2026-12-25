@@ -251,6 +251,7 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
                 <data android:scheme="wear" android:host="*" android:path="/send_message/confirmed" />
+                <data android:scheme="wear" android:host="*" android:path="/watch_sync/v2/confirm_privacy" />
             </intent-filter>
         </service>
 

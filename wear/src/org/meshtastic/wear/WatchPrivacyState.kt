@@ -20,8 +20,52 @@ import android.content.SharedPreferences
 import org.meshtastic.core.model.WatchSyncCategory
 
 /** Durable generation and cleanup state. Callers serialize access with payload processing. */
+@Suppress("TooManyFunctions") // A phone identity and its category watermarks are committed together.
 internal class WatchPrivacyState(private val preferences: SharedPreferences) {
     private fun key(category: WatchSyncCategory, suffix: String) = "${category.name}.$suffix"
+
+    private fun retiredPhones(): Set<String> = preferences.getStringSet("retiredPhones", emptySet()).orEmpty()
+
+    fun canReplacePhone(source: String, epoch: String): Boolean = source.isNotBlank() &&
+        epoch.isNotBlank() &&
+        source == preferences.getString("phoneSource", null) &&
+        epoch !in retiredPhones() &&
+        (failedReplacement || epoch != preferences.getString("phoneEpoch", null))
+
+    /** Caller clears repositories and previews under the receive lock before changing namespaces. */
+    fun replacePhone(source: String, epoch: String, clear: () -> Unit): Boolean {
+        if (!canReplacePhone(source, epoch)) return false
+        clear()
+        val retired = retiredPhones() + setOfNotNull(preferences.getString("phoneEpoch", null)).minus(epoch)
+        val editor = preferences.edit().putString("phoneEpoch", epoch).putStringSet("retiredPhones", retired)
+        for (category in WatchSyncCategory.entries) {
+            editor.remove(key(category, "revoked"))
+            editor.remove(key(category, "cleanupPending"))
+            editor.remove(key(category, "accepted"))
+            editor.remove(key(category, "sequence"))
+            editor.remove(key(category, "fingerprint"))
+        }
+        return editor.commit().also { failedReplacement = !it }
+    }
+
+    fun phoneSource(): String? = preferences.getString("phoneSource", null)
+
+    fun hasPhone(): Boolean = preferences.contains("phoneEpoch")
+
+    fun bindsPhone(source: String, epoch: String): Boolean {
+        val canBind = !hasPhone() || matchesPhone(source, epoch)
+        if (!canBind || source.isBlank() || epoch.isBlank() || failedReplacement) return false
+        return preferences.edit().putString("phoneSource", source).putString("phoneEpoch", epoch).commit()
+    }
+
+    fun matchesPhone(source: String, epoch: String?): Boolean = if (failedReplacement) {
+        false
+    } else if (hasPhone()) {
+        epoch == preferences.getString("phoneEpoch", null) && source == preferences.getString("phoneSource", null)
+    } else {
+        // Legacy revocation records can protect upgraded watches before they receive a confirmation.
+        epoch == null
+    }
 
     fun watermark(category: WatchSyncCategory): Long = preferences.getLong(key(category, "revoked"), -1L)
 
@@ -80,4 +124,9 @@ internal class WatchPrivacyState(private val preferences: SharedPreferences) {
 
     fun finishCleanup(category: WatchSyncCategory): Boolean =
         preferences.edit().putBoolean(key(category, "cleanupPending"), false).commit()
+
+    private companion object {
+        // commit() can update the in-memory preferences even when the disk write fails.
+        var failedReplacement = false
+    }
 }
