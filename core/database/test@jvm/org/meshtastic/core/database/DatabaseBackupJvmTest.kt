@@ -28,13 +28,18 @@ import okio.Path.Companion.toOkioPath
 import okio.buffer
 import org.meshtastic.core.database.MeshtasticDatabase.Companion.configureCommon
 import org.meshtastic.core.database.entity.MyNodeEntity
+import org.meshtastic.core.database.entity.Packet
+import org.meshtastic.core.model.DataPacket
+import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.testing.support.runRealTimeTest
+import org.meshtastic.proto.PortNum
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class DatabaseBackupJvmTest {
@@ -207,6 +212,55 @@ class DatabaseBackupJvmTest {
         assertFalse(fileSystem.exists(dir / "live.db-wal"))
         assertFalse(fileSystem.exists(dir / "live.db-shm"))
         assertTrue(fileSystem.list(dir).none { it.name.endsWith(DatabaseBackup.BACKUP_SUFFIX) })
+    }
+
+    @Test
+    fun watchPacketRowsKeepTheirSequenceAcrossReopenAndCanReuseIdsAfterRestore() = runRealTimeTest {
+        val live = dir / "live.db"
+        val packet =
+            Packet(
+                uuid = 0,
+                myNodeNum = 0,
+                port_num = PortNum.TEXT_MESSAGE_APP.value,
+                contact_key = "0^all",
+                received_time = 100,
+                read = false,
+                data =
+                DataPacket(to = NodeAddress.ID_BROADCAST, bytes = null, dataType = PortNum.TEXT_MESSAGE_APP.value),
+            )
+        val first = openRealDatabase(live)
+        val firstNamespace = first.packetRowNamespace
+        val firstId: Long
+        try {
+            firstId = first.packetDao().insertAndGetId(packet)
+            assertEquals(firstNamespace, first.packetRowNamespace)
+        } finally {
+            first.close()
+        }
+        fileSystem.copy(live, DatabaseBackup.stagedPath(live))
+
+        val reopened = openRealDatabase(live)
+        val reopenedNamespace = reopened.packetRowNamespace
+        val secondId: Long
+        try {
+            assertNotEquals(firstNamespace, reopenedNamespace)
+            reopened.packetDao().delete(firstId)
+            secondId = reopened.packetDao().insertAndGetId(packet.copy(received_time = 90))
+            assertTrue(secondId > firstId)
+            assertEquals(listOf(secondId), reopened.packetDao().getRecentMessages(25).second.map { it.packet.uuid })
+        } finally {
+            reopened.close()
+        }
+
+        applyStagedRestore("live", live, fileSystem)
+        val restored = openRealDatabase(live)
+        try {
+            assertNotEquals(reopenedNamespace, restored.packetRowNamespace)
+            assertEquals(listOf(firstId), restored.packetDao().getRecentMessages(25).second.map { it.packet.uuid })
+            assertEquals(secondId, restored.packetDao().insertAndGetId(packet))
+        } finally {
+            restored.close()
+        }
     }
 
     @Test

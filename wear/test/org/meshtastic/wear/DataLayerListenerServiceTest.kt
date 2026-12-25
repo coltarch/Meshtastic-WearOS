@@ -216,6 +216,29 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun equalSequenceWithDifferentNamespaceCannotResetMessageBaseline() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        startMessageGraph()
+        val listener = messageListener()
+        try {
+            val history = incomingMessage(2, "history", 100)
+            listener.get().onMessageReceived(messageSnapshot(10, history, namespace = "first-db"))
+            runCurrent()
+            listener.get().onMessageReceived(messageSnapshot(10, history, namespace = "second-db"))
+            runCurrent()
+            assertEquals("first-db", watchPrivacyState(app).messageNotificationState()?.namespace)
+
+            val row = incomingMessage(3, "new direct message", 90)
+            listener.get().onMessageReceived(messageSnapshot(11, row, namespace = "first-db"))
+            runCurrent()
+            assertEquals(listOf(row.text), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
     fun committedPendingAlertWaitsForFreshPermissionThenRetries() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
@@ -274,6 +297,82 @@ class DataLayerListenerServiceTest {
             runCurrent()
             assertEquals(listOf(row), messages.syncedMessages.value)
             assertEquals(emptyList(), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun pendingAlertCanNotifyAgainIfItsPreviewWasDismissedBeforeCompletion() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "dismissed before completion", 100)
+        savePendingMessage(privacy, row, sequence = 12)
+        val manager = WatchNotificationManager(app)
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid), retry = false)
+        manager.post(row.contactKey, row.senderName, row.text, row.timestamp, emptyList(), delivery)
+        manager.cancel(row.contactKey)
+
+        clearStartupMessagePreviews(app)
+        assertEquals(setOf(row.uuid), privacy.messageNotificationState()?.pendingIds)
+        startMessageGraph()
+        val listener = messageListener()
+        try {
+            listener.get().onMessageReceived(messageSnapshot(13, row, namespace = "test-db"))
+            runCurrent()
+            assertEquals(listOf(row.text), notifications.previews())
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun pendingAlertOutsideTheConfirmedWindowIsDiscarded() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "outside the recent window", 100)
+        savePendingMessage(privacy, row, sequence = 12)
+        val messages = startMessageGraph()
+        val listener = messageListener()
+        try {
+            val newerRow = incomingMessage(6, "outgoing", 90).copy(isMe = true)
+            listener.get().onMessageReceived(messageSnapshot(13, newerRow, namespace = "test-db"))
+            runCurrent()
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+            assertEquals(emptyList(), notifications.previews())
+
+            listener.get().onMessageReceived(messageSnapshot(14, newerRow, row, namespace = "test-db"))
+            runCurrent()
+            assertEquals(setOf(newerRow.uuid, row.uuid), messages.syncedMessages.value.map { it.uuid }.toSet())
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun olderPhoneWithoutRowNamespaceUsesTimestampFallback() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val messages = startMessageGraph()
+        val listener = messageListener()
+        try {
+            val history = incomingMessage(2, "history", 100)
+            listener.get().onMessageReceived(messageSnapshot(10, history))
+            runCurrent()
+            val rollback = incomingMessage(3, "received after clock rollback", 90)
+            listener.get().onMessageReceived(messageSnapshot(11, rollback, history))
+            runCurrent()
+            assertTrue(rollback in messages.syncedMessages.value)
+            assertEquals(emptyList(), notifications.previews())
+
+            val next = incomingMessage(4, "received after the clock caught up", 101)
+            listener.get().onMessageReceived(messageSnapshot(12, next, rollback, history))
+            runCurrent()
+            assertEquals(listOf(next.text), notifications.previews())
         } finally {
             listener.destroy()
         }

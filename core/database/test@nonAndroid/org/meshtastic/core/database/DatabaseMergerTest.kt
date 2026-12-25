@@ -312,6 +312,8 @@ class DatabaseMergerTest {
      */
     @Test
     fun mergeIsIdempotentAcrossRetry() = runTest {
+        dest.nodeInfoDao().setMyNodeInfo(myNode())
+        assertEquals(0L, dest.packetDao().getRecentMessages(25).first)
         source.nodeInfoDao().setMyNodeInfo(myNode())
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgone", time = 200))
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgtwo", time = 300))
@@ -331,6 +333,9 @@ class DatabaseMergerTest {
 
         DatabaseMerger.merge(source, dest, sourceName)
 
+        val (mergeCount, recent) = dest.packetDao().getRecentMessages(25)
+        assertEquals(1L, mergeCount)
+        assertEquals(setOf("srcmsgtwo", "srcmsgone"), recent.map { it.packet.messageText }.toSet())
         val packetsAfterFirst = dest.packetDao().getAllPacketsSnapshot().size
         val sessionsAfterFirst = dest.discoveryDao().getAllSessionsSnapshot().size
         assertEquals(2, packetsAfterFirst, "both source packets merged once")
@@ -339,6 +344,7 @@ class DatabaseMergerTest {
         // Simulate the crash-window retry: same source folded into the same dest again.
         DatabaseMerger.merge(source, dest, sourceName)
 
+        assertEquals(mergeCount, dest.packetDao().getRecentMessages(25).first)
         assertEquals(
             packetsAfterFirst,
             dest.packetDao().getAllPacketsSnapshot().size,
