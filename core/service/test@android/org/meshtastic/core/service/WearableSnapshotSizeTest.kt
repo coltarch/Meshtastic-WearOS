@@ -23,6 +23,7 @@ import com.google.android.gms.common.api.Status
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.WearableStatusCodes
@@ -91,7 +92,7 @@ class WearableSnapshotSizeTest {
     }
 
     @Test
-    fun oversizedDataMapDuringCleanupStillPublishesRevocations() = runTest {
+    fun oversizedDataMapDuringCleanupStillPublishesRevocationsAndOtherCategories() = runTest {
         val sync = SyncFixture(this)
         sync.prefs.setSyncNodesEnabled(true)
         sync.prefs.setSyncRadioStatusEnabled(false)
@@ -100,8 +101,8 @@ class WearableSnapshotSizeTest {
         sync.run("cleanup")
 
         assertTrue(sync.dataPaths.contains(WatchSyncCategory.RadioStatus.versionedRevocationPath(0L)))
-        assertTrue(sync.snapshotPaths.isEmpty())
-        assertTrue(sync.payloads.isEmpty())
+        assertEquals(listOf(WatchSyncCategory.QuickReplies.snapshotPath(0L)), sync.snapshotPaths)
+        assertEquals(WatchSyncCategory.QuickReplies, sync.payloads.single().category)
         assertEquals(WatchSyncPaths.SYNC_FAILED to "cleanup", sync.terminalStatuses.single())
         assertEquals(WatchConnectionError.SnapshotTooLarge, sync.state.state.value.error)
         assertNull(sync.prefs.lastSuccessfulSyncMillis.value)
@@ -109,7 +110,8 @@ class WearableSnapshotSizeTest {
 
     @Test
     fun platformSizeRejectionSuppressesLiveCopyAndCompletion() = runTest {
-        val sync = SyncFixture(this, rejectQuickReplies = true)
+        val sync = SyncFixture(this)
+        sync.dataFailure = ApiException(Status(WearableStatusCodes.DATA_ITEM_TOO_LARGE))
 
         sync.run("rejected")
 
@@ -120,7 +122,85 @@ class WearableSnapshotSizeTest {
         assertNull(sync.prefs.lastSuccessfulSyncMillis.value)
     }
 
-    private class SyncFixture(scope: TestScope, rejectQuickReplies: Boolean = false) {
+    @Test
+    fun dataBudgetIncludesSerializedKeysAndMetadata() = runTest {
+        val sync = SyncFixture(this)
+        val sample = "x".repeat(90_000)
+        sync.setReply(sample)
+        sync.run("sample")
+        val map = DataMap.fromByteArray(sync.replyItems.single())
+        val live = sync.payloads.single { it.category == WatchSyncCategory.QuickReplies }
+        assertEquals(live.payload, map.getString("quick_replies_json"))
+        assertEquals(live.version, map.getLong(WatchSyncPaths.PRIVACY_VERSION_KEY))
+        assertEquals(live.sequence, map.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY))
+        assertEquals(live.phoneEpoch, map.getString(WatchSyncPaths.PHONE_EPOCH_KEY))
+        assertTrue(map.getLong(WatchSyncPaths.TIMESTAMP_KEY) > 0L)
+
+        val boundary = sample + "x".repeat(99_000 - sync.replyItems.single().size)
+        sync.setReply(boundary)
+        sync.run("at-data-limit")
+        assertEquals(99_000, sync.replyItems.last().size)
+        assertEquals(WatchSyncPaths.SYNC_COMPLETED to "at-data-limit", sync.terminalStatuses.last())
+
+        sync.setReply(boundary + "x")
+        sync.run("over-data-limit")
+        assertEquals(2, sync.replyItems.size)
+        assertEquals(2, sync.replyMessages.size)
+        assertEquals(WatchSyncPaths.SYNC_FAILED to "over-data-limit", sync.terminalStatuses.last())
+        assertEquals(WatchConnectionError.SnapshotTooLarge, sync.state.state.value.error)
+    }
+
+    @Test
+    fun liveBudgetIncludesEscapingAndEnvelopeAtExactBoundary() = runTest {
+        val sync = SyncFixture(this)
+        val sample = "\\".repeat(1_200) + "x".repeat(90_000)
+        sync.setReply(sample)
+        sync.run("sample")
+        val boundary = sample + "x".repeat(100_000 - sync.replyMessages.single().size)
+        sync.setReply(boundary)
+        sync.run("at-message-limit")
+        assertEquals(100_000, sync.replyMessages.last().size)
+        assertTrue(sync.replyItems.last().size < 99_000)
+        assertEquals(WatchSyncPaths.SYNC_COMPLETED to "at-message-limit", sync.terminalStatuses.last())
+
+        sync.setReply(boundary + "x")
+        sync.run("over-message-limit")
+        assertEquals(2, sync.replyItems.size)
+        assertEquals(2, sync.replyMessages.size)
+        assertEquals(WatchSyncPaths.SYNC_FAILED to "over-message-limit", sync.terminalStatuses.last())
+    }
+
+    @Test
+    fun multibyteTextExceedsBudgetEvenWithFewCharacters() = runTest {
+        val sync = SyncFixture(this)
+        sync.setReply("界".repeat(34_000))
+        sync.run("utf8")
+
+        assertTrue(sync.replyItems.isEmpty())
+        assertTrue(sync.replyMessages.isEmpty())
+        assertEquals(WatchSyncCategory.RadioStatus, sync.payloads.single().category)
+        assertEquals(WatchSyncPaths.SYNC_FAILED to "utf8", sync.terminalStatuses.single())
+        assertEquals(WatchConnectionError.SnapshotTooLarge, sync.state.state.value.error)
+    }
+
+    @Test
+    fun failureOnEitherTransportStillReportsFailureWhenOtherCopyIsAccepted() = runTest {
+        for (failData in listOf(true, false)) {
+            val sync = SyncFixture(this)
+            val failure = ApiException(Status(WearableStatusCodes.TARGET_NODE_NOT_CONNECTED))
+            if (failData) sync.dataFailure = failure else sync.messageFailure = failure
+            sync.run("partial")
+
+            assertEquals(1, sync.replyItems.size)
+            assertEquals(1, sync.replyMessages.size)
+            assertEquals(WatchSyncCategory.RadioStatus, sync.payloads.last().category)
+            assertEquals(WatchSyncPaths.SYNC_FAILED to "partial", sync.terminalStatuses.single())
+            assertEquals(WatchConnectionError.SynchronizationFailed, sync.state.state.value.error)
+            assertNull(sync.prefs.lastSuccessfulSyncMillis.value)
+        }
+    }
+
+    private class SyncFixture(scope: TestScope) {
         val prefs =
             FakeWatchPrefs().apply {
                 syncPreferences.value =
@@ -141,6 +221,10 @@ class WearableSnapshotSizeTest {
 
         val payloads = mutableListOf<WatchSyncPayload>()
         val terminalStatuses = mutableListOf<Pair<String, String?>>()
+        val replyItems = mutableListOf<ByteArray>()
+        val replyMessages = mutableListOf<ByteArray>()
+        var dataFailure: Exception? = null
+        var messageFailure: Exception? = null
 
         private val service: WearableSyncService
 
@@ -156,20 +240,33 @@ class WearableSnapshotSizeTest {
             every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
             every { clients.putDataItem(any()) } calls
                 {
-                    val path = (it.args[0] as PutDataRequest).uri.path.orEmpty()
+                    val request = it.args[0] as PutDataRequest
+                    val path = request.uri.path.orEmpty()
                     dataPaths.add(path)
-                    if (rejectQuickReplies && path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)) {
-                        Tasks.forException(ApiException(Status(WearableStatusCodes.DATA_ITEM_TOO_LARGE)))
-                    } else {
-                        Tasks.forResult(mock<DataItem>())
+                    if (path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)) {
+                        replyItems.add(checkNotNull(request.data))
+                        dataFailure?.let { failure ->
+                            return@calls Tasks.forException<DataItem>(failure)
+                        }
                     }
+                    Tasks.forResult(mock<DataItem>())
                 }
             every { clients.sendMessage(any(), any(), any()) } calls
                 {
                     val path = it.args[1] as String
-                    val body = (it.args[2] as ByteArray?)?.decodeToString()
+                    val bytes = it.args[2] as ByteArray?
+                    val body = bytes?.decodeToString()
                     when (path) {
-                        WatchSyncPaths.VERSIONED_PAYLOAD -> payloads.add(Json.decodeFromString(checkNotNull(body)))
+                        WatchSyncPaths.VERSIONED_PAYLOAD -> {
+                            val payload = Json.decodeFromString<WatchSyncPayload>(checkNotNull(body))
+                            payloads.add(payload)
+                            if (payload.category == WatchSyncCategory.QuickReplies) {
+                                replyMessages.add(checkNotNull(bytes))
+                                messageFailure?.let { failure ->
+                                    return@calls Tasks.forException<Int>(failure)
+                                }
+                            }
+                        }
 
                         WatchSyncPaths.SYNC_FAILED,
                         WatchSyncPaths.SYNC_COMPLETED,
@@ -197,5 +294,7 @@ class WearableSnapshotSizeTest {
 
         suspend fun run(requestId: String) =
             service.performSynchronization("watch", reportDisconnectedAsError = false, requestId = requestId)
+
+        fun setReply(text: String) = replies.setActions(listOf(QuickChatAction(message = text, position = 0)))
     }
 }

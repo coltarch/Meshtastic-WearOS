@@ -362,18 +362,12 @@ class WearableSyncService(
             clients.findReachableWatchNodes(targetNodeId, retryWhileSearching = reportDisconnectedAsError).onFailure {
                 failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
             }
-        if (!categoriesCleared || sanitizationError != null) {
+        val oversizedNodes = sanitizationError == WatchConnectionError.SnapshotTooLarge
+        if (!categoriesCleared || (sanitizationError != null && !oversizedNodes)) {
             val nodeIds = reachableNodes.getOrNull().orEmpty().map { it.id }
-            val error =
-                if (categoriesCleared && sanitizationError == WatchConnectionError.SnapshotTooLarge) {
-                    sendSyncStatus(WatchSyncPaths.SYNC_STARTED, nodeIds, requestId)
-                    WatchConnectionError.SnapshotTooLarge
-                } else {
-                    WatchConnectionError.CleanupFailed
-                }
             sendCategoryClears(cleanupCategories, nodeIds)
             sendSyncStatus(WatchSyncPaths.SYNC_FAILED, (nodeIds + listOfNotNull(targetNodeId)).distinct(), requestId)
-            watchSyncStateHolder.syncFailed(error)
+            watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
             return
         }
         if (reachableNodes.isFailure) {
@@ -383,7 +377,9 @@ class WearableSyncService(
         }
         val targetNodes = reachableNodes.getOrThrow()
         if (targetNodes.isEmpty()) {
-            if (reportDisconnectedAsError) {
+            if (oversizedNodes) {
+                watchSyncStateHolder.syncFailed(WatchConnectionError.SnapshotTooLarge)
+            } else if (reportDisconnectedAsError) {
                 watchSyncStateHolder.syncFailed(WatchConnectionError.NotConnected)
             } else {
                 watchSyncStateHolder.disconnected()
@@ -419,11 +415,12 @@ class WearableSyncService(
         val nodesMap = nodeRepository.nodeDBbyNum.value
         val myNodeNum = nodeRepository.ourNodeInfo.value?.num
         var completedStages = 0
+        val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
         var syncError =
-            if (sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)) {
-                null
-            } else {
-                WatchConnectionError.SynchronizationFailed
+            when {
+                oversizedNodes -> WatchConnectionError.SnapshotTooLarge
+                !startSent -> WatchConnectionError.SynchronizationFailed
+                else -> null
             }
         sendCategoryClears(cleanupCategories, targetNodeIds)
 
@@ -434,8 +431,11 @@ class WearableSyncService(
 
         if (preferences.syncNodes) {
             watchSyncStateHolder.syncing(WatchSyncStage.Nodes, completedStages, totalStages)
-            val wearableNodes = createWearableNodes(nodesMap, myNodeNum, preferences.syncRadioStatus)
-            publish(WatchSyncCategory.Nodes, KEY_NODES, json.encodeToString(wearableNodes))
+            // Revocations succeeded above. Defer the oversized replacement and continue with the other categories.
+            if (!oversizedNodes) {
+                val wearableNodes = createWearableNodes(nodesMap, myNodeNum, preferences.syncRadioStatus)
+                publish(WatchSyncCategory.Nodes, KEY_NODES, json.encodeToString(wearableNodes))
+            }
             completedStages++
         }
 
@@ -695,7 +695,7 @@ class WearableSyncService(
                     ),
                 )
                 .encodeToByteArray()
-        if (bytes.size > MAX_INLINE_SNAPSHOT_BYTES) return WatchConnectionError.SnapshotTooLarge
+        if (bytes.size > MAX_SNAPSHOT_MESSAGE_BYTES) return WatchConnectionError.SnapshotTooLarge
         val dataError = putPrivateSnapshot(request.asPutDataRequest(), settings)
         return if (dataError == WatchConnectionError.SnapshotTooLarge) {
             dataError
@@ -726,7 +726,7 @@ class WearableSyncService(
     }
 
     private suspend fun putPrivateSnapshot(request: PutDataRequest, settings: WatchSyncPrivacy): WatchConnectionError? {
-        return if ((request.data?.size ?: 0) > MAX_INLINE_SNAPSHOT_BYTES) {
+        return if ((request.data?.size ?: 0) > MAX_SNAPSHOT_DATA_BYTES) {
             WatchConnectionError.SnapshotTooLarge
         } else {
             safeCatching {
@@ -822,8 +822,9 @@ class WearableSyncService(
         private const val KEY_RADIO_STATUS = "radio_status_json"
         private const val UNKNOWN_SHORT_NAME = "??"
 
-        // Use the documented 100 KB inline budget for both encodings.
-        private const val MAX_INLINE_SNAPSHOT_BYTES = 100_000
+        // Play services exposes the DataMap bytes but not its internal request framing. Leave 1 KB of headroom.
+        private const val MAX_SNAPSHOT_DATA_BYTES = 99_000
+        private const val MAX_SNAPSHOT_MESSAGE_BYTES = 100_000
 
         // Five categories can each need cleanup and payload operations with individual timeouts.
         private val REQUEST_SYNC_TIMEOUT = 720.seconds
