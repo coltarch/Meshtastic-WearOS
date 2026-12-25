@@ -39,6 +39,7 @@ import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.core.repository.usecase.SendMessageUseCase
 import org.meshtastic.core.service.di.CoreServiceAndroidAccessors
+import java.util.UUID
 
 /** Listener that receives validated commands from a watch through the Wearable Message API. */
 class PhoneWearableListenerService : WearableListenerService() {
@@ -76,6 +77,7 @@ class PhoneWearableListenerService : WearableListenerService() {
 
     @Suppress("ReturnCount")
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
+        if (path == WatchSyncPaths.CONFIRM_PRIVACY) return confirmPrivacy(nodeId, request)
         if (path != WearableSendReceipt.PATH) return super.onRequest(nodeId, path, request)
         val sendRequest =
             router.confirmedRequest(request)
@@ -95,6 +97,24 @@ class PhoneWearableListenerService : WearableListenerService() {
             }
             .invokeOnCompletion { cause ->
                 if (cause != null) response.trySetException(IllegalStateException("Watch send interrupted", cause))
+            }
+        return response.task
+    }
+
+    private fun confirmPrivacy(nodeId: String, bytes: ByteArray): Task<ByteArray> {
+        val requestId = bytes.decodeToString()
+        if (nodeId.isEmpty() || runCatching { UUID.fromString(requestId).toString() }.getOrNull() != requestId) {
+            return Tasks.forException(IllegalArgumentException("Invalid watch privacy request"))
+        }
+        val response = TaskCompletionSource<ByteArray>()
+        serviceScope
+            .launch(accessors.coroutineDispatchers.io) {
+                syncService.confirmPrivacy(requestId) { response.trySetResult(it) }
+            }
+            .invokeOnCompletion { cause ->
+                if (cause != null) {
+                    response.trySetException(IllegalStateException("Watch privacy request interrupted", cause))
+                }
             }
         return response.task
     }
@@ -125,6 +145,7 @@ class PhoneWearableListenerService : WearableListenerService() {
                 }
             if (source.isEmpty() || ack.version < 0) return
             serviceScope.launch {
+                if (!syncService.matchesRevocationEpoch(ack.phoneEpoch)) return@launch
                 val settings = accessors.watchPrefs.syncPrivacy.first()
                 val enabled =
                     when (ack.category) {

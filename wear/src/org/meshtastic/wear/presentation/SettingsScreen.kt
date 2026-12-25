@@ -43,12 +43,17 @@ import androidx.wear.compose.material3.Text
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.cancel
 import org.meshtastic.core.resources.display
 import org.meshtastic.core.resources.watch_settings_title
 import org.meshtastic.core.resources.wear_alternate_colors
 import org.meshtastic.core.resources.wear_phone_connection
 import org.meshtastic.core.resources.wear_phone_linked
 import org.meshtastic.core.resources.wear_phone_linked_description
+import org.meshtastic.core.resources.wear_relink_confirm
+import org.meshtastic.core.resources.wear_relink_description
+import org.meshtastic.core.resources.wear_relink_phone
+import org.meshtastic.core.resources.wear_relink_unavailable
 import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
@@ -70,6 +75,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
 
             item { CompanionConnectionSection() }
 
+            item { PhoneRelinkSection() }
+
             item {
                 DisplaySection(
                     highContrastMode = highContrastMode,
@@ -86,6 +93,34 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
 private fun CompanionConnectionSection(viewModel: CompanionConnectionViewModel = koinViewModel()) {
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     PhoneConnectionSection(state = connectionState, onRefreshClick = viewModel::refreshPhoneLink)
+}
+
+@Composable
+private fun PhoneRelinkSection(viewModel: CompanionConnectionViewModel = koinViewModel()) {
+    val phone by viewModel.relinkCandidate.collectAsStateWithLifecycle()
+    val failed by viewModel.relinkFailed.collectAsStateWithLifecycle()
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        val candidate = phone
+        if (candidate == null) {
+            Button(onClick = viewModel::lookForResetPhone, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.wear_relink_phone))
+            }
+            if (failed) {
+                Text(stringResource(Res.string.wear_relink_unavailable), style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            Text(
+                stringResource(Res.string.wear_relink_description, candidate.name),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = viewModel::confirmRelink, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.wear_relink_confirm))
+            }
+            Button(onClick = viewModel::cancelRelink, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.cancel))
+            }
+        }
+    }
 }
 
 @Composable

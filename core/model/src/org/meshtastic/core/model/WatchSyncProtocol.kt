@@ -35,7 +35,11 @@ object WatchSyncPaths {
     const val SYNC_STARTED = "/sync_started"
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
+    const val CONFIRM_PRIVACY = "/watch_sync/v2/confirm_privacy"
+    const val PHONE_EPOCH_KEY = "phone_epoch"
+    const val RADIO_VERSION_KEY = "radio_version"
     const val TIMESTAMP_KEY = "timestamp"
+    const val SNAPSHOT_SEQUENCE_KEY = "snapshot_sequence"
 
     /** Per-category privacy generation on both snapshots and revocation DataItems. */
     const val PRIVACY_VERSION_KEY = "privacy_version"
@@ -64,9 +68,28 @@ enum class WatchSyncCategory(val dataPath: String) {
 }
 
 /** Versioned live payload; receivers must compare [version] with their persisted revocation watermark. */
-@Serializable data class WatchSyncPayload(val category: WatchSyncCategory, val version: Long, val payload: String)
+@Serializable
+data class WatchSyncPayload(
+    val category: WatchSyncCategory,
+    val version: Long,
+    val payload: String,
+    val sequence: Long? = null,
+    val phoneEpoch: String? = null,
+    val radioVersion: Long? = null,
+)
 
-@Serializable data class WatchSyncRevocation(val category: WatchSyncCategory, val version: Long)
+@Serializable
+data class WatchSyncRevocation(val category: WatchSyncCategory, val version: Long, val phoneEpoch: String? = null)
+
+/** Reply to a Data Layer request addressed to one phone. Never sent as an unsolicited message. */
+@Serializable
+data class WatchSyncConfirmation(
+    val requestId: String,
+    val phoneEpoch: String,
+    val enabledVersions: Map<WatchSyncCategory, Long>,
+    val pendingRevocations: Map<WatchSyncCategory, Long>,
+    val lastSequence: Long = 0L,
+)
 
 /** Privacy-bounded snapshot of the connected radio and its locally reported telemetry. */
 @Serializable

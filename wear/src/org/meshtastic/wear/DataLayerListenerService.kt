@@ -20,6 +20,7 @@ package org.meshtastic.wear
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import co.touchlab.kermit.Logger
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -28,13 +29,17 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
@@ -42,6 +47,7 @@ import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.wear.NewMessageDetector
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
@@ -60,6 +66,8 @@ import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
+import java.security.MessageDigest
+import kotlin.time.Duration.Companion.seconds
 
 /** Listener that receives data updates from the phone via the Wearable Data Layer and Message API. */
 @Suppress("TooManyFunctions") // Each synchronized category has its own decoder and clear handler.
@@ -80,33 +88,37 @@ class DataLayerListenerService : WearableListenerService() {
 
     /** The first snapshot of a run is history, not news: it fills [seenMessageIds] without announcing anything. */
     private var messagesPrimed = false
+    private var notificationPhoneEpoch: String? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val revocations by lazy { getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE) }
-    private val privacy by lazy { WatchPrivacyState(getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)) }
+    private val privacy by lazy { watchPrivacyState(this) }
     internal var clearSynchronizedCategory: (WatchSyncCategory) -> Unit = ::clearCategory
-    internal var readRevocations: suspend () -> List<Triple<WatchSyncCategory, Long, String>> = ::queryRevocations
+    internal var readRevocations: suspend () -> List<Pair<String, WatchSyncRevocation>> = ::queryRevocations
+    internal var confirmPermissions: suspend (String) -> WatchSyncConfirmation? = { source ->
+        WearRecoveryClient.confirm(this, source)
+    }
     internal var sendAcknowledgment: suspend (String, ByteArray) -> Unit = { source, bytes ->
         Wearable.getMessageClient(this).sendMessage(source, WatchSyncPaths.VERSIONED_ACK, bytes).await()
     }
-    private val appliedSnapshots = mutableMapOf<WatchSyncCategory, Long>()
     private val applicationScope: ApplicationCoroutineScope by inject()
     private val serviceJob by lazy { SupervisorJob(applicationScope.coroutineContext[Job]) }
     private val scope by lazy { applicationScope + serviceJob + dispatchers.default }
-    private val companionUpdates by lazy {
-        // Apply snapshots and their deletions in callback order, including while startup is pending.
-        Channel<suspend () -> Unit>(Channel.UNLIMITED).also { updates ->
-            scope.launch {
-                val status = startupState.status.first { it !is WearStartupStatus.Loading }
-                val isCompanion = status is WearStartupStatus.Ready && status.mode == WearOperatingMode.COMPANION
-                for (update in updates) {
-                    if (isCompanion) {
-                        try {
-                            update()
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            Logger.w { "Watch synchronization update failed" }
-                        }
+    private val companionUpdates by lazy { companionQueue() }
+    private val companionRevocations by lazy { companionQueue() }
+
+    // While one snapshot waits for a phone response, an already delivered clear can persist its watermark.
+    private fun companionQueue() = Channel<suspend () -> Unit>(Channel.UNLIMITED).also { updates ->
+        scope.launch {
+            val status = startupState.status.first { it !is WearStartupStatus.Loading }
+            val isCompanion = status is WearStartupStatus.Ready && status.mode == WearOperatingMode.COMPANION
+            for (update in updates) {
+                if (isCompanion) {
+                    try {
+                        update()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Logger.w { "Watch synchronization update failed" }
                     }
                 }
             }
@@ -127,9 +139,21 @@ class DataLayerListenerService : WearableListenerService() {
         } finally {
             dataEvents.release()
         }
-        if (revocationUpdates.isNotEmpty() || snapshotUpdates.isNotEmpty()) {
-            dispatchWhenCompanion {
-                revocationUpdates.forEach { it() }
+        val revocationsApplied = CompletableDeferred<Unit>()
+        if (revocationUpdates.isNotEmpty()) {
+            dispatchRevocation {
+                try {
+                    revocationUpdates.forEach { it() }
+                } finally {
+                    revocationsApplied.complete(Unit)
+                }
+            }
+        } else {
+            revocationsApplied.complete(Unit)
+        }
+        if (snapshotUpdates.isNotEmpty()) {
+            companionUpdates.trySend {
+                revocationsApplied.await()
                 snapshotUpdates.forEach { it() }
             }
         }
@@ -163,52 +187,35 @@ class DataLayerListenerService : WearableListenerService() {
             }
             if (isSnapshot) {
                 val payload = map.getString(versioned.payloadKey) ?: return
-                snapshotUpdates.add { if (reconcileRevocations()) applyVersioned(versioned, version, payload) }
+                val sequence =
+                    map.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY).takeIf {
+                        map.containsKey(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
+                    }
+                val epoch = map.getString(WatchSyncPaths.PHONE_EPOCH_KEY)
+                val radioVersion =
+                    map.getLong(WatchSyncPaths.RADIO_VERSION_KEY).takeIf {
+                        map.containsKey(WatchSyncPaths.RADIO_VERSION_KEY)
+                    }
+                snapshotUpdates.add {
+                    acceptConfirmedSnapshot(
+                        source,
+                        WatchSyncPayload(versioned, version, payload, sequence, epoch, radioVersion),
+                    )
+                }
             } else {
-                revocationUpdates.add { applyRevocation(versioned, version, source) }
+                val epoch = map.getString(WatchSyncPaths.PHONE_EPOCH_KEY)
+                revocationUpdates.add {
+                    handleDeliveredRevocation(source, WatchSyncRevocation(versioned, version, epoch))
+                }
             }
             return
         }
-        val category =
-            WatchSyncCategory.entries.firstOrNull { path == it.dataPath || path == it.revocationPath } ?: return
-        val isSnapshot = path == category.dataPath
-        when {
-            type == DataEvent.TYPE_DELETED && isSnapshot ->
-                snapshotUpdates.add { revokeCategory(category, appliedSnapshots[category] ?: 0L) }
-
-            type == DataEvent.TYPE_CHANGED -> {
-                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                val timestamp = dataMap.getLong(WatchSyncPaths.TIMESTAMP_KEY)
-                if (isSnapshot) {
-                    val payload = dataMap.getString(category.payloadKey) ?: return
-                    snapshotUpdates.add { applySnapshot(category, timestamp, payload) }
-                } else {
-                    revocationUpdates.add { revokeCategory(category, timestamp) }
-                }
+        val category = WatchSyncCategory.entries.firstOrNull { path == it.revocationPath } ?: return
+        if (source != null && type == DataEvent.TYPE_CHANGED) {
+            val timestamp = DataMapItem.fromDataItem(event.dataItem).dataMap.getLong(WatchSyncPaths.TIMESTAMP_KEY)
+            revocationUpdates.add {
+                processingMutex.withLock { if (privacy.matchesPhone(source, null)) revokeCategory(category, timestamp) }
             }
-        }
-    }
-
-    private fun applySnapshot(category: WatchSyncCategory, timestamp: Long, payload: String) {
-        if (privacy.watermark(category) >= 0 || privacy.accepted(category) >= 0) return
-        val revokedAt = revocations.getLong(category.dataPath, Long.MIN_VALUE)
-        if (timestamp <= revokedAt || timestamp < (appliedSnapshots[category] ?: Long.MIN_VALUE)) return
-        appliedSnapshots[category] = timestamp
-        when (category) {
-            WatchSyncCategory.Nodes ->
-                handleNodesJson(
-                    payload,
-                    includeRadioStatus =
-                    timestamp > revocations.getLong(WatchSyncCategory.RadioStatus.dataPath, Long.MIN_VALUE),
-                )
-
-            WatchSyncCategory.Channels -> handleChannelsJson(payload)
-
-            WatchSyncCategory.RecentMessages -> handleMessagesJson(payload)
-
-            WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
-
-            WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
         }
     }
 
@@ -217,10 +224,7 @@ class DataLayerListenerService : WearableListenerService() {
         if (timestamp > revocations.getLong(category.dataPath, Long.MIN_VALUE)) {
             revocations.edit().putLong(category.dataPath, timestamp).apply()
         }
-        if (timestamp >= (appliedSnapshots[category] ?: Long.MIN_VALUE)) {
-            appliedSnapshots.remove(category)
-            clearCategory(category)
-        }
+        clearCategory(category)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -234,7 +238,7 @@ class DataLayerListenerService : WearableListenerService() {
                         return
                     }
                 val source = messageEvent.sourceNodeId
-                dispatchWhenCompanion { applyRevocation(command.category, command.version, source) }
+                dispatchRevocation { handleDeliveredRevocation(source, command) }
             }
 
             WatchSyncPaths.VERSIONED_PAYLOAD -> {
@@ -244,14 +248,18 @@ class DataLayerListenerService : WearableListenerService() {
                     } catch (_: Exception) {
                         return
                     }
-                dispatchWhenCompanion {
-                    if (reconcileRevocations()) applyVersioned(payload.category, payload.version, payload.payload)
-                }
+                val source = messageEvent.sourceNodeId
+                companionUpdates.trySend { acceptConfirmedSnapshot(source, payload) }
             }
 
             WatchSyncPaths.CLEAR_CATEGORY -> {
                 val categoryJson = String(messageEvent.data)
-                dispatchWhenCompanion { handleClearCategoryJson(categoryJson) }
+                val source = messageEvent.sourceNodeId
+                dispatchRevocation {
+                    processingMutex.withLock {
+                        if (privacy.matchesPhone(source, null)) handleClearCategoryJson(categoryJson)
+                    }
+                }
             }
 
             WatchSyncPaths.SYNC_STARTED ->
@@ -273,33 +281,86 @@ class DataLayerListenerService : WearableListenerService() {
         }
     }
 
-    private fun dispatchWhenCompanion(block: suspend () -> Unit) {
-        companionUpdates.trySend(block)
+    private fun dispatchWhenCompanion(block: () -> Unit) {
+        companionUpdates.trySend { processingMutex.withLock { block() } }
     }
 
-    /** Query on each private update, including after reconnect; a failed query rejects that update. */
-    @Suppress("ReturnCount") // Each failed reconciliation step fails closed.
-    private suspend fun reconcileRevocations(): Boolean {
-        if (!retryPendingCleanup()) return false
-        val found =
-            try {
-                readRevocations()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return false
+    private fun dispatchRevocation(block: suspend () -> Unit) {
+        companionRevocations.trySend(block)
+    }
+
+    private suspend fun handleDeliveredRevocation(source: String, revocation: WatchSyncRevocation) {
+        val unversionedPeer =
+            revocation.phoneEpoch == null && processingMutex.withLock { privacy.phoneSource() == source }
+        if (unversionedPeer) {
+            val confirmation = confirmPermissions(source)
+            processingMutex.withLock {
+                // A downgraded phone can still hide data. Its counters cannot change our current epoch's watermarks.
+                if (privacy.phoneSource() == source && !privacy.matchesPhone(source, confirmation?.phoneEpoch)) {
+                    clearSynchronizedCategory(revocation.category)
+                    WearRecoveryClient.cleared(revocation.category)
+                }
             }
-        for ((category, version, source) in found.sortedBy { it.second }) {
-            if (!applyRevocation(category, version, source)) return false
+        } else {
+            processingMutex.withLock { applyRevocation(source, revocation) }
+        }
+    }
+
+    /** Confirm this delivery with its source. No permission grant is carried over to another delivery. */
+    @Suppress("ReturnCount")
+    private suspend fun acceptConfirmedSnapshot(source: String, snapshot: WatchSyncPayload) {
+        if (snapshot.phoneEpoch == null || snapshot.sequence == null || source.isBlank()) return
+        val confirmation = confirmPermissions(source) ?: return
+        if (confirmation.phoneEpoch != snapshot.phoneEpoch) return
+        val retained = readRetainedRevocations() ?: return
+        processingMutex.withLock {
+            if (!privacy.hasPhone() && !reconcileRevocations(retained)) return
+            if (!privacy.bindsPhone(source, confirmation.phoneEpoch)) return
+            for ((category, version) in confirmation.pendingRevocations) {
+                if (!applyRevocation(source, WatchSyncRevocation(category, version, confirmation.phoneEpoch))) return
+            }
+            if (
+                !reconcileRevocations(retained) || confirmation.enabledVersions[snapshot.category] != snapshot.version
+            ) {
+                return
+            }
+            if (
+                !privacy.allows(snapshot.category, snapshot.version) ||
+                !validPayload(snapshot.category, snapshot.payload)
+            ) {
+                return
+            }
+            val radioVersion = snapshot.radioVersion
+            val includeRadioStatus =
+                radioVersion != null &&
+                    confirmation.enabledVersions[WatchSyncCategory.RadioStatus] == radioVersion &&
+                    privacy.allows(WatchSyncCategory.RadioStatus, radioVersion)
+            applyVersioned(snapshot, includeRadioStatus)
+        }
+    }
+
+    private suspend fun readRetainedRevocations(): List<Pair<String, WatchSyncRevocation>>? = try {
+        withTimeoutOrNull(5.seconds) { readRevocations() }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    @Suppress("ReturnCount") // Each failed reconciliation step fails closed.
+    private fun reconcileRevocations(found: List<Pair<String, WatchSyncRevocation>>): Boolean {
+        if (!retryPendingCleanup()) return false
+        for ((source, revocation) in found.sortedBy { it.second.version }) {
+            if (!applyRevocation(source, revocation)) return false
         }
         return WatchSyncCategory.entries.none(privacy::cleanupPending)
     }
 
     @Suppress("LoopWithTooManyJumpStatements") // Skip malformed DataItems independently.
-    private suspend fun queryRevocations(): List<Triple<WatchSyncCategory, Long, String>> {
+    private suspend fun queryRevocations(): List<Pair<String, WatchSyncRevocation>> {
         val uri = Uri.Builder().scheme("wear").authority("*").path(WatchSyncPaths.VERSIONED_REVOCATION_PREFIX).build()
         val items = Wearable.getDataClient(this).getDataItems(uri, DataClient.FILTER_PREFIX).await()
-        val found = mutableListOf<Triple<WatchSyncCategory, Long, String>>()
+        val found = mutableListOf<Pair<String, WatchSyncRevocation>>()
         try {
             for (item in items) {
                 val path = item.uri.path ?: continue
@@ -317,7 +378,9 @@ class DataLayerListenerService : WearableListenerService() {
                     map.containsKey(WatchSyncPaths.PRIVACY_VERSION_KEY) &&
                     map.getLong(WatchSyncPaths.PRIVACY_VERSION_KEY) == version
                 ) {
-                    found.add(Triple(category, version, source))
+                    found.add(
+                        source to WatchSyncRevocation(category, version, map.getString(WatchSyncPaths.PHONE_EPOCH_KEY)),
+                    )
                 }
             }
         } finally {
@@ -342,7 +405,9 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     @Suppress("ReturnCount") // Do not acknowledge any incomplete step.
-    private suspend fun applyRevocation(category: WatchSyncCategory, version: Long, source: String): Boolean {
+    private fun applyRevocation(source: String, revocation: WatchSyncRevocation): Boolean {
+        val (category, version, epoch) = revocation
+        if (!privacy.matchesPhone(source, epoch)) return true
         if (!privacy.beginRevocation(category, version)) return false
         if (privacy.cleanupPending(category)) {
             try {
@@ -352,7 +417,8 @@ class DataLayerListenerService : WearableListenerService() {
             }
             if (!privacy.finishCleanup(category)) return false
         }
-        val ack = json.encodeToString(WatchSyncRevocation(category, version)).encodeToByteArray()
+        if (privacy.watermark(category) >= privacy.accepted(category)) WearRecoveryClient.cleared(category)
+        val ack = json.encodeToString(revocation).encodeToByteArray()
         scope.launch {
             try {
                 sendAcknowledgment(source, ack)
@@ -365,27 +431,48 @@ class DataLayerListenerService : WearableListenerService() {
         return true
     }
 
-    private fun applyVersioned(category: WatchSyncCategory, version: Long, payload: String) {
-        if (!privacy.allows(category, version)) return
+    private fun applyVersioned(snapshot: WatchSyncPayload, includeRadioStatus: Boolean) {
+        val (category, version, payload) = snapshot
+        val digest = MessageDigest.getInstance("SHA-256").digest(payload.encodeToByteArray())
+        val fingerprint = Base64.encodeToString(digest, Base64.NO_WRAP)
+        if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint)) return
         val applied =
             when (category) {
-                WatchSyncCategory.Nodes ->
-                    handleNodesJson(
-                        payload,
-                        // Node and radio generations are independent. A radio revocation cannot be compared to a node
-                        // version.
-                        includeRadioStatus = privacy.watermark(WatchSyncCategory.RadioStatus) < 0,
-                    )
+                WatchSyncCategory.Nodes -> handleNodesJson(payload, includeRadioStatus)
 
                 WatchSyncCategory.Channels -> handleChannelsJson(payload)
 
-                WatchSyncCategory.RecentMessages -> handleMessagesJson(payload)
+                WatchSyncCategory.RecentMessages -> {
+                    if (notificationPhoneEpoch != snapshot.phoneEpoch) {
+                        seenMessageIds.clear()
+                        messagesPrimed = false
+                        notificationPhoneEpoch = snapshot.phoneEpoch
+                    }
+                    handleMessagesJson(payload)
+                }
 
                 WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
 
                 WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
             }
-        if (applied) privacy.recordAccepted(category, version)
+        if (applied) {
+            WearRecoveryClient.applied(snapshot)
+        } else {
+            syncStateHolder.syncFailed()
+        }
+    }
+
+    private fun validPayload(category: WatchSyncCategory, payload: String): Boolean = try {
+        when (category) {
+            WatchSyncCategory.Nodes -> json.decodeFromString<List<WearableNode>>(payload)
+            WatchSyncCategory.Channels -> json.decodeFromString<List<WearableChannel>>(payload)
+            WatchSyncCategory.RecentMessages -> json.decodeFromString<List<WearableMessage>>(payload)
+            WatchSyncCategory.QuickReplies -> json.decodeFromString<List<String>>(payload)
+            WatchSyncCategory.RadioStatus -> json.decodeFromString<WearableRadioStatus>(payload)
+        }.let { true }
+    } catch (_: Exception) {
+        syncStateHolder.syncFailed()
+        false
     }
 
     private fun cleanupRevokedCategory(category: WatchSyncCategory) {
@@ -492,7 +579,7 @@ class DataLayerListenerService : WearableListenerService() {
     private fun handleClearCategoryJson(jsonStr: String) {
         try {
             val category = json.decodeFromString<WatchSyncCategory>(jsonStr)
-            revokeCategory(category, appliedSnapshots[category] ?: 0L)
+            revokeCategory(category, 0L)
         } catch (_: Exception) {
             syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized category clear command" }
@@ -529,6 +616,12 @@ class DataLayerListenerService : WearableListenerService() {
         super.onDestroy()
     }
 }
+
+// A replacement listener and the explicit re-pair action share the same serialization.
+internal val processingMutex = Mutex()
+
+internal fun watchPrivacyState(context: Context): WatchPrivacyState =
+    WatchPrivacyState(context.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE))
 
 private val WatchSyncCategory.payloadKey: String
     get() =

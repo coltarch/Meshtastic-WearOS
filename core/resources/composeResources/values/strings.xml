@@ -2728,6 +2728,10 @@
     <string name="wear_private_messages">Private Messages</string>
     <string name="wear_private_messages_description">Direct chat with nodes</string>
     <string name="wear_quick_reply">QUICK REPLY</string>
+    <string name="wear_relink_confirm">Clear and relink</string>
+    <string name="wear_relink_description">Relink %1$s after a phone app reset? Review watch sharing on that phone first. This clears synced data and previews on your watch.</string>
+    <string name="wear_relink_phone">Relink after phone reset</string>
+    <string name="wear_relink_unavailable">No reset phone found. Bring your previously linked phone nearby and open the updated app.</string>
     <string name="wear_reply_mic_keys">Reply (Mic / Keys)</string>
     <string name="wear_send_accepted">Queued on phone</string>
     <string name="wear_send_failed">Phone couldn’t queue message</string>

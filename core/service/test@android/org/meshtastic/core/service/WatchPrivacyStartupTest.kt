@@ -22,6 +22,7 @@ import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
@@ -43,6 +44,7 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
@@ -107,9 +109,17 @@ class WatchPrivacyStartupTest {
                 Tasks.forResult(1)
             }
         val calls = mutableListOf<String>()
+        val snapshotSequences = mutableListOf<Long>()
         every { clients.putDataItem(any()) } calls
             {
-                val path = (it.args[0] as PutDataRequest).uri.path
+                val request = it.args[0] as PutDataRequest
+                val path = request.uri.path
+                if (path == category.snapshotPath(2)) {
+                    snapshotSequences.add(
+                        DataMap.fromByteArray(requireNotNull(request.data))
+                            .getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY),
+                    )
+                }
                 calls.add("put:$path")
                 stored.add(Uri.parse("wear://phone$path"))
                 Tasks.forResult(mock<DataItem>())
@@ -152,6 +162,7 @@ class WatchPrivacyStartupTest {
         assertTrue(calls.indexOf("delete:${category.dataPath}") < calls.indexOf("put:${category.snapshotPath(2)}"))
         assertEquals(1L, state.value.pendingRevocations[category])
         assertTrue(messages.any { it.category == category && it.version == 2L })
+        assertEquals(snapshotSequences.last(), messages.last { it.category == category }.sequence)
 
         // The old Play Services task can finish after deletion and outlive the original service.
         val stale = Uri.parse("wear://phone${category.snapshotPath(0)}")
@@ -175,7 +186,25 @@ class WatchPrivacyStartupTest {
         restarted.performSynchronization(null, reportDisconnectedAsError = false)
         assertFalse(stale in stored)
         assertTrue(stored.any { it.path == category.snapshotPath(2) })
+        assertTrue(snapshotSequences.last() > snapshotSequences.first())
+        assertEquals(snapshotSequences.last(), messages.last { it.category == category }.sequence)
 
+        val lastPayload = messages.last { it.category == category }
+        restarted.confirmPrivacy("watch-request") { bytes ->
+            val confirmation = Json.decodeFromString<WatchSyncConfirmation>(bytes.decodeToString())
+            assertEquals("watch-request", confirmation.requestId)
+            assertEquals(lastPayload.phoneEpoch, confirmation.phoneEpoch)
+            assertEquals(lastPayload.sequence, confirmation.lastSequence)
+            assertEquals(mapOf(category to 2L), confirmation.enabledVersions)
+            assertEquals(mapOf(category to 1L), confirmation.pendingRevocations)
+        }
+        state.value = state.value.copy(connectivityEnabled = false)
+        restarted.confirmPrivacy("new-request") { bytes ->
+            val confirmation = Json.decodeFromString<WatchSyncConfirmation>(bytes.decodeToString())
+            assertTrue(confirmation.enabledVersions.isEmpty())
+            assertEquals(lastPayload.phoneEpoch, confirmation.phoneEpoch)
+        }
+        state.value = state.value.copy(connectivityEnabled = true)
         state.value = state.value.copy(versions = mapOf(category to 4L), pendingRevocations = mapOf(category to 3L))
         restarted.performSynchronization(null, reportDisconnectedAsError = false)
         val reordered = messages.filter { it.category == category }.distinctBy { it.version }.reversed()
