@@ -2610,10 +2610,10 @@ wear_nodes_tab_all
 wear_nodes_tab_favorites
 wear_nodes_title
 wear_phone_connection
-wear_phone_linked
-wear_phone_linked_description
 wear_phone_not_linked
 wear_phone_not_linked_description
+wear_phone_sync_complete
+wear_phone_sync_complete_description
 wear_private_messages
 wear_private_messages_description
 wear_quick_reply
