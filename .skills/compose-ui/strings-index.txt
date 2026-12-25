@@ -2583,6 +2583,7 @@ watch_sync_radio_status_description
 watch_sync_radio_status_label
 watch_sync_retry
 watch_sync_services_unavailable
+watch_sync_snapshot_too_large
 watch_sync_state_description
 watch_sync_state_disabled
 watch_sync_state_enabled

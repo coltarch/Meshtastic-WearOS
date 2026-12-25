@@ -22,11 +22,13 @@ package org.meshtastic.core.service
 import android.content.Context
 import android.net.Uri
 import co.touchlab.kermit.Logger
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.PutDataRequest
+import com.google.android.gms.wearable.WearableStatusCodes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -347,25 +349,24 @@ class WearableSyncService(
         val cleanupCategories = (syncPlan.disabledCategories + settings.pendingRevocations.keys).distinct()
         val categoriesCleared = clearStoredCategories(cleanupCategories)
         // The node snapshot also carries radio telemetry when both categories are enabled.
-        val nodesSanitized =
+        val sanitizationError =
             if (preferences.syncNodes && !preferences.syncRadioStatus) {
                 val nodes =
                     createWearableNodes(nodeRepository.nodeDBbyNum.value, nodeRepository.ourNodeInfo.value?.num, false)
-                putPrivateSnapshot(
-                    snapshot(WatchSyncCategory.Nodes.dataPath, KEY_NODES, json.encodeToString(nodes), settings),
-                    settings,
-                )
+                val request = snapshot(WatchSyncCategory.Nodes, KEY_NODES, json.encodeToString(nodes), settings)
+                putPrivateSnapshot(request.asPutDataRequest(), settings)
             } else {
-                true
+                null
             }
         val reachableNodes =
             clients.findReachableWatchNodes(targetNodeId, retryWhileSearching = reportDisconnectedAsError).onFailure {
                 failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
             }
-        if (!categoriesCleared || !nodesSanitized) {
+        val oversizedNodes = sanitizationError == WatchConnectionError.SnapshotTooLarge
+        if (!categoriesCleared || (sanitizationError != null && !oversizedNodes)) {
             val nodeIds = reachableNodes.getOrNull().orEmpty().map { it.id }
             sendCategoryClears(cleanupCategories, nodeIds)
-            sendSyncStatus(WatchSyncPaths.SYNC_FAILED, nodeIds, requestId)
+            sendSyncStatus(WatchSyncPaths.SYNC_FAILED, (nodeIds + listOfNotNull(targetNodeId)).distinct(), requestId)
             watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
             return
         }
@@ -376,7 +377,9 @@ class WearableSyncService(
         }
         val targetNodes = reachableNodes.getOrThrow()
         if (targetNodes.isEmpty()) {
-            if (reportDisconnectedAsError) {
+            if (oversizedNodes) {
+                watchSyncStateHolder.syncFailed(WatchConnectionError.SnapshotTooLarge)
+            } else if (reportDisconnectedAsError) {
                 watchSyncStateHolder.syncFailed(WatchConnectionError.NotConnected)
             } else {
                 watchSyncStateHolder.disconnected()
@@ -412,48 +415,41 @@ class WearableSyncService(
         val nodesMap = nodeRepository.nodeDBbyNum.value
         val myNodeNum = nodeRepository.ourNodeInfo.value?.num
         var completedStages = 0
-        var allPayloadsSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
+        val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
+        var syncError =
+            when {
+                oversizedNodes -> WatchConnectionError.SnapshotTooLarge
+                !startSent -> WatchConnectionError.SynchronizationFailed
+                else -> null
+            }
         sendCategoryClears(cleanupCategories, targetNodeIds)
+
+        suspend fun publish(category: WatchSyncCategory, key: String, payload: String) {
+            val error = sendPayload(category, key, payload, targetNodeIds, settings)
+            if (syncError == null || error == WatchConnectionError.SnapshotTooLarge) syncError = error
+        }
 
         if (preferences.syncNodes) {
             watchSyncStateHolder.syncing(WatchSyncStage.Nodes, completedStages, totalStages)
-            val wearableNodes = createWearableNodes(nodesMap, myNodeNum, preferences.syncRadioStatus)
-            allPayloadsSent =
-                sendPayload(
-                    WatchSyncCategory.Nodes.dataPath,
-                    KEY_NODES,
-                    json.encodeToString(wearableNodes),
-                    targetNodeIds,
-                    settings,
-                ) && allPayloadsSent
+            // Revocations succeeded above. Defer the oversized replacement and continue with the other categories.
+            if (!oversizedNodes) {
+                val wearableNodes = createWearableNodes(nodesMap, myNodeNum, preferences.syncRadioStatus)
+                publish(WatchSyncCategory.Nodes, KEY_NODES, json.encodeToString(wearableNodes))
+            }
             completedStages++
         }
 
         if (preferences.syncChannels) {
             val wearableChannels = createWearableChannels()
             watchSyncStateHolder.syncing(WatchSyncStage.Channels, completedStages, totalStages)
-            allPayloadsSent =
-                sendPayload(
-                    WatchSyncCategory.Channels.dataPath,
-                    KEY_CHANNELS,
-                    json.encodeToString(wearableChannels),
-                    targetNodeIds,
-                    settings,
-                ) && allPayloadsSent
+            publish(WatchSyncCategory.Channels, KEY_CHANNELS, json.encodeToString(wearableChannels))
             completedStages++
         }
 
         if (preferences.syncRecentMessages) {
             val wearableMessages = createWearableMessages(nodesMap, myNodeNum, preferences.recentMessageLimit.count)
             watchSyncStateHolder.syncing(WatchSyncStage.Messages, completedStages, totalStages)
-            allPayloadsSent =
-                sendPayload(
-                    WatchSyncCategory.RecentMessages.dataPath,
-                    KEY_MESSAGES,
-                    json.encodeToString(wearableMessages),
-                    targetNodeIds,
-                    settings,
-                ) && allPayloadsSent
+            publish(WatchSyncCategory.RecentMessages, KEY_MESSAGES, json.encodeToString(wearableMessages))
             completedStages++
         }
 
@@ -461,35 +457,26 @@ class WearableSyncService(
             watchSyncStateHolder.syncing(WatchSyncStage.QuickReplies, completedStages, totalStages)
             val replies =
                 quickChatActionRepository.getAllActions().first().map { it.message }.filter(String::isNotBlank)
-            allPayloadsSent =
-                sendPayload(
-                    WatchSyncCategory.QuickReplies.dataPath,
-                    KEY_QUICK_REPLIES,
-                    json.encodeToString(replies),
-                    targetNodeIds,
-                    settings,
-                ) && allPayloadsSent
+            publish(WatchSyncCategory.QuickReplies, KEY_QUICK_REPLIES, json.encodeToString(replies))
             completedStages++
         }
 
         if (preferences.syncRadioStatus) {
             watchSyncStateHolder.syncing(WatchSyncStage.RadioStatus, completedStages, totalStages)
-            allPayloadsSent =
-                sendPayload(
-                    WatchSyncCategory.RadioStatus.dataPath,
-                    KEY_RADIO_STATUS,
-                    json.encodeToString(
-                        createWearableRadioStatus(
-                            nodeRepository.ourNodeInfo.value,
-                            serviceRepository.connectionState.value,
-                        ),
+            publish(
+                WatchSyncCategory.RadioStatus,
+                KEY_RADIO_STATUS,
+                json.encodeToString(
+                    createWearableRadioStatus(
+                        nodeRepository.ourNodeInfo.value,
+                        serviceRepository.connectionState.value,
                     ),
-                    targetNodeIds,
-                    settings,
-                ) && allPayloadsSent
+                ),
+            )
         }
 
-        if (allPayloadsSent) {
+        val error = syncError
+        if (error == null) {
             watchSyncStateHolder.payloadsSent()
             val completionSent = sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds, requestId)
             if (completionSent) {
@@ -502,7 +489,7 @@ class WearableSyncService(
             }
         } else {
             sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds, requestId)
-            watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
+            watchSyncStateHolder.syncFailed(error)
         }
     }
 
@@ -685,17 +672,16 @@ class WearableSyncService(
     }
 
     private suspend fun sendPayload(
-        path: String,
+        category: WatchSyncCategory,
         dataKey: String,
         payload: String,
         targetNodeIds: List<String>,
         settings: WatchSyncPrivacy,
-    ): Boolean {
-        val category = WatchSyncCategory.entries.first { it.dataPath == path }
-        val request = snapshot(path, dataKey, payload, settings)
+    ): WatchConnectionError? {
+        val request = snapshot(category, dataKey, payload, settings)
         val sequence = request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
-        val dataSent = putPrivateSnapshot(request, settings)
 
+        // The JSON envelope escapes the category JSON again, so check the live encoding before putting the DataItem.
         val bytes =
             json
                 .encodeToString(
@@ -709,44 +695,59 @@ class WearableSyncService(
                     ),
                 )
                 .encodeToByteArray()
-        val messagesSent =
-            targetNodeIds
-                .map {
-                    safeCatching {
-                        val task =
-                            watchPrefs.withSyncPrivacy { current ->
-                                if (current == settings) {
-                                    clients.sendMessage(it, WatchSyncPaths.VERSIONED_PAYLOAD, bytes)
-                                } else {
-                                    null
-                                }
-                            } ?: return@map false
-                        watchForLatePublication(task, settings)
-                        task.awaitOrThrow(SYNC_TIMEOUT, "Payload message send timed out")
+        if (bytes.size > MAX_SNAPSHOT_MESSAGE_BYTES) return WatchConnectionError.SnapshotTooLarge
+        val dataError = putPrivateSnapshot(request.asPutDataRequest(), settings)
+        return if (dataError == WatchConnectionError.SnapshotTooLarge) {
+            dataError
+        } else {
+            val messagesSent =
+                targetNodeIds
+                    .map {
+                        safeCatching {
+                            val task =
+                                watchPrefs.withSyncPrivacy { current ->
+                                    if (current == settings) {
+                                        clients.sendMessage(it, WatchSyncPaths.VERSIONED_PAYLOAD, bytes)
+                                    } else {
+                                        null
+                                    }
+                                } ?: return@map false
+                            watchForLatePublication(task, settings)
+                            task.awaitOrThrow(SYNC_TIMEOUT, "Payload message send timed out")
+                        }
+                            .onFailure { failure ->
+                                failureLogger.log(WearableFailureLog.MessageSynchronization, failure)
+                            }
+                            .isSuccess
                     }
-                        .onFailure { failure -> failureLogger.log(WearableFailureLog.MessageSynchronization, failure) }
-                        .isSuccess
-                }
-                .all { it }
-        return dataSent && messagesSent
+                    .all { it }
+            dataError ?: WatchConnectionError.SynchronizationFailed.takeUnless { messagesSent }
+        }
     }
 
-    private suspend fun putPrivateSnapshot(request: PutDataMapRequest, settings: WatchSyncPrivacy): Boolean =
-        safeCatching {
-            val category =
-                WatchSyncCategory.entries.first {
-                    request.asPutDataRequest().uri.path.orEmpty().startsWith(it.snapshotPrefix)
+    private suspend fun putPrivateSnapshot(request: PutDataRequest, settings: WatchSyncPrivacy): WatchConnectionError? {
+        return if ((request.data?.size ?: 0) > MAX_SNAPSHOT_DATA_BYTES) {
+            WatchConnectionError.SnapshotTooLarge
+        } else {
+            safeCatching {
+                val task =
+                    watchPrefs.withSyncPrivacy { current ->
+                        if (current == settings) clients.putDataItem(request.setUrgent()) else null
+                    } ?: return WatchConnectionError.SynchronizationFailed
+                watchForLatePublication(task, settings)
+                task.awaitOrThrow(SYNC_TIMEOUT, "Data item send timed out")
+            }
+                .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
+                .exceptionOrNull()
+                ?.let { failure ->
+                    if (failure is ApiException && failure.statusCode == WearableStatusCodes.DATA_ITEM_TOO_LARGE) {
+                        WatchConnectionError.SnapshotTooLarge
+                    } else {
+                        WatchConnectionError.SynchronizationFailed
+                    }
                 }
-            request.dataMap.putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, settings.versions[category] ?: 0L)
-            val task =
-                watchPrefs.withSyncPrivacy { current ->
-                    if (current == settings) clients.putDataItem(request.asPutDataRequest().setUrgent()) else null
-                } ?: return false
-            watchForLatePublication(task, settings)
-            task.awaitOrThrow(SYNC_TIMEOUT, "Data item send timed out")
         }
-            .onFailure { failureLogger.log(WearableFailureLog.DataSynchronization, it) }
-            .isSuccess
+    }
 
     private fun watchForLatePublication(task: Task<*>, settings: WatchSyncPrivacy) {
         task.addOnCompleteListener(Executor { it.run() }) {
@@ -759,22 +760,19 @@ class WearableSyncService(
         }
     }
 
-    private fun snapshot(path: String, key: String, payload: String, settings: WatchSyncPrivacy): PutDataMapRequest =
-        PutDataMapRequest.create(
-            WatchSyncCategory.entries
-                .first { it.dataPath == path }
-                .let { category ->
-                    category.snapshotPath(settings.versions[category] ?: 0L)
-                },
-        )
-            .apply {
-                dataMap.putString(key, payload)
-                dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
-                dataMap.putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, nextSnapshotSequence())
-                dataMap.putString(WatchSyncPaths.PHONE_EPOCH_KEY, phoneEpoch)
-                val category = WatchSyncCategory.entries.first { it.dataPath == path }
-                radioVersionFor(category, settings)?.let { dataMap.putLong(WatchSyncPaths.RADIO_VERSION_KEY, it) }
-            }
+    private fun snapshot(
+        category: WatchSyncCategory,
+        key: String,
+        payload: String,
+        settings: WatchSyncPrivacy,
+    ): PutDataMapRequest = PutDataMapRequest.create(category.snapshotPath(settings.versions[category] ?: 0L)).apply {
+        dataMap.putString(key, payload)
+        dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+        dataMap.putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, nextSnapshotSequence())
+        dataMap.putString(WatchSyncPaths.PHONE_EPOCH_KEY, phoneEpoch)
+        dataMap.putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, settings.versions[category] ?: 0L)
+        radioVersionFor(category, settings)?.let { dataMap.putLong(WatchSyncPaths.RADIO_VERSION_KEY, it) }
+    }
 
     private fun radioVersionFor(category: WatchSyncCategory, settings: WatchSyncPrivacy): Long? =
         if (category == WatchSyncCategory.Nodes && settings.preferences.syncRadioStatus) {
@@ -823,6 +821,10 @@ class WearableSyncService(
         private const val KEY_QUICK_REPLIES = "quick_replies_json"
         private const val KEY_RADIO_STATUS = "radio_status_json"
         private const val UNKNOWN_SHORT_NAME = "??"
+
+        // Play services exposes the DataMap bytes but not its internal request framing. Leave 1 KB of headroom.
+        private const val MAX_SNAPSHOT_DATA_BYTES = 99_000
+        private const val MAX_SNAPSHOT_MESSAGE_BYTES = 100_000
 
         // Five categories can each need cleanup and payload operations with individual timeouts.
         private val REQUEST_SYNC_TIMEOUT = 720.seconds

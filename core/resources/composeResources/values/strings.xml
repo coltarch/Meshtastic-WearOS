@@ -2694,6 +2694,7 @@
     <string name="watch_sync_radio_status_label">Radio status and telemetry</string>
     <string name="watch_sync_retry">Retry</string>
     <string name="watch_sync_services_unavailable">Wear OS services are unavailable.</string>
+    <string name="watch_sync_snapshot_too_large">Some watch data is too large to sync. Try reducing the recent message limit or turning off a large category in Watch settings.</string>
     <string name="watch_sync_state_description">%1$s: %2$s</string>
     <string name="watch_sync_state_disabled">Disabled</string>
     <string name="watch_sync_state_enabled">Enabled</string>
@@ -2740,7 +2741,7 @@
     <string name="wear_send_sending">Waiting for phone…</string>
     <string name="wear_send_unconfirmed">Phone didn’t confirm. Check the phone app and try again.</string>
     <string name="wear_sync_failed">Sync failed</string>
-    <string name="wear_sync_failed_description">The last attempt did not complete. Previously synchronized data is still available.</string>
+    <string name="wear_sync_failed_description">Some data may be missing or out of date. Check Watch settings on your phone.</string>
     <string name="wear_sync_in_progress">Synchronizing…</string>
     <string name="wear_sync_now">Sync now</string>
     <string name="wear_sync_retrying">Retrying…</string>

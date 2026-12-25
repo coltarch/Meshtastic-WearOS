@@ -90,6 +90,7 @@ import org.meshtastic.core.resources.watch_sync_progress_quick_replies
 import org.meshtastic.core.resources.watch_sync_progress_radio_status
 import org.meshtastic.core.resources.watch_sync_retry
 import org.meshtastic.core.resources.watch_sync_services_unavailable
+import org.meshtastic.core.resources.watch_sync_snapshot_too_large
 import org.meshtastic.core.resources.watch_time_just_now
 import org.meshtastic.core.ui.component.ListItem
 import org.meshtastic.core.ui.icon.CheckCircle
@@ -317,6 +318,7 @@ private fun syncErrorExplanation(error: WatchConnectionError): String = when (er
     WatchConnectionError.WearServicesUnavailable -> stringResource(Res.string.watch_sync_services_unavailable)
     WatchConnectionError.SynchronizationFailed -> stringResource(Res.string.watch_sync_problem_transfer)
     WatchConnectionError.SynchronizationInterrupted -> stringResource(Res.string.watch_sync_interrupted)
+    WatchConnectionError.SnapshotTooLarge -> stringResource(Res.string.watch_sync_snapshot_too_large)
     WatchConnectionError.CleanupFailed -> stringResource(Res.string.watch_sync_cleanup_failed)
 }
 
