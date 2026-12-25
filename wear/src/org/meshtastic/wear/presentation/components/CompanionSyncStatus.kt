@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.CircularProgressIndicator
@@ -36,6 +40,8 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.wear_phone_not_linked
 import org.meshtastic.core.resources.wear_phone_not_linked_description
+import org.meshtastic.core.resources.wear_phone_sync_complete
+import org.meshtastic.core.resources.wear_phone_sync_complete_description
 import org.meshtastic.core.resources.wear_sync_failed
 import org.meshtastic.core.resources.wear_sync_failed_description
 import org.meshtastic.core.resources.wear_sync_in_progress
@@ -54,11 +60,12 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             WearCompanionSyncState.PhoneUnavailable -> stringResource(Res.string.wear_phone_not_linked)
             WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync)
             WearCompanionSyncState.SyncFailed -> stringResource(Res.string.wear_sync_failed)
-            WearCompanionSyncState.Ready -> return
+            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete)
         }
     val description =
         when (state) {
             WearCompanionSyncState.PhoneUnavailable -> stringResource(Res.string.wear_phone_not_linked_description)
+            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete_description)
             WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync_description)
             WearCompanionSyncState.SyncFailed -> stringResource(Res.string.wear_sync_failed_description)
             else -> null
@@ -69,7 +76,9 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             WearCompanionSyncState.SyncFailed,
             -> stringResource(Res.string.retry)
 
-            WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_sync_now)
+            WearCompanionSyncState.Ready,
+            WearCompanionSyncState.WaitingForFirstSync,
+            -> stringResource(Res.string.wear_sync_now)
 
             else -> null
         }
@@ -82,10 +91,15 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             CircularProgressIndicator()
             Spacer(Modifier.height(6.dp))
         }
-        Text(text = title, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = title,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleSmall,
+        )
         description?.let {
             Spacer(Modifier.height(4.dp))
-            Text(text = it, style = MaterialTheme.typography.bodySmall)
+            Text(text = it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
         }
         action?.let {
             Spacer(Modifier.height(8.dp))

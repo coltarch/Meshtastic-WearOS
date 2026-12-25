@@ -48,13 +48,10 @@ import org.meshtastic.core.resources.display
 import org.meshtastic.core.resources.watch_settings_title
 import org.meshtastic.core.resources.wear_alternate_colors
 import org.meshtastic.core.resources.wear_phone_connection
-import org.meshtastic.core.resources.wear_phone_linked
-import org.meshtastic.core.resources.wear_phone_linked_description
 import org.meshtastic.core.resources.wear_relink_confirm
 import org.meshtastic.core.resources.wear_relink_description
 import org.meshtastic.core.resources.wear_relink_phone
 import org.meshtastic.core.resources.wear_relink_unavailable
-import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.components.SectionHeader
@@ -134,23 +131,7 @@ private fun PhoneConnectionSection(state: WearCompanionSyncState, onRefreshClick
             modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
         )
 
-        if (state == WearCompanionSyncState.Ready) {
-            Text(
-                text = stringResource(Res.string.wear_phone_linked),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            Text(
-                text = stringResource(Res.string.wear_phone_linked_description),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            Button(onClick = onRefreshClick, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(Res.string.wear_sync_now))
-            }
-        } else {
-            CompanionSyncStatus(state = state, onRetry = onRefreshClick)
-        }
+        CompanionSyncStatus(state = state, onRetry = onRefreshClick)
     }
 }
 
