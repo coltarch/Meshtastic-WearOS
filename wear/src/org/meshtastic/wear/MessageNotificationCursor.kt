@@ -18,7 +18,7 @@ package org.meshtastic.wear
 
 import org.meshtastic.core.model.WearableMessage
 
-/** Matches the phone's recent-message query ordering by receive time and then by packet row ID. */
+/** Older phones omit the database namespace and still use receive time as the primary order. */
 internal data class MessageNotificationCursor(val timestamp: Long, val uuid: Long) :
     Comparable<MessageNotificationCursor> {
     override fun compareTo(other: MessageNotificationCursor): Int =
@@ -29,4 +29,11 @@ internal data class MessageNotificationCursor(val timestamp: Long, val uuid: Lon
     }
 }
 
-internal fun notificationCursor(message: WearableMessage) = MessageNotificationCursor(message.timestamp, message.uuid)
+internal fun notificationCursor(message: WearableMessage, namespace: String?) =
+    MessageNotificationCursor(if (namespace == null) message.timestamp else 0, message.uuid)
+
+internal data class MessageNotificationState(
+    val namespace: String?,
+    val cursor: MessageNotificationCursor,
+    val pendingIds: Set<Long>,
+)

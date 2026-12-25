@@ -49,6 +49,7 @@ import org.meshtastic.core.repository.PersistedPacket
 import org.meshtastic.core.repository.PersistedPacketId
 import org.meshtastic.core.repository.PersistedReaction
 import org.meshtastic.core.repository.PersistedReactionId
+import org.meshtastic.core.repository.RecentMessageRows
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.PortNum
 import org.meshtastic.core.database.entity.ContactSettings as ContactSettingsEntity
@@ -238,16 +239,17 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
             }
         }
 
-    @Suppress("SuspendFunWithFlowReturnType")
-    override suspend fun getRecentMessages(
-        limit: Int,
-        getNode: suspend (String?) -> Node,
-    ): Flow<List<Pair<String, Message>>> = withContext(dispatchers.io) {
-        val cachedGetNode = memoize(getNode)
-        dbManager.currentDb.value.packetDao().getRecentMessages(limit).mapLatest { packets ->
-            packets.map { it.packet.contact_key to it.toMessage(cachedGetNode) }
+    override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
+        withContext(dispatchers.io) {
+            val cachedGetNode = memoize(getNode)
+            dbManager.withReadDb { db ->
+                val (mergeCount, packets) = db.packetDao().getRecentMessages(limit)
+                RecentMessageRows(
+                    "${db.packetRowNamespace}/$mergeCount",
+                    packets.map { it.packet.contact_key to it.toMessage(cachedGetNode) },
+                )
+            }
         }
-    }
 
     override fun getMessagesFromPaged(contact: String, getNode: suspend (String?) -> Node): Flow<PagingData<Message>> =
         pagedMessages(contact, getNode) { dao -> dao.getMessagesFromPaged(contact) }

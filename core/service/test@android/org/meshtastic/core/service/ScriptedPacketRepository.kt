@@ -31,6 +31,7 @@ import org.meshtastic.core.repository.PersistedPacket
 import org.meshtastic.core.repository.PersistedPacketId
 import org.meshtastic.core.repository.PersistedReaction
 import org.meshtastic.core.repository.PersistedReactionId
+import org.meshtastic.core.repository.RecentMessageRows
 import org.meshtastic.proto.MeshPacket
 
 /** Serves a scripted message history, contact list and unread count; every other query is not used by these tests. */
@@ -52,11 +53,8 @@ internal class ScriptedPacketRepository : PacketRepository {
         getNode: suspend (String?) -> Node,
     ): Flow<List<Message>> = flowOf(history)
 
-    @Suppress("SuspendFunWithFlowReturnType")
-    override suspend fun getRecentMessages(
-        limit: Int,
-        getNode: suspend (String?) -> Node,
-    ): Flow<List<Pair<String, Message>>> = error("not used")
+    override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
+        error("not used")
 
     override fun getWaypoints(): Flow<List<DataPacket>> = error("not used")
 

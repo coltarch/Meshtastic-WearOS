@@ -195,16 +195,23 @@ interface PacketDao {
     fun getMessagesFrom(contact: String, limit: Int): Flow<List<PacketEntity>>
 
     @Transaction
+    suspend fun getRecentMessages(limit: Int): Pair<Long, List<PacketEntity>> =
+        readMergeCount() to getRecentMessageRows(limit)
+
+    @Query("SELECT COUNT(*) FROM merge_marker")
+    suspend fun readMergeCount(): Long
+
+    @Transaction
     @Query(
         """
     SELECT * FROM packet
     WHERE (myNodeNum = 0 OR myNodeNum = (SELECT myNodeNum FROM my_node))
         AND port_num = 1 AND filtered = 0
-    ORDER BY received_time DESC, uuid DESC
+    ORDER BY uuid DESC
     LIMIT :limit
     """,
     )
-    fun getRecentMessages(limit: Int): Flow<List<PacketEntity>>
+    suspend fun getRecentMessageRows(limit: Int): List<PacketEntity>
 
     @Transaction
     @Query(

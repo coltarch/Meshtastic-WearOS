@@ -22,6 +22,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -34,6 +35,10 @@ import org.meshtastic.wear.presentation.MainActivity
 const val EXTRA_CONTACT_KEY = "extra_contact_key"
 internal const val EXTRA_SEND_REQUEST_ID = "extra_send_request_id"
 internal const val RETRY_REPLY_ACTION = "org.meshtastic.wear.RETRY_REPLY"
+private const val EXTRA_DELIVERY_SCOPE = "org.meshtastic.wear.delivery_scope"
+private const val EXTRA_DELIVERY_ROWS = "org.meshtastic.wear.delivery_rows"
+
+internal data class WatchMessageDelivery(val scope: String, val rows: Set<Long>, val retry: Boolean)
 
 /**
  * The reply action's `RemoteInput` key — deliberately the one the in-app "Reply (Mic / Keys)" button already uses, so a
@@ -52,7 +57,15 @@ const val KEY_REPLY = "extra_voice_reply"
 class WatchNotificationManager(private val context: Context) {
 
     /** Posts the conversation's notification, replacing its previous one: the user's own phrases are the choices. */
-    fun post(contactKey: String, senderName: String, text: String, timestamp: Long, quickReplies: List<String>) {
+    @Suppress("LongParameterList")
+    internal fun post(
+        contactKey: String,
+        senderName: String,
+        text: String,
+        timestamp: Long,
+        quickReplies: List<String>,
+        delivery: WatchMessageDelivery? = null,
+    ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannel()
         val id = contactKey.hashCode()
@@ -70,12 +83,32 @@ class WatchNotificationManager(private val context: Context) {
                 .setContentTitle(senderName)
                 .setContentText(text)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setOnlyAlertOnce(delivery?.retry == true)
+                .addExtras(
+                    Bundle().apply {
+                        delivery?.let {
+                            putString(EXTRA_DELIVERY_SCOPE, it.scope)
+                            putLongArray(EXTRA_DELIVERY_ROWS, it.rows.toLongArray())
+                        }
+                    },
+                )
                 .setAutoCancel(true)
                 .setContentIntent(openIntent(contactKey))
                 .addAction(action)
                 .build()
         NotificationManagerCompat.from(context).notify(contactKey, id, notification)
     }
+
+    /** Android can confirm a delivery while its notification is still active. */
+    internal fun activeMessageRows(scope: String): Set<Long> =
+        requireNotNull(context.getSystemService(NotificationManager::class.java))
+            .activeNotifications
+            .asSequence()
+            .filter { it.notification.channelId == CHANNEL_ID }
+            .map { it.notification.extras }
+            .filter { it.getString(EXTRA_DELIVERY_SCOPE) == scope }
+            .flatMap { it.getLongArray(EXTRA_DELIVERY_ROWS)?.asSequence() ?: emptySequence() }
+            .toSet()
 
     fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return

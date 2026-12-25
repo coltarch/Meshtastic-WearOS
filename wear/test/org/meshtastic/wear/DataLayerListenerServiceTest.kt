@@ -32,6 +32,7 @@ import com.google.android.gms.wearable.MessageEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -54,6 +55,8 @@ import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.repository.WearOperatingMode
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
+import org.meshtastic.wear.notifications.WatchMessageDelivery
+import org.meshtastic.wear.notifications.WatchNotificationManager
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
@@ -125,6 +128,184 @@ class DataLayerListenerServiceTest {
     fun restartedListenerNotifiesOnlyNewIncomingDirectMessages() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val messages = startMessageGraph()
+        val category = WatchSyncCategory.RecentMessages
+        val history = incomingMessage(2, "history", 100)
+        val fresh = history.copy(uuid = 3, text = "arrived while listener was down")
+        val backfill = history.copy(uuid = 1, text = "older history", timestamp = 99)
+        val first = messageListener()
+        try {
+            first.get().onMessageReceived(messageSnapshot(10, history))
+            runCurrent()
+            assertEquals(listOf(history), messages.syncedMessages.value)
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            first.destroy()
+        }
+
+        val restarted = messageListener()
+        try {
+            val delivery = messageSnapshot(12, backfill, fresh, history, fresh)
+            restarted.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(listOf(fresh.text), notifications.previews())
+            notifications.cancelAll()
+
+            restarted.get().onMessageReceived(delivery)
+            restarted
+                .get()
+                .onMessageReceived(messageSnapshot(11, history.copy(uuid = 4, text = "stale", timestamp = 101)))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+            assertTrue(messages.syncedMessages.value.any { it.uuid == fresh.uuid })
+
+            val next = history.copy(uuid = 5, text = "next", timestamp = 101)
+            val outgoing = next.copy(uuid = 6, text = "outgoing", isMe = true)
+            val broadcast = next.copy(uuid = 7, text = "broadcast", address = null)
+            restarted.get().onMessageReceived(messageSnapshot(13, history, fresh, outgoing, next, broadcast))
+            runCurrent()
+            assertEquals(listOf(next.text), notifications.previews())
+
+            restarted.get().onMessageReceived(messageClear())
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+            assertEquals(emptyList(), messages.syncedMessages.value)
+            restarted.get().confirmPermissions = { grant(category, 6) }
+            restarted.get().onMessageReceived(messageSnapshot(14, history, next, version = 6))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            restarted.destroy()
+        }
+    }
+
+    @Test
+    fun rowOrderSurvivesClockRollbackAndTimestampEdits() = runTest {
+        val notifications =
+            requireNotNull(
+                ApplicationProvider.getApplicationContext<Context>().getSystemService(NotificationManager::class.java),
+            )
+        startMessageGraph()
+        val listener = messageListener()
+        try {
+            val history = incomingMessage(2, "history", 100)
+            listener.get().onDataChanged(messageDataItem(10, "first-db", history))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+
+            val newRow = incomingMessage(3, "new row after clock rollback", 90)
+            val editedHistory = history.copy(timestamp = 110)
+            listener.get().onMessageReceived(messageSnapshot(11, newRow, editedHistory, namespace = "first-db"))
+            runCurrent()
+            assertEquals(listOf(newRow.text), notifications.previews())
+            notifications.cancelAll()
+            listener.get().onDataChanged(messageDataItem(11, "first-db", newRow, editedHistory))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+
+            listener.get().onMessageReceived(messageSnapshot(12, history.copy(uuid = 40), namespace = "other-db"))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+            val next = newRow.copy(uuid = 41, timestamp = 80)
+            listener.get().onMessageReceived(messageSnapshot(13, next, namespace = "other-db"))
+            runCurrent()
+            assertEquals(listOf(next.text), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun committedPendingAlertWaitsForFreshPermissionThenRetries() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val messages = startMessageGraph()
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "pending direct message", 100)
+        // Simulate stopping immediately after the snapshot and notification intent were committed.
+        savePendingMessage(privacy, row, sequence = 12)
+        val listener = messageListener()
+        try {
+            listener.get().confirmPermissions = { null }
+            val replay = messageSnapshot(12, row, namespace = "test-db")
+            listener.get().onMessageReceived(replay)
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+            assertEquals(emptyList(), messages.syncedMessages.value)
+            assertEquals(setOf(row.uuid), privacy.messageNotificationState()?.pendingIds)
+
+            listener.get().confirmPermissions = { grant(WatchSyncCategory.RecentMessages, 5) }
+            listener.get().onMessageReceived(replay)
+            runCurrent()
+            assertEquals(listOf(row.text), notifications.previews())
+            val flags = notifications.activeNotifications.single().notification.flags
+            assertTrue(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+            notifications.cancelAll()
+            listener.get().onMessageReceived(replay)
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun startupRecordsAnActiveDeliveryBeforeClearingItsPreview() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "already posted", 100)
+        savePendingMessage(privacy, row, sequence = 12)
+        val manager = WatchNotificationManager(app)
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid), retry = false)
+        manager.post(row.contactKey, row.senderName, "older preview", row.timestamp, emptyList())
+        manager.post(row.contactKey, row.senderName, row.text, row.timestamp, emptyList(), delivery)
+        assertEquals(listOf(row.text), notifications.previews())
+
+        // Simulate a stop after Android posted, followed by the app's preview cleanup on startup.
+        clearStartupMessagePreviews(app)
+        assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        assertEquals(emptyList(), notifications.previews())
+        val messages = startMessageGraph()
+        val listener = messageListener()
+        try {
+            listener.get().onMessageReceived(messageSnapshot(12, row, namespace = "test-db"))
+            runCurrent()
+            assertEquals(listOf(row), messages.syncedMessages.value)
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun messageRevocationDiscardsAnAlertWaitingForConfirmation() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "pending private message", 100)
+        savePendingMessage(privacy, row, sequence = 12)
+        val messages = startMessageGraph()
+        val listener = messageListener()
+        val confirmation = CompletableDeferred<WatchSyncConfirmation>()
+        try {
+            listener.get().confirmPermissions = { confirmation.await() }
+            listener.get().onMessageReceived(messageSnapshot(12, row, namespace = "test-db"))
+            runCurrent()
+            listener.get().onMessageReceived(messageClear())
+            runCurrent()
+            confirmation.complete(grant(WatchSyncCategory.RecentMessages, 5))
+            runCurrent()
+            assertEquals(emptyList(), messages.syncedMessages.value)
+            assertEquals(emptyList(), notifications.previews())
+            assertNull(privacy.messageNotificationState())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    private fun TestScope.startMessageGraph(): WearableMessageRepository {
         val messages = WearableMessageRepository()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
@@ -144,69 +325,63 @@ class DataLayerListenerServiceTest {
                 },
             )
         }
-        val category = WatchSyncCategory.RecentMessages
-        fun listener(version: Long) = Robolectric.buildService(DataLayerListenerService::class.java).create().apply {
-            get().readRevocations = { emptyList() }
-            get().confirmPermissions = { grant(category, version) }
-            get().sendAcknowledgment = { _, _ -> }
-        }
-        fun snapshot(sequence: Long, vararg rows: WearableMessage, version: Long = 5) = event(
-            WatchSyncPaths.VERSIONED_PAYLOAD,
-            WatchSyncPayload(category, version, Json.encodeToString(rows.toList()), sequence, "test-epoch"),
-        )
-        fun previews() = notifications.activeNotifications.map {
-            it.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        }
+        return messages
+    }
 
-        val history = WearableMessage(2, "0!abc", "Sender", "SE", "history", false, 100, address = "!abc")
-        val fresh = history.copy(uuid = 3, text = "arrived while listener was down")
-        val backfill = history.copy(uuid = 1, text = "older history", timestamp = 99)
-        val first = listener(5)
-        try {
-            first.get().onMessageReceived(snapshot(10, history))
-            runCurrent()
-            assertEquals(listOf(history), messages.syncedMessages.value)
-            assertEquals(emptyList(), previews())
-        } finally {
-            first.destroy()
-        }
+    private fun messageListener() = Robolectric.buildService(DataLayerListenerService::class.java).create().apply {
+        get().readRevocations = { emptyList() }
+        get().confirmPermissions = { grant(WatchSyncCategory.RecentMessages, 5) }
+        get().sendAcknowledgment = { _, _ -> }
+    }
 
-        val restarted = listener(5)
-        try {
-            val delivery = snapshot(12, backfill, fresh, history, fresh)
-            restarted.get().onMessageReceived(delivery)
-            runCurrent()
-            assertEquals(listOf(fresh.text), previews())
-            notifications.cancelAll()
+    private fun messageSnapshot(
+        sequence: Long,
+        vararg rows: WearableMessage,
+        version: Long = 5,
+        namespace: String? = null,
+    ) = event(
+        WatchSyncPaths.VERSIONED_PAYLOAD,
+        WatchSyncPayload(
+            WatchSyncCategory.RecentMessages,
+            version,
+            Json.encodeToString(rows.toList()),
+            sequence,
+            "test-epoch",
+            messageRowNamespace = namespace,
+        ),
+    )
 
-            restarted.get().onMessageReceived(delivery)
-            restarted.get().onMessageReceived(snapshot(11, history.copy(uuid = 4, text = "stale", timestamp = 101)))
-            runCurrent()
-            assertEquals(emptyList(), previews())
-            assertTrue(messages.syncedMessages.value.any { it.uuid == fresh.uuid })
+    private fun messageClear() = event(
+        WatchSyncPaths.VERSIONED_CLEAR,
+        WatchSyncRevocation(WatchSyncCategory.RecentMessages, 5, "test-epoch"),
+    )
 
-            val next = history.copy(uuid = 5, text = "next", timestamp = 101)
-            val outgoing = next.copy(uuid = 6, text = "outgoing", isMe = true)
-            val broadcast = next.copy(uuid = 7, text = "broadcast", address = null)
-            restarted.get().onMessageReceived(snapshot(13, history, fresh, outgoing, next, broadcast))
-            runCurrent()
-            assertEquals(listOf(next.text), previews())
-
-            restarted
-                .get()
-                .onMessageReceived(
-                    event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 5, "test-epoch")),
+    private fun messageDataItem(sequence: Long, namespace: String, vararg rows: WearableMessage): TestEventBuffer =
+        TestEventBuffer.create().apply {
+            val path = WatchSyncCategory.RecentMessages.snapshotPath(5)
+            events =
+                listOf(
+                    dataEvent(this, path, DataEvent.TYPE_CHANGED) {
+                        putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, 5)
+                        putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, sequence)
+                        putString(WatchSyncPaths.PHONE_EPOCH_KEY, "test-epoch")
+                        putString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY, namespace)
+                        putString("messages_json", Json.encodeToString(rows.toList()))
+                    },
                 )
-            runCurrent()
-            assertEquals(emptyList(), previews())
-            assertEquals(emptyList(), messages.syncedMessages.value)
-            restarted.get().confirmPermissions = { grant(category, 6) }
-            restarted.get().onMessageReceived(snapshot(14, history, next, version = 6))
-            runCurrent()
-            assertEquals(emptyList(), previews())
-        } finally {
-            restarted.destroy()
         }
+
+    private fun savePendingMessage(privacy: WatchPrivacyState, row: WearableMessage, sequence: Long) {
+        assertTrue(privacy.bindsPhone("phone", "test-epoch"))
+        val state = MessageNotificationState("test-db", notificationCursor(row, "test-db"), setOf(row.uuid))
+        assertTrue(privacy.acceptSnapshot(WatchSyncCategory.RecentMessages, 5, sequence, messageState = state))
+    }
+
+    private fun incomingMessage(id: Long, text: String, timestamp: Long) =
+        WearableMessage(id, "0!abc", "Sender", "SE", text, false, timestamp, address = "!abc")
+
+    private fun NotificationManager.previews() = activeNotifications.map {
+        it.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
     }
 
     @Test
@@ -672,43 +847,43 @@ class DataLayerListenerServiceTest {
         version: Long? = null,
         sequence: Long? = version,
         epoch: String? = if (path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)) "test-epoch" else null,
-    ): DataEvent = object : DataEvent {
-        override fun getType(): Int = type
+    ): DataEvent = dataEvent(buffer, path, type) {
+        putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
+        version?.let { putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, it) }
+        sequence?.let { putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, it) }
+        epoch?.let { putString(WatchSyncPaths.PHONE_EPOCH_KEY, it) }
+        if (
+            path == WatchSyncPaths.QUICK_REPLIES || path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)
+        ) {
+            putString("quick_replies_json", "[\"Hello\"]")
+        }
+    }
 
-        override fun getDataItem(): DataItem = object : DataItem {
-            override fun getUri(): Uri = Uri.parse("wear://phone$path")
+    private fun dataEvent(buffer: TestEventBuffer, path: String, type: Int, writeData: DataMap.() -> Unit): DataEvent =
+        object : DataEvent {
+            override fun getType(): Int = type
 
-            override fun getData(): ByteArray {
-                check(buffer.releaseCount == 0 && type == DataEvent.TYPE_CHANGED)
-                return DataMap()
-                    .apply {
-                        putLong(WatchSyncPaths.TIMESTAMP_KEY, timestamp)
-                        version?.let { putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, it) }
-                        sequence?.let { putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, it) }
-                        epoch?.let { putString(WatchSyncPaths.PHONE_EPOCH_KEY, it) }
-                        if (
-                            path == WatchSyncPaths.QUICK_REPLIES ||
-                            path.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix)
-                        ) {
-                            putString("quick_replies_json", "[\"Hello\"]")
-                        }
-                    }
-                    .toByteArray()
+            override fun getDataItem(): DataItem = object : DataItem {
+                override fun getUri(): Uri = Uri.parse("wear://phone$path")
+
+                override fun getData(): ByteArray {
+                    check(buffer.releaseCount == 0 && type == DataEvent.TYPE_CHANGED)
+                    return DataMap().apply(writeData).toByteArray()
+                }
+
+                override fun getAssets(): MutableMap<String, DataItemAsset> = mutableMapOf()
+
+                override fun setData(data: ByteArray?): DataItem = error("Not used")
+
+                override fun freeze(): DataItem = this
+
+                override fun isDataValid(): Boolean = buffer.releaseCount == 0
             }
 
-            override fun getAssets(): MutableMap<String, DataItemAsset> = mutableMapOf()
-
-            override fun setData(data: ByteArray?): DataItem = error("Not used")
-
-            override fun freeze(): DataItem = this
+            override fun freeze(): DataEvent = this
 
             override fun isDataValid(): Boolean = buffer.releaseCount == 0
         }
-
-        override fun freeze(): DataEvent = this
-
-        override fun isDataValid(): Boolean = buffer.releaseCount == 0
-    }
 
     @Test
     fun emptyBufferIsReleased() {
