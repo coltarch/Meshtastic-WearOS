@@ -37,7 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.Button
@@ -77,7 +82,11 @@ fun TabChip(
     val contentColor = if (selected) COLOR_BG_DEEP else COLOR_TEXT_SECONDARY
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier =
+            modifier.semantics {
+                role = Role.Tab
+                this.selected = selected
+            },
         colors = ButtonDefaults.buttonColors(containerColor = if (selected) COLOR_TEAL else COLOR_SURFACE2),
     ) {
         Row(
@@ -100,6 +109,7 @@ fun TabChip(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp,
                 color = contentColor,
+                textDecoration = if (selected) TextDecoration.Underline else null,
                 modifier = Modifier.wrapContentWidth(),
             )
         }
