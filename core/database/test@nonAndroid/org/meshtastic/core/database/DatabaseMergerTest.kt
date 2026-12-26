@@ -313,7 +313,8 @@ class DatabaseMergerTest {
     @Test
     fun mergeIsIdempotentAcrossRetry() = runTest {
         dest.nodeInfoDao().setMyNodeInfo(myNode())
-        assertEquals(0L, dest.packetDao().getRecentMessages(25).first)
+        val identity = dest.packetDao().watchDatabaseIdentity()
+        assertEquals(2L, dest.packetDao().getRecentMessages(25).first)
         source.nodeInfoDao().setMyNodeInfo(myNode())
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgone", time = 200))
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgtwo", time = 300))
@@ -334,7 +335,8 @@ class DatabaseMergerTest {
         DatabaseMerger.merge(source, dest, sourceName)
 
         val (mergeCount, recent) = dest.packetDao().getRecentMessages(25)
-        assertEquals(1L, mergeCount)
+        assertEquals(3L, mergeCount)
+        assertEquals(identity, dest.packetDao().watchDatabaseIdentity())
         assertEquals(setOf("srcmsgtwo", "srcmsgone"), recent.map { it.packet.messageText }.toSet())
         val packetsAfterFirst = dest.packetDao().getAllPacketsSnapshot().size
         val sessionsAfterFirst = dest.discoveryDao().getAllSessionsSnapshot().size

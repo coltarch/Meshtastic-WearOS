@@ -175,9 +175,6 @@ import org.meshtastic.core.database.entity.TracerouteNodePositionEntity
 @androidx.room3.DaoReturnTypeConverters(androidx.room3.paging.PagingSourceDaoReturnTypeConverter::class)
 @Suppress("TooManyFunctions") // One accessor per DAO; the count grows with the schema, not with class complexity.
 abstract class MeshtasticDatabase : RoomDatabase() {
-    /** Row IDs are ordered within this pool. A restore, merge into another pool or reopen needs a new baseline. */
-    val packetRowNamespace: String by lazy { kotlin.uuid.Uuid.random().toString() }
-
     abstract fun nodeInfoDao(): NodeInfoDao
 
     abstract fun packetDao(): PacketDao

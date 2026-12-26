@@ -242,13 +242,16 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
     override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
         withContext(dispatchers.io) {
             val cachedGetNode = memoize(getNode)
-            dbManager.withReadDb { db ->
-                val (mergeCount, packets) = db.packetDao().getRecentMessages(limit)
-                RecentMessageRows(
-                    "${db.packetRowNamespace}/$mergeCount",
-                    packets.map { it.packet.contact_key to it.toMessage(cachedGetNode) },
+            val (namespace, packets) =
+                requireNotNull(
+                    dbManager.withDb { db ->
+                        val dao = db.packetDao()
+                        val identity = dao.watchDatabaseIdentity()
+                        val (mergeCount, rows) = dao.getRecentMessages(limit)
+                        "$identity/$mergeCount" to rows
+                    },
                 )
-            }
+            RecentMessageRows(namespace, packets.map { it.packet.contact_key to it.toMessage(cachedGetNode) })
         }
 
     override fun getMessagesFromPaged(contact: String, getNode: suspend (String?) -> Node): Flow<PagingData<Message>> =

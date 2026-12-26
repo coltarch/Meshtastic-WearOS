@@ -180,6 +180,35 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun sameDatabaseAfterPhoneRestartNotifiesNewRowOnce() = runTest {
+        val notifications =
+            requireNotNull(
+                ApplicationProvider.getApplicationContext<Context>().getSystemService(NotificationManager::class.java),
+            )
+        startMessageGraph()
+        val history = incomingMessage(2, "history", 100)
+        val first = messageListener()
+        first.get().onMessageReceived(messageSnapshot(10, history, namespace = "same-database"))
+        runCurrent()
+        first.destroy()
+
+        val restarted = messageListener()
+        try {
+            val fresh = incomingMessage(3, "arrived while phone restarted", 90)
+            val delivery = messageSnapshot(11, fresh, history, namespace = "same-database")
+            restarted.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(listOf(fresh.text), notifications.previews())
+            notifications.cancelAll()
+            restarted.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            restarted.destroy()
+        }
+    }
+
+    @Test
     fun rowOrderSurvivesClockRollbackAndTimestampEdits() = runTest {
         val notifications =
             requireNotNull(

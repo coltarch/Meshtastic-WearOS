@@ -146,6 +146,14 @@ internal fun applyStagedRestore(dbName: String, dbFile: Path, fileSystem: FileSy
         val staged = DatabaseBackup.stagedPath(dbFile)
         if (!fileSystem.exists(staged)) return
         if (validateBackupFile(staged, fileSystem) == Validation.Valid) {
+            // A restored copy must not retain the identity of the database it was copied from.
+            // Do this before the atomic swap so every interruption leaves the staged file fenced.
+            BundledSQLiteDriver().open(staged.toString(), SQLITE_OPEN_READWRITE).use { connection ->
+                connection.execSQL("PRAGMA journal_mode = DELETE")
+                connection.execSQL(
+                    "DELETE FROM merge_marker WHERE source_db_name IN (':watch-identity-0:', ':watch-identity-1:')",
+                )
+            }
             swapInStagedRestore(staged, dbFile, fileSystem)
             Logger.i { "Applied staged restore to ${anonymizeDbName(dbName)}" }
         } else {
@@ -154,6 +162,8 @@ internal fun applyStagedRestore(dbName: String, dbFile: Path, fileSystem: FileSy
         }
     } catch (e: IOException) {
         Logger.w(e) { "Applying staged restore failed for ${anonymizeDbName(dbName)}" }
+    } catch (e: SQLiteException) {
+        Logger.w(e) { "Preparing staged restore failed for ${anonymizeDbName(dbName)}" }
     }
 }
 

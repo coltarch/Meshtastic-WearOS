@@ -229,21 +229,21 @@ class DatabaseBackupJvmTest {
                 DataPacket(to = NodeAddress.ID_BROADCAST, bytes = null, dataType = PortNum.TEXT_MESSAGE_APP.value),
             )
         val first = openRealDatabase(live)
-        val firstNamespace = first.packetRowNamespace
+        val firstNamespace = first.packetDao().watchDatabaseIdentity()
         val firstId: Long
         try {
             firstId = first.packetDao().insertAndGetId(packet)
-            assertEquals(firstNamespace, first.packetRowNamespace)
+            assertEquals(firstNamespace, first.packetDao().watchDatabaseIdentity())
         } finally {
             first.close()
         }
         fileSystem.copy(live, DatabaseBackup.stagedPath(live))
 
         val reopened = openRealDatabase(live)
-        val reopenedNamespace = reopened.packetRowNamespace
+        val reopenedNamespace = reopened.packetDao().watchDatabaseIdentity()
         val secondId: Long
         try {
-            assertNotEquals(firstNamespace, reopenedNamespace)
+            assertEquals(firstNamespace, reopenedNamespace)
             reopened.packetDao().delete(firstId)
             secondId = reopened.packetDao().insertAndGetId(packet.copy(received_time = 90))
             assertTrue(secondId > firstId)
@@ -255,11 +255,17 @@ class DatabaseBackupJvmTest {
         applyStagedRestore("live", live, fileSystem)
         val restored = openRealDatabase(live)
         try {
-            assertNotEquals(reopenedNamespace, restored.packetRowNamespace)
+            assertNotEquals(reopenedNamespace, restored.packetDao().watchDatabaseIdentity())
             assertEquals(listOf(firstId), restored.packetDao().getRecentMessages(25).second.map { it.packet.uuid })
             assertEquals(secondId, restored.packetDao().insertAndGetId(packet))
         } finally {
             restored.close()
+        }
+        val replacement = openRealDatabase(dir / "replacement.db")
+        try {
+            assertNotEquals(firstNamespace, replacement.packetDao().watchDatabaseIdentity())
+        } finally {
+            replacement.close()
         }
     }
 
@@ -278,6 +284,45 @@ class DatabaseBackupJvmTest {
         assertEquals("keep wal", fileSystem.read(dir / "live.db-wal") { readUtf8() })
         assertFalse(fileSystem.exists(DatabaseBackup.backupPath(live)))
         assertFalse(fileSystem.exists(DatabaseBackup.backupPath(dir / "live.db-wal")))
+    }
+
+    @Test
+    fun restoreRetryKeepsLiveIdentityUntilSwapAndFencesRestoredFile() = runRealTimeTest {
+        val live = dir / "live.db"
+        val staged = DatabaseBackup.stagedPath(live)
+        val original = openRealDatabase(live)
+        val identity = original.packetDao().watchDatabaseIdentity()
+        original.close()
+        fileSystem.copy(live, staged)
+
+        applyStagedRestore("live", live, FailingMoveFileSystem(failingSource = staged))
+
+        val afterFailedSwap = openRealDatabase(live)
+        assertEquals(identity, afterFailedSwap.packetDao().watchDatabaseIdentity())
+        afterFailedSwap.close()
+        applyStagedRestore("live", live, fileSystem)
+        val afterRetry = openRealDatabase(live)
+        assertNotEquals(identity, afterRetry.packetDao().watchDatabaseIdentity())
+        afterRetry.close()
+    }
+
+    @Test
+    fun restoreResumesAfterOriginalFileMovesAside() = runRealTimeTest {
+        val live = dir / "live.db"
+        val original = openRealDatabase(live)
+        val identity = original.packetDao().watchDatabaseIdentity()
+        original.close()
+        fileSystem.copy(live, DatabaseBackup.stagedPath(live))
+        fileSystem.atomicMove(live, DatabaseBackup.backupPath(live))
+
+        applyStagedRestore("live", live, fileSystem)
+
+        val restored = openRealDatabase(live)
+        try {
+            assertNotEquals(identity, restored.packetDao().watchDatabaseIdentity())
+        } finally {
+            restored.close()
+        }
     }
 
     @Test
