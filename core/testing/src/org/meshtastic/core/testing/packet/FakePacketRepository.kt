@@ -38,6 +38,7 @@ import org.meshtastic.core.repository.PersistedPacket
 import org.meshtastic.core.repository.PersistedPacketId
 import org.meshtastic.core.repository.PersistedReaction
 import org.meshtastic.core.repository.PersistedReactionId
+import org.meshtastic.core.repository.RecentMessageRows
 import org.meshtastic.core.testing.support.BaseFake
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.PortNum
@@ -420,22 +421,22 @@ class FakePacketRepository :
         return id
     }
 
-    @Suppress("SuspendFunWithFlowReturnType")
-    override suspend fun getRecentMessages(
-        limit: Int,
-        getNode: suspend (String?) -> Node,
-    ): Flow<List<Pair<String, Message>>> = rows.map { stored ->
-        stored
-            .filter { it.packet.dataType == TEXT_PORT && !it.filtered }
-            .sortedWith(compareByDescending<StoredPacket> { it.receivedTime }.thenByDescending { it.id.uuid })
-            .take(limit)
-            .map { row ->
-                val node = getNode(row.packet.from)
-                val fromLocal =
-                    node.user.id == NodeAddress.ID_LOCAL || (row.id.myNodeNum != 0 && node.num == row.id.myNodeNum)
-                row.contactKey to row.toMessage(node, fromLocal)
-            }
-    }
+    override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
+        RecentMessageRows(
+            namespace = "fake-packet-rows",
+            messages =
+            rows.value
+                .filter { it.packet.dataType == TEXT_PORT && !it.filtered }
+                .sortedByDescending { it.id.uuid }
+                .take(limit)
+                .map { row ->
+                    val node = getNode(row.packet.from)
+                    val fromLocal =
+                        node.user.id == NodeAddress.ID_LOCAL ||
+                            (row.id.myNodeNum != 0 && node.num == row.id.myNodeNum)
+                    row.contactKey to row.toMessage(node, fromLocal)
+                },
+        )
 
     override fun getMessagesFrom(
         contact: String,

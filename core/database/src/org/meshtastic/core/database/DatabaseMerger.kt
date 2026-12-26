@@ -83,6 +83,13 @@ object DatabaseMerger {
                 mergeDiscovery(source, dest)
                 mergeSignalSurveys(source, dest)
                 dest.mergeMarkerDao().insertMarker(MergeMarkerEntity(sourceDbName = sourceName, mergedAt = nowMillis))
+                // Rows imported by this merge are history. Later autoincrement IDs are new arrivals.
+                dest.mergeMarkerDao().updateWatchMergeFence(
+                    MergeMarkerEntity(
+                        sourceDbName = ":watch-merge-fence:",
+                        mergedAt = dest.packetDao().latestPacketRowId(),
+                    ),
+                )
                 // Keep the defensive authority check as the final transaction statement. Teardown joins the caller's
                 // session work, so rollover waits until commit returns; this check still rolls back if authority was
                 // lost before the transaction entered its commit phase.

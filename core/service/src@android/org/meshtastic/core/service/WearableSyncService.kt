@@ -444,7 +444,8 @@ class WearableSyncService(
         }
 
         if (preferences.syncRecentMessages) {
-            val wearableMessages = createWearableMessages(nodesMap, myNodeNum, preferences.recentMessageLimit.count)
+            val (namespace, wearableMessages) =
+                createWearableMessages(nodesMap, myNodeNum, preferences.recentMessageLimit.count)
             watchSyncStateHolder.syncing(WatchSyncStage.Messages, completedStages, totalStages)
             allPayloadsSent =
                 sendPayload(
@@ -453,6 +454,7 @@ class WearableSyncService(
                     json.encodeToString(wearableMessages),
                     targetNodeIds,
                     settings,
+                    messageRowNamespace = namespace,
                 ) && allPayloadsSent
             completedStages++
         }
@@ -535,13 +537,13 @@ class WearableSyncService(
         nodesMap: Map<Int, Node>,
         myNodeNum: Int?,
         limit: Int,
-    ): List<WearableMessage> {
-        return packetRepository
-            .getRecentMessages(limit) { id ->
+    ): Pair<String, List<WearableMessage>> {
+        val (namespace, rows) =
+            packetRepository.getRecentMessages(limit) { id ->
                 NodeAddress.idToNum(id)?.let(nodesMap::get) ?: nodeRepository.getNode(id.orEmpty())
             }
-            .first()
-            .mapNotNull { (contactKeyValue, message) ->
+        return namespace to
+            rows.mapNotNull { (contactKeyValue, message) ->
                 val contactKey = ContactKey(contactKeyValue)
                 val address = contactKey.addressString
                 val isBroadcast = contactKey.address is NodeAddress.Broadcast
@@ -690,9 +692,11 @@ class WearableSyncService(
         payload: String,
         targetNodeIds: List<String>,
         settings: WatchSyncPrivacy,
+        messageRowNamespace: String? = null,
     ): Boolean {
         val category = WatchSyncCategory.entries.first { it.dataPath == path }
         val request = snapshot(path, dataKey, payload, settings)
+        messageRowNamespace?.let { request.dataMap.putString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY, it) }
         val sequence = request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
         val dataSent = putPrivateSnapshot(request, settings)
 
@@ -706,6 +710,7 @@ class WearableSyncService(
                         sequence,
                         phoneEpoch,
                         radioVersionFor(category, settings),
+                        messageRowNamespace,
                     ),
                 )
                 .encodeToByteArray()

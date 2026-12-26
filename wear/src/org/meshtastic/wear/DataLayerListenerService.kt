@@ -44,7 +44,6 @@ import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.util.nowMillis
-import org.meshtastic.core.common.wear.NewMessageDetector
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncConfirmation
@@ -60,6 +59,7 @@ import org.meshtastic.core.repository.WearOperatingMode
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.di.WearStartupStatus
+import org.meshtastic.wear.notifications.WatchMessageDelivery
 import org.meshtastic.wear.notifications.WatchNotificationManager
 import org.meshtastic.wear.presentation.model.WearableChannelRepository
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
@@ -83,12 +83,6 @@ class DataLayerListenerService : WearableListenerService() {
     private val startupState: WearStartupState by inject()
     private val dispatchers: CoroutineDispatchers by inject()
 
-    /** Ids already offered to the notification, so a snapshot only announces what is genuinely new. */
-    private val seenMessageIds = mutableSetOf<Long>()
-
-    /** The first snapshot of a run is history, not news: it fills [seenMessageIds] without announcing anything. */
-    private var messagesPrimed = false
-    private var notificationPhoneEpoch: String? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val revocations by lazy { getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE) }
     private val privacy by lazy { watchPrivacyState(this) }
@@ -192,6 +186,7 @@ class DataLayerListenerService : WearableListenerService() {
                         map.containsKey(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
                     }
                 val epoch = map.getString(WatchSyncPaths.PHONE_EPOCH_KEY)
+                val messageRowNamespace = map.getString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY)
                 val radioVersion =
                     map.getLong(WatchSyncPaths.RADIO_VERSION_KEY).takeIf {
                         map.containsKey(WatchSyncPaths.RADIO_VERSION_KEY)
@@ -199,7 +194,15 @@ class DataLayerListenerService : WearableListenerService() {
                 snapshotUpdates.add {
                     acceptConfirmedSnapshot(
                         source,
-                        WatchSyncPayload(versioned, version, payload, sequence, epoch, radioVersion),
+                        WatchSyncPayload(
+                            versioned,
+                            version,
+                            payload,
+                            sequence,
+                            epoch,
+                            radioVersion,
+                            messageRowNamespace,
+                        ),
                     )
                 }
             } else {
@@ -433,23 +436,44 @@ class DataLayerListenerService : WearableListenerService() {
 
     private fun applyVersioned(snapshot: WatchSyncPayload, includeRadioStatus: Boolean) {
         val (category, version, payload) = snapshot
-        val digest = MessageDigest.getInstance("SHA-256").digest(payload.encodeToByteArray())
-        val fingerprint = Base64.encodeToString(digest, Base64.NO_WRAP)
-        if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint)) return
+        val namespace = snapshot.messageRowNamespace
+        val digest = MessageDigest.getInstance("SHA-256")
+        namespace?.let { digest.update("$it\u0000".encodeToByteArray()) }
+        val fingerprint = Base64.encodeToString(digest.digest(payload.encodeToByteArray()), Base64.NO_WRAP)
+        val messages =
+            if (category == WatchSyncCategory.RecentMessages) {
+                json.decodeFromString<List<WearableMessage>>(payload)
+            } else {
+                null
+            }
+        val previous = messages?.let {
+            privacy.messageNotificationState()?.takeIf { version == privacy.accepted(category) }?.let { state ->
+                when {
+                    state.namespace == namespace -> state
+
+                    else -> mergeFence(state.namespace, namespace)?.let { fence ->
+                        state.copy(
+                            cursor = maxOf(state.cursor, MessageNotificationCursor(0, fence)),
+                            pendingIds = emptySet(),
+                        )
+                    }
+                }
+            }
+        }
+        val messageState = messages?.let { planMessageNotifications(it, namespace, previous) }
+        if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint, messageState)) return
         val applied =
             when (category) {
                 WatchSyncCategory.Nodes -> handleNodesJson(payload, includeRadioStatus)
 
                 WatchSyncCategory.Channels -> handleChannelsJson(payload)
 
-                WatchSyncCategory.RecentMessages -> {
-                    if (notificationPhoneEpoch != snapshot.phoneEpoch) {
-                        seenMessageIds.clear()
-                        messagesPrimed = false
-                        notificationPhoneEpoch = snapshot.phoneEpoch
-                    }
-                    handleMessagesJson(payload)
-                }
+                WatchSyncCategory.RecentMessages ->
+                    handleMessages(
+                        requireNotNull(messages),
+                        requireNotNull(messageState),
+                        previous?.pendingIds.orEmpty(),
+                    )
 
                 WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
 
@@ -506,38 +530,67 @@ class DataLayerListenerService : WearableListenerService() {
         }
     }
 
-    private fun handleMessagesJson(jsonStr: String): Boolean {
-        try {
-            val messages = json.decodeFromString<List<WearableMessage>>(jsonStr)
-            messageRepository.updateMessages(messages)
-
-            // Direct messages only — `address != null`, the rule the message list already uses — one notification per
-            // chat. The first snapshot after a start primes the seen set instead of announcing the whole history.
-            val refs = messages.map { NewMessageDetector.MessageRef(it.uuid, it.contactKey, it.isMe) }
-            val fresh = NewMessageDetector.newIncoming(seenMessageIds, refs).map { it.uuid }.toSet()
-            seenMessageIds.addAll(refs.map { it.uuid })
-            if (!messagesPrimed) {
-                messagesPrimed = true
+    private fun planMessageNotifications(
+        messages: List<WearableMessage>,
+        namespace: String?,
+        previous: MessageNotificationState?,
+    ): MessageNotificationState {
+        val cursor =
+            maxOf(
+                previous?.cursor ?: MessageNotificationCursor.Empty,
+                messages.maxOfOrNull { notificationCursor(it, namespace) } ?: MessageNotificationCursor.Empty,
+            )
+        // A new generation or database establishes a silent baseline. Pending rows require a fresh copy.
+        val pending =
+            if (previous == null) {
+                emptySet()
             } else {
-                val notifications = WatchNotificationManager(this)
                 messages
-                    .filter { it.uuid in fresh && it.address != null }
+                    .asSequence()
+                    .filter { !it.isMe && it.address != null }
+                    .filter { it.uuid in previous.pendingIds || notificationCursor(it, namespace) > previous.cursor }
+                    .map { it.uuid }
+                    .toSet()
+            }
+        return MessageNotificationState(namespace, cursor, pending)
+    }
+
+    private fun handleMessages(
+        messages: List<WearableMessage>,
+        state: MessageNotificationState,
+        retryIds: Set<Long>,
+    ): Boolean {
+        try {
+            messageRepository.updateMessages(messages)
+            if (state.pendingIds.isNotEmpty()) {
+                val notifications = WatchNotificationManager(this)
+                val deliveryScope = privacy.messageNotificationScope(state.namespace)
+                val alreadyPosted = notifications.activeMessageRows(deliveryScope).intersect(retryIds)
+                privacy.completeMessageNotifications(alreadyPosted)
+                messages
+                    .filter {
+                        it.uuid in state.pendingIds && it.uuid !in alreadyPosted && !it.isMe && it.address != null
+                    }
+                    .distinctBy { it.uuid }
                     .groupBy { it.contactKey }
                     .forEach { (contactKey, group) ->
                         val last = group.last()
+                        val rows = group.map { it.uuid }.toSet()
                         notifications.post(
                             contactKey = contactKey,
                             senderName = last.senderName,
                             text = group.joinToString("\n") { message -> message.text },
                             timestamp = last.timestamp,
                             quickReplies = quickReplyRepository.replies.value.orEmpty(),
+                            delivery = WatchMessageDelivery(deliveryScope, rows, retryIds.containsAll(rows)),
                         )
+                        privacy.completeMessageNotifications(rows)
                     }
             }
             return true
         } catch (_: Exception) {
             syncStateHolder.syncFailed()
-            Logger.w { "Unable to decode synchronized messages" }
+            Logger.w { "Unable to apply synchronized messages" }
             return false
         }
     }
@@ -594,8 +647,7 @@ class DataLayerListenerService : WearableListenerService() {
 
             WatchSyncCategory.RecentMessages -> {
                 messageRepository.updateMessages(emptyList())
-                seenMessageIds.clear()
-                messagesPrimed = false
+                privacy.resetMessageNotificationCursor()
                 WatchNotificationManager(this).cancelSyncedMessages()
             }
 
