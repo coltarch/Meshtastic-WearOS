@@ -33,15 +33,23 @@ internal fun notificationCursor(message: WearableMessage, namespace: String?) =
     MessageNotificationCursor(if (namespace == null) message.timestamp else 0, message.uuid)
 
 /** A merge fence applies only to a previously observed incarnation of the same database. */
+@Suppress("ReturnCount") // Invalid or older namespace formats must keep the silent baseline.
 internal fun mergeFence(previous: String?, current: String?): Long? {
     val before = previous?.split('/') ?: return null
     val after = current?.split('/') ?: return null
-    if (before.size !in 3..4 || after.size != 4 || before.take(2) != after.take(2)) return null
+    if (before.size !in BASE_NAMESPACE_PARTS..FENCED_NAMESPACE_PARTS || after.size != FENCED_NAMESPACE_PARTS ||
+        before.take(2) != after.take(2)
+    ) {
+        return null
+    }
     val previousCount = before[2].toLongOrNull() ?: return null
     val currentCount = after[2].toLongOrNull() ?: return null
-    val fence = after[3].toLongOrNull() ?: return null
+    val fence = after[BASE_NAMESPACE_PARTS].toLongOrNull() ?: return null
     return fence.takeIf { currentCount > previousCount && it >= 0 }
 }
+
+private const val BASE_NAMESPACE_PARTS = 3
+private const val FENCED_NAMESPACE_PARTS = 4
 
 internal data class MessageNotificationState(
     val namespace: String?,

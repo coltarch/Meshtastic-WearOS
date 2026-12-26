@@ -450,6 +450,7 @@ class DataLayerListenerService : WearableListenerService() {
             privacy.messageNotificationState()?.takeIf { version == privacy.accepted(category) }?.let { state ->
                 when {
                     state.namespace == namespace -> state
+
                     else -> mergeFence(state.namespace, namespace)?.let { fence ->
                         state.copy(
                             cursor = maxOf(state.cursor, MessageNotificationCursor(0, fence)),

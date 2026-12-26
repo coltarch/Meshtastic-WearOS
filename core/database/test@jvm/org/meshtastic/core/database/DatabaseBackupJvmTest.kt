@@ -198,8 +198,9 @@ class DatabaseBackupJvmTest {
     fun `staged restore replaces the database and clears the wal and shm files`() = runRealTimeTest {
         val live = dir / "live.db"
         val backup = dir / "backup.db"
-        createRealDatabase(backup)
-        val expected = fileSystem.read(backup) { readByteString() }
+        val source = openRealDatabase(backup)
+        source.nodeInfoDao().setMyNodeInfo(myNode(num = 42))
+        source.close()
         fileSystem.write(live) { writeUtf8("old contents") }
         fileSystem.write(dir / "live.db-wal") { writeUtf8("wal") }
         fileSystem.write(dir / "live.db-shm") { writeUtf8("shm") }
@@ -207,11 +208,17 @@ class DatabaseBackupJvmTest {
 
         applyStagedRestore("live", live, fileSystem)
 
-        assertEquals(expected, fileSystem.read(live) { readByteString() })
+        assertEquals(DatabaseBackup.Validation.Valid, validateBackupFile(live, fileSystem))
         assertFalse(fileSystem.exists(DatabaseBackup.stagedPath(live)))
         assertFalse(fileSystem.exists(dir / "live.db-wal"))
         assertFalse(fileSystem.exists(dir / "live.db-shm"))
         assertTrue(fileSystem.list(dir).none { it.name.endsWith(DatabaseBackup.BACKUP_SUFFIX) })
+        val restored = openRealDatabase(live)
+        try {
+            assertEquals(42, restored.nodeInfoDao().getMyNodeEntity()?.myNodeNum)
+        } finally {
+            restored.close()
+        }
     }
 
     @Test
