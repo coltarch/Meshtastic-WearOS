@@ -209,6 +209,45 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun firstSnapshotAfterMergeAlertsOnlyRowsAfterTheMergeFence() = runTest {
+        val notifications =
+            requireNotNull(
+                ApplicationProvider.getApplicationContext<Context>().getSystemService(NotificationManager::class.java),
+            )
+        startMessageGraph()
+        val listener = messageListener()
+        try {
+            val history = incomingMessage(2, "old history", 100)
+            listener.get().onMessageReceived(messageSnapshot(10, history, namespace = "10/20/2"))
+            runCurrent()
+            val imported = incomingMessage(4, "imported history", 101)
+            val fresh = incomingMessage(5, "arrived after merge", 90)
+            val delivery = messageSnapshot(11, fresh, imported, history, namespace = "10/20/4/4")
+            listener.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(listOf(fresh.text), notifications.previews())
+            notifications.cancelAll()
+            listener.get().onMessageReceived(delivery)
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+
+            // A different database is still a silent baseline even if it carries a merge fence.
+            listener.get().onMessageReceived(messageSnapshot(12, fresh.copy(uuid = 50), namespace = "30/40/4/4"))
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+
+            listener.get().confirmPermissions = { grant(WatchSyncCategory.RecentMessages, 6) }
+            listener.get().onMessageReceived(
+                messageSnapshot(13, fresh.copy(uuid = 51), version = 6, namespace = "30/40/6/50"),
+            )
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
     fun rowOrderSurvivesClockRollbackAndTimestampEdits() = runTest {
         val notifications =
             requireNotNull(

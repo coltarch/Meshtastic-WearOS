@@ -447,8 +447,16 @@ class DataLayerListenerService : WearableListenerService() {
                 null
             }
         val previous = messages?.let {
-            privacy.messageNotificationState()?.takeIf {
-                version == privacy.accepted(category) && it.namespace == namespace
+            privacy.messageNotificationState()?.takeIf { version == privacy.accepted(category) }?.let { state ->
+                when {
+                    state.namespace == namespace -> state
+                    else -> mergeFence(state.namespace, namespace)?.let { fence ->
+                        state.copy(
+                            cursor = maxOf(state.cursor, MessageNotificationCursor(0, fence)),
+                            pendingIds = emptySet(),
+                        )
+                    }
+                }
             }
         }
         val messageState = messages?.let { planMessageNotifications(it, namespace, previous) }

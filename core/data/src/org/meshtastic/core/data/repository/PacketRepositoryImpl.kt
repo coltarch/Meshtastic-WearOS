@@ -247,8 +247,9 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
                     dbManager.withDb { db ->
                         val dao = db.packetDao()
                         val identity = dao.watchDatabaseIdentity()
-                        val (mergeCount, rows) = dao.getRecentMessages(limit)
-                        "$identity/$mergeCount" to rows
+                        val (mergeCount, mergeFence, rows) = dao.getWatchRecentMessages(limit)
+                        val namespace = "$identity/$mergeCount" + (mergeFence?.let { "/$it" } ?: "")
+                        namespace to rows
                     },
                 )
             RecentMessageRows(namespace, packets.map { it.packet.contact_key to it.toMessage(cachedGetNode) })

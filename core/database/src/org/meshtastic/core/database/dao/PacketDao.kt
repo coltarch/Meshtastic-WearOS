@@ -215,6 +215,16 @@ interface PacketDao {
     suspend fun getRecentMessages(limit: Int): Pair<Long, List<PacketEntity>> =
         readMergeCount() to getRecentMessageRows(limit)
 
+    @Transaction
+    suspend fun getWatchRecentMessages(limit: Int): Triple<Long, Long?, List<PacketEntity>> =
+        Triple(readMergeCount(), readWatchMergeFence(), getRecentMessageRows(limit))
+
+    @Query("SELECT merged_at FROM merge_marker WHERE source_db_name = ':watch-merge-fence:'")
+    suspend fun readWatchMergeFence(): Long?
+
+    @Query("SELECT COALESCE(MAX(uuid), 0) FROM packet")
+    suspend fun latestPacketRowId(): Long
+
     @Query("SELECT COUNT(*) FROM merge_marker")
     suspend fun readMergeCount(): Long
 
