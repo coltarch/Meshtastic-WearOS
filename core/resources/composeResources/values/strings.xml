@@ -2722,10 +2722,10 @@
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
     <string name="wear_phone_connection">Phone connection</string>
-    <string name="wear_phone_linked">Synchronized</string>
-    <string name="wear_phone_linked_description">Phone data is available on this watch.</string>
-    <string name="wear_phone_not_linked">Phone unavailable</string>
-    <string name="wear_phone_not_linked_description">The phone app must be running and reachable.</string>
+    <string name="wear_phone_sync_complete">Phone sync complete</string>
+    <string name="wear_phone_sync_complete_description">The watch may still be waiting for data or checking permissions.</string>
+    <string name="wear_phone_sync_unavailable">Phone sync unavailable</string>
+    <string name="wear_phone_sync_unavailable_description">Open the phone app and check watch sharing.</string>
     <string name="wear_private_messages">Private Messages</string>
     <string name="wear_private_messages_description">Direct chat with nodes</string>
     <string name="wear_quick_reply">QUICK REPLY</string>
@@ -2746,7 +2746,7 @@
     <string name="wear_sync_now">Sync now</string>
     <string name="wear_sync_retrying">Retrying…</string>
     <string name="wear_waiting_first_sync">Waiting for first sync</string>
-    <string name="wear_waiting_first_sync_description">Nodes, channels, and messages appear after synchronization.</string>
+    <string name="wear_waiting_first_sync_description">Try syncing to load data shared by the phone.</string>
     <!-- WEB -->
     <string name="web_bluetooth_unsupported">This browser has no Bluetooth access. Bluetooth works in Chrome, Edge and Opera on Windows, macOS, ChromeOS and Android, and on Linux with Chrome's experimental web platform features flag on.</string>
     <string name="web_database_asking_other_tab">Asking the other tab to let go…</string>
