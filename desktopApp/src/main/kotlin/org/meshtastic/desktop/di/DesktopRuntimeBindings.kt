@@ -18,33 +18,18 @@ package org.meshtastic.desktop.di
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
-import dev.zacsweers.metro.Binds
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import kotlinx.serialization.json.Json
-import org.meshtastic.core.data.datasource.BundledAssetReader
-import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.network.installApiDefaults
 import org.meshtastic.core.network.service.ApiService
 import org.meshtastic.core.network.service.ApiServiceImpl
-import org.meshtastic.core.repository.ConnectionStateProvider
-import org.meshtastic.core.repository.MeshNotificationManager
-import org.meshtastic.core.repository.MeshWorkerManager
-import org.meshtastic.core.repository.MessageQueue
-import org.meshtastic.core.repository.NeighborInfoResponseProvider
-import org.meshtastic.core.repository.NotificationManager
-import org.meshtastic.core.repository.PacketRepository
-import org.meshtastic.core.repository.RadioController
-import org.meshtastic.core.repository.ServiceRepository
-import org.meshtastic.core.repository.ServiceStateWriter
-import org.meshtastic.core.repository.TracerouteResponseProvider
-import org.meshtastic.core.service.DispatchingMeshNotificationManager
-import org.meshtastic.core.service.InProcessMessageQueue
-import org.meshtastic.core.service.ServiceRepositoryImpl
+import org.meshtastic.core.repository.AppIconBadge
 import org.meshtastic.desktop.DesktopBuildConfig
+import org.meshtastic.desktop.badge.DesktopAppIconBadge
 import org.meshtastic.desktop.notification.DesktopOS
 import org.meshtastic.desktop.notification.LinuxNotificationSender
 import org.meshtastic.desktop.notification.MacOSNotificationSender
@@ -54,17 +39,13 @@ import org.meshtastic.desktop.notification.WindowsNotificationSender
 /**
  * Desktop runtime wiring: the radio stack, notifications and networking the JVM host owns.
  *
- * These replace bindings that exist only in Android source sets, so nothing here duplicates a contributed default.
- * `DesktopNotificationManager` binds `NotificationManager` through its own annotations.
+ * The service state, message queue, notification dispatch and empty asset reader come from `core:service` and
+ * `core:data`'s `jvmWasm` source sets; `DesktopNotificationManager` binds `NotificationManager` through its own
+ * annotations.
  */
-@Suppress("TooManyFunctions")
 @ContributesTo(AppScope::class)
 @BindingContainer
 object DesktopRuntimeBindings {
-
-    @Provides
-    @SingleIn(AppScope::class)
-    fun provideServiceRepositoryImpl(): ServiceRepositoryImpl = ServiceRepositoryImpl()
 
     /**
      * Only the Linux sender holds a native handle; the others are stateless. `Main.kt` closes it explicitly during
@@ -78,22 +59,10 @@ object DesktopRuntimeBindings {
         DesktopOS.Windows -> WindowsNotificationSender()
     }
 
+    /** The dock badge for the unread count; see [UnreadBadgeSync][org.meshtastic.core.service.UnreadBadgeSync]. */
     @Provides
     @SingleIn(AppScope::class)
-    fun provideMeshNotificationManager(notificationManager: NotificationManager): MeshNotificationManager =
-        DispatchingMeshNotificationManager(notificationManager = notificationManager)
-
-    @Provides
-    @SingleIn(AppScope::class)
-    fun provideInProcessMessageQueue(
-        packetRepository: PacketRepository,
-        radioController: RadioController,
-        dispatchers: CoroutineDispatchers,
-    ): InProcessMessageQueue = InProcessMessageQueue(
-        packetRepository = packetRepository,
-        radioController = radioController,
-        dispatchers = dispatchers,
-    )
+    fun provideAppIconBadge(): AppIconBadge = DesktopAppIconBadge()
 
     /** The real `ApiService` over its own disk-cached copy of the shared client below; see [withApiCache]. */
     @Provides
@@ -115,27 +84,4 @@ object DesktopRuntimeBindings {
             logRequests = DesktopBuildConfig.IS_DEBUG,
         )
     }
-
-    /** Desktop has no bundled Android assets; repositories seed from the network instead. */
-    @Provides
-    @SingleIn(AppScope::class)
-    fun provideBundledAssetReader(): BundledAssetReader = BundledAssetReader { null }
-}
-
-@ContributesTo(AppScope::class)
-@BindingContainer
-interface DesktopRuntimeBinds {
-    @Binds val ServiceRepositoryImpl.bindServiceRepository: ServiceRepository
-
-    @Binds val ServiceRepositoryImpl.bindConnectionStateProvider: ConnectionStateProvider
-
-    @Binds val ServiceRepositoryImpl.bindTracerouteResponseProvider: TracerouteResponseProvider
-
-    @Binds val ServiceRepositoryImpl.bindNeighborInfoResponseProvider: NeighborInfoResponseProvider
-
-    @Binds val ServiceRepositoryImpl.bindServiceStateWriter: ServiceStateWriter
-
-    @Binds val InProcessMessageQueue.bindMessageQueue: MessageQueue
-
-    @Binds val InProcessMessageQueue.bindMeshWorkerManager: MeshWorkerManager
 }

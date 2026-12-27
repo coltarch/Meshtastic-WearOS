@@ -20,7 +20,6 @@ import android.app.PendingIntent
 import android.app.TaskStackBuilder
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
@@ -62,8 +61,10 @@ import org.meshtastic.app.node.deviceModelArViewer
 import org.meshtastic.app.node.metrics.getTracerouteMapOverlayInsets
 import org.meshtastic.app.ui.MainScreen
 import org.meshtastic.app.xr.AppSpatialShell
+import org.meshtastic.core.barcode.analyzer.createBarcodeAnalyzer
 import org.meshtastic.core.barcode.rememberBarcodeScanner
 import org.meshtastic.core.common.util.CommonUri
+import org.meshtastic.core.common.util.PendingIntents
 import org.meshtastic.core.model.DeviceAddress
 import org.meshtastic.core.model.util.toChannelSet
 import org.meshtastic.core.navigation.DEEP_LINK_BASE_URI
@@ -80,17 +81,13 @@ import org.meshtastic.core.service.ServiceStartTrigger
 import org.meshtastic.core.service.startService
 import org.meshtastic.core.ui.di.MeshtasticDiRoot
 import org.meshtastic.core.ui.theme.AppTheme
-import org.meshtastic.core.ui.theme.EventTheme
-import org.meshtastic.core.ui.theme.EventThemeToggle
-import org.meshtastic.core.ui.theme.LocalEventTheme
-import org.meshtastic.core.ui.theme.LocalEventThemeToggle
 import org.meshtastic.core.ui.theme.MODE_DYNAMIC
+import org.meshtastic.core.ui.theme.ProvideEventTheme
 import org.meshtastic.core.ui.util.LocalAnalyticsIntroProvider
 import org.meshtastic.core.ui.util.LocalBarcodeScannerProvider
 import org.meshtastic.core.ui.util.LocalBarcodeScannerSupported
 import org.meshtastic.core.ui.util.LocalDeviceModelArViewer
 import org.meshtastic.core.ui.util.LocalDiscoveryMapProvider
-import org.meshtastic.core.ui.util.LocalEventBranding
 import org.meshtastic.core.ui.util.LocalInlineMapProvider
 import org.meshtastic.core.ui.util.LocalMapMainScreenProvider
 import org.meshtastic.core.ui.util.LocalMapViewProvider
@@ -104,9 +101,6 @@ import org.meshtastic.core.ui.util.LocalSitePlannerAvailable
 import org.meshtastic.core.ui.util.LocalTracerouteMapOverlayInsetsProvider
 import org.meshtastic.core.ui.util.LocalTracerouteMapProvider
 import org.meshtastic.core.ui.util.LocalTvMode
-import org.meshtastic.core.ui.util.accentColorOrNull
-import org.meshtastic.core.ui.util.brandHighlightOrNull
-import org.meshtastic.core.ui.util.brandPalette
 import org.meshtastic.core.ui.util.rememberMeshHudSupported
 import org.meshtastic.core.ui.util.showToast
 import org.meshtastic.core.ui.viewmodel.UIViewModel
@@ -212,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // A recreated activity gets its launch intent back; acting on it again would re-import or re-open it.
-        if (savedInstanceState == null) handleIntent(intent)
+        handleIntent(intent, recreated = savedInstanceState != null)
     }
 
     override fun onStart() {
@@ -232,39 +226,33 @@ class MainActivity : AppCompatActivity() {
         usbRepository.refreshState()
     }
 
-    @Suppress("LongMethod")
     @Composable
     private fun AppCompositionLocals(content: @Composable () -> Unit) {
         val eventEdition by model.eventEdition.collectAsStateWithLifecycle()
         val eventThemeEnabled by model.eventThemeEnabled.collectAsStateWithLifecycle()
-        val eventFontResolver = remember { accessors.eventFontResolver }
-        // Resolve the ambient event theme once per edition: an accent wash and brand palette (any flavor) and/or
-        // downloadable fonts (Google flavor only). Applied app-wide only while on event firmware and not opted out.
-        val eventAccent = eventEdition?.accentColorOrNull()
-        val eventHighlight = eventEdition?.brandHighlightOrNull()
-        val eventPalette = remember(eventEdition) { eventEdition?.brandPalette().orEmpty() }
-        val resolvedEventFonts =
-            remember(eventEdition, eventFontResolver) { eventFontResolver.resolve(eventEdition?.theme?.fonts) }
+        // Fonts are downloadable on the Google flavor only; the accent wash and brand palette apply on any flavor.
+        ProvideEventTheme(
+            eventEdition = eventEdition,
+            enabled = eventThemeEnabled,
+            onEnabledChange = model::setEventThemeEnabled,
+            fontResolver = remember { accessors.eventFontResolver },
+        ) {
+            PlatformCompositionLocals(content)
+        }
+    }
+
+    @Suppress("LongMethod")
+    @Composable
+    private fun PlatformCompositionLocals(content: @Composable () -> Unit) {
         val tvMode = remember { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
         // A TV usually has no camera, and a Scan QR action there would open a scanner with nothing to see.
         val hasCamera = remember { !tvMode || packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
         CompositionLocalProvider(
             LocalTvMode provides tvMode,
-            LocalEventBranding provides eventEdition,
-            LocalEventTheme provides
-                if (eventThemeEnabled && eventEdition != null) {
-                    EventTheme(
-                        accent = eventAccent,
-                        highlight = eventHighlight,
-                        palette = eventPalette,
-                        fonts = resolvedEventFonts,
-                    )
-                } else {
-                    null
+            LocalBarcodeScannerProvider provides
+                { onResult ->
+                    rememberBarcodeScanner(::createBarcodeAnalyzer, onResult)
                 },
-            LocalEventThemeToggle provides
-                EventThemeToggle(enabled = eventThemeEnabled, onChange = model::setEventThemeEnabled),
-            LocalBarcodeScannerProvider provides { onResult -> rememberBarcodeScanner(onResult) },
             LocalNfcScannerProvider provides { onResult, onDisabled -> NfcScannerEffect(onResult, onDisabled) },
             LocalNfcWriterProvider provides { url, onResult, onDisabled -> NfcWriterEffect(url, onResult, onDisabled) },
             LocalBarcodeScannerSupported provides hasCamera,
@@ -326,28 +314,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    @Suppress("NestedBlockDepth")
-    private fun handleIntent(intent: Intent) {
-        val appLinkAction = intent.action
-        val appLinkData: Uri? = intent.data
+    private fun handleIntent(intent: Intent, recreated: Boolean = false) {
+        when (val action = routeLaunchIntent(intent.toLaunchSpec(), recreated)) {
+            is LaunchAction.ImportMapFile -> importMapFile(action.uri.toUri())
 
-        when (appLinkAction) {
-            Intent.ACTION_VIEW -> handleViewIntent(appLinkData)
+            is LaunchAction.OpenMeshtasticUri -> handleMeshtasticUri(action.uri.toUri())
 
-            NfcAdapter.ACTION_NDEF_DISCOVERED -> {
-                val rawMessages =
-                    IntentCompat.getParcelableArrayExtra(
-                        intent,
-                        NfcAdapter.EXTRA_NDEF_MESSAGES,
-                        NdefMessage::class.java,
-                    )
-                // Android matched the intent filter on the first record only, so a later record on the same tag must
-                // not be routed too.
-                val firstUri = rawMessages?.firstOrNull()?.let { it as NdefMessage }?.records?.firstOrNull()?.toUri()
-                (appLinkData ?: firstUri)?.let { handleMeshtasticUri(it) }
-            }
+            is LaunchAction.ComposeMessage -> createShareIntent(action.text).send()
 
-            UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+            LaunchAction.UsbAttached -> {
                 Logger.d { "USB device attached" }
                 // Android 12+ delivers ACTION_USB_DEVICE_ATTACHED only to manifest-declared
                 // receivers, so the runtime-registered UsbBroadcastReceiver inside UsbRepository
@@ -357,36 +332,9 @@ class MainActivity : AppCompatActivity() {
                 showConnectionsPageIfNoDeviceSelected()
             }
 
-            Intent.ACTION_MAIN -> {}
+            is LaunchAction.Unexpected -> Logger.w { "Unexpected action ${action.action}" }
 
-            Intent.ACTION_SEND -> handleSendIntent(intent)
-
-            else -> {
-                Logger.w { "Unexpected action $appLinkAction" }
-            }
-        }
-    }
-
-    private fun handleViewIntent(uri: Uri?) {
-        when {
-            uri == null -> {}
-
-            // A file handed to us via "Open in Meshtastic" (Files, Share Sheet, drag-and-drop) rather than a
-            // meshtastic:// / https deep link — import it as a map overlay.
-            uri.scheme == "content" || uri.scheme == "file" -> importMapFile(uri)
-
-            else -> handleMeshtasticUri(uri)
-        }
-    }
-
-    private fun handleSendIntent(intent: Intent) {
-        val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        when {
-            stream != null -> importMapFile(stream)
-
-            // shared .geojson/.kml file (e.g. Site Planner)
-            text != null -> sharedChannelUrl(text)?.let(::handleMeshtasticUri) ?: createShareIntent(text).send()
+            LaunchAction.None -> {}
         }
     }
 
@@ -402,7 +350,7 @@ class MainActivity : AppCompatActivity() {
      *
      * Handed to the layer store directly rather than through a one-slot bus for the map to drain. The store is common
      * code now, so both flavours import a shared file; the bus only ever reached the Google map, which meant the same
-     * share silently did nothing on F-Droid. The file is read here, in this activity's scope, because the read grant on
+     * share silently did nothing on FOSS. The file is read here, in this activity's scope, because the read grant on
      * [uri] lives only as long as the activity; the Map tab opens once the read succeeds.
      */
     private fun importMapFile(uri: Uri) {
@@ -438,18 +386,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createShareIntent(message: String): PendingIntent {
+        val spec = shareCallbackSpec(message)
         val startActivityIntent =
-            Intent(Intent.ACTION_VIEW, createShareMessageDeepLink(message), this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
+            Intent(spec.action, spec.data.toUri(), this, MainActivity::class.java).apply { flags = spec.flags }
 
-        val resultPendingIntent: PendingIntent? =
-            TaskStackBuilder.create(this).run {
-                addNextIntentWithParentStack(startActivityIntent)
-                getPendingIntent(0, PendingIntent.FLAG_IMMUTABLE)
-            }
-        // Null only under FLAG_NO_CREATE, which is not passed.
-        return checkNotNull(resultPendingIntent) { "TaskStackBuilder returned no PendingIntent" }
+        return TaskStackBuilder.create(this).run {
+            addNextIntentWithParentStack(startActivityIntent)
+            PendingIntents.taskStack(this, 0)
+        }
     }
 
     private fun showConnectionsPageIfNoDeviceSelected() {
@@ -464,6 +408,30 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+private fun Intent.toLaunchSpec(): LaunchIntentSpec = LaunchIntentSpec(
+    action = action,
+    data = data?.toString(),
+    streamUri =
+    if (action == Intent.ACTION_SEND) {
+        IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)?.toString()
+    } else {
+        null
+    },
+    text = if (action == Intent.ACTION_SEND) getStringExtra(Intent.EXTRA_TEXT) else null,
+    ndefFirstRecordUri =
+    if (action == NfcAdapter.ACTION_NDEF_DISCOVERED) {
+        IntentCompat.getParcelableArrayExtra(this, NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
+            ?.firstOrNull()
+            ?.let { it as NdefMessage }
+            ?.records
+            ?.firstOrNull()
+            ?.toUri()
+            ?.toString()
+    } else {
+        null
+    },
+)
+
 /** The DUMP-guarded alias in the debug manifest. */
 private const val AUTOMATION_LAUNCHER = "org.meshtastic.app.AutomationLauncher"
 
@@ -475,13 +443,10 @@ private fun Intent.automationSwitch(extra: String): Boolean =
  * Shared text that is a channel link, and nothing else, goes to the channel import like a tapped link; any other text,
  * including a channel link inside a sentence, stays a message to send.
  */
-internal fun sharedChannelUrl(text: String): Uri? {
+internal fun sharedChannelUrl(text: String): CommonUri? {
     val candidate = text.trim()
     // The URI parser accepts leading words before a channel link, so whitespace is checked here.
-    val isChannelLink =
-        candidate.none { it.isWhitespace() } && runCatching { CommonUri.parse(candidate).toChannelSet() }.isSuccess
-    return if (isChannelLink) candidate.toUri() else null
+    if (candidate.any { it.isWhitespace() }) return null
+    val uri = CommonUri.parse(candidate)
+    return uri.takeIf { runCatching { it.toChannelSet() }.isSuccess }
 }
-
-internal fun createShareMessageDeepLink(message: String): Uri =
-    "$DEEP_LINK_BASE_URI/share".toUri().buildUpon().appendQueryParameter("message", message).build()

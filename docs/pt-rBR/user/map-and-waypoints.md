@@ -1,5 +1,6 @@
 ---
 title: Map & Waypoints
+parent: User Guide
 nav_order: 6
 last_updated: 2026-11-15
 description: View node positions on the map, create and share waypoints, manage map layers, Site Planner and signal surveys, and control position sharing and privacy.
@@ -40,7 +41,7 @@ Nodes within 5 m of each other, which is common when they share a reduced positi
 - **Center** — tap the location button to follow your position
 - **Node tap** — tap a node marker to view details
 
-The floating toolbar provides quick access to the compass, the map type and layers pickers, node filters, Site Planner, and location tracking. Tap the compass to reorient north-up, or tap the location button to follow your current position. While the map follows you, the compass instead turns heading lock on and off, so the map rotates with the phone. On **Google Play** builds a refresh button joins them while a network layer is showing; on **F-Droid** and **Desktop**, refresh a network layer from its own row in the layers sheet instead.
+The floating toolbar provides quick access to the compass, the map type and layers pickers, node filters, Site Planner, and location tracking. Tap the compass to reorient north-up, or tap the location button to follow your current position. While the map follows you, the compass instead turns heading lock on and off, so the map rotates with the phone. On **Google Play** builds a refresh button joins them while a network layer is showing; on **FOSS** and **Desktop**, refresh a network layer from its own row in the layers sheet instead.
 
 ![Map floating toolbar with compass, filter, refresh, and location controls](../../assets/screenshots/map_controls_overlay.png)
 
@@ -52,7 +53,7 @@ A dot on the filter button means at least one filter is hiding nodes — check i
 
 ## AR mesh view
 
-The mesh view draws nodes and waypoints over the phone's camera, each in the direction and at the height where it stands, with its distance and the age of its position. It needs a back camera and an orientation sensor, so it appears only on Android phones that have both, on Google Play and F-Droid builds alike. It isn't available on Desktop. On opening, it asks for camera access and then location.
+The mesh view draws nodes and waypoints over the phone's camera, each in the direction and at the height where it stands, with its distance and the age of its position. It needs a back camera and an orientation sensor, so it appears only on Android phones that have both, on Google Play and FOSS builds alike. It isn't available on Desktop. On opening, it asks for camera access and then location.
 
 Tap the mesh view button (**Open mesh view**) in the map's top bar to see the whole mesh, filtered by the same **Filter map** settings as the map. The node list's touch & hold menu, a node's detail page, its compass sheet, its position log, and a traceroute map open the view too. Opened from a node, it shows only that node, plus the track or route you came from.
 
@@ -66,17 +67,19 @@ When your phone's position has no altitude, targets sit level with you and the v
 
 ## 3D map on Android XR
 
-On an Android XR headset, the Google Play build adds a **Full Space** button. Full Space is the headset mode in which the app shares the room with 3D content. There the app stays as its own panel and gains **Home Space** and **3D map** buttons. F-Droid builds run on a headset as the flat app only.
+On an Android XR headset, the Google Play build adds a **Full Space** button. Full Space is the headset mode in which the app shares the room with 3D content. There the app stays as its own panel and gains **Home Space** and **3D map** buttons. FOSS builds run on a headset as the flat app only.
 
 **3D map** stands a terrain table beside the app, built from the positions your nodes have shared and anchored on your connected node. The table shows:
 
 - the terrain in relief, with any of the 2D map's raster base maps draped over it, satellite first, or in elevation colors when you pick **Elevation**
-- elevation contours when you turn on **Contours**, in meters or feet by your [units setting](units-and-locale)
+- elevation contours when you turn on **Contours**, in meters or feet by your [units setting](units-and-locale), with the elevation printed along the longer of every fifth line
 - buildings, where a downloaded offline region reaches zoom 13 or closer
+- the names of cities, towns, neighborhoods and lakes from a downloaded offline region, the bigger places first, printed flat on the ground
 - nodes as chips like the 2D map's, with routers and other infrastructure nodes standing as towers
+- a thin straight line between each pair of nodes that Neighbor Info reports from the last day say hear each other, colored by the weaker direction's signal quality and dashed when only one of the two reports the other
 - comets that fly along the links from each node your node hears, colored by signal quality, and along both directions of the last traceroute that had a route
 
-The table's control panel holds the base map and **Elevation** chips, **Contours**, **Buildings** and a **Zoom** slider, plus the credits for what is on the table. **Buildings** appears only when a downloaded region has them. The terrain downloads as the table builds, so it needs a network connection; if that fails the app says the terrain could not be loaded. With no positioned nodes there is no area to show. Where no terrain data exists, the ground is drawn flat.
+The table's control panel holds the base map and **Elevation** chips, **Contours**, **Buildings**, **Places**, **Links** and a **Zoom** slider, plus the credits for what is on the table. **Buildings** appears only when a downloaded region has them, **Places** only when a region is downloaded, and **Links** only when there are links to show. The terrain downloads as the table builds, so it needs a network connection; if that fails the app says the terrain could not be loaded. With no positioned nodes there is no area to show. Where no terrain data exists, the ground is drawn flat.
 
 ## Waypoints
 
@@ -133,7 +136,7 @@ Tap the layers icon on the map to open **Manage Map Layers**. It imports your ow
 
 A layer's size is capped to protect memory: a GeoJSON layer over 10 MB and a KML or KMZ over 50 MB are refused at import and not drawn, and a `.json` file that isn't GeoJSON is refused. On **Google Play** builds, a layer with more detail than the map has room to draw is left undrawn, and a message names the layer.
 
-Imported layers are listed with a toggle to show/hide each one and an option to remove it. Each layer — imported or built-in overlay — carries its own opacity slider while it is switched on, so an overlay can be faded back rather than only switched off. This works on the Google Play build, the F-Droid build, and **Desktop**, which shares the same layer store and file picker.
+Imported layers are listed with a toggle to show/hide each one and an option to remove it. Each layer — imported or built-in overlay — carries its own opacity slider while it is switched on, so an overlay can be faded back rather than only switched off. This works on the Google Play build, the FOSS build, and **Desktop**, which shares the same layer store and file picker.
 
 ### Site Planner
 
@@ -144,7 +147,7 @@ Imported layers are listed with a toggle to show/hide each one and an option to 
 - **Simulation Options**: **Max range (km)**, from 1 to 150.
 - **Display**: **Color palette**.
 
-Tap **Estimate coverage** to run it. The app computes the estimate itself, using the ITU-R P.1812 propagation model over Mapterhorn terrain, on Google Play, F-Droid, and Desktop alike. The terrain downloads the first time an area is estimated, so that step needs a network connection; if it fails, the form comes back with a note to check your connection. The finished estimate is added under **Manage Map Layers** as a coverage estimate layer, and the map moves to it.
+Tap **Estimate coverage** to run it. The app computes the estimate itself, using the ITU-R P.1812 propagation model over Mapterhorn terrain, on Google Play, FOSS, and Desktop alike. The terrain downloads the first time an area is estimated, so that step needs a network connection; if it fails, the form comes back with a note to check your connection. The finished estimate is added under **Manage Map Layers** as a coverage estimate layer, and the map moves to it.
 
 ### Signal Survey
 
@@ -182,24 +185,24 @@ Configure position behavior in **Settings → Device configuration → Position*
 ## Map Sources
 
 Every build offers a base map picker from the map toolbar. **Google Play** builds open on Google's own
-map types; **F-Droid** and **Desktop** builds open on MapLibre's vector styles. Further down the base map
+map types; **FOSS** and **Desktop** builds open on MapLibre's vector styles. Further down the base map
 picker, all three offer the same raster base maps:
 
-| Base map                              | Notes                                                                                                 |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Normal / Satellite / Terrain / Hybrid | Google Play only — Google's own map types                                                             |
-| Liberty                               | Default on F-Droid and Desktop. Vector street map                                     |
-| Positron                              | F-Droid and Desktop only. Low-contrast vector map; keeps node markers legible over it |
-| Escuro                                | F-Droid and Desktop only. Vector map suited to dark themes                            |
-| OpenStreetMap                         | Classic raster street tiles                                                                           |
-| OpenTopoMap                           | Raster topographic                                                                                    |
-| USGS Topo / USGS Imagery              | US coverage only                                                                                      |
-| Esri Topo / Esri Imagery              | Topographic and satellite imagery                                                                     |
+| Base map                              | Notes                                                                                              |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Normal / Satellite / Terrain / Hybrid | Google Play only — Google's own map types                                                          |
+| Liberty                               | Default on FOSS and Desktop. Vector street map                                     |
+| Positron                              | FOSS and Desktop only. Low-contrast vector map; keeps node markers legible over it |
+| Escuro                                | FOSS and Desktop only. Vector map suited to dark themes                            |
+| OpenStreetMap                         | Classic raster street tiles                                                                        |
+| OpenTopoMap                           | Raster topographic                                                                                 |
+| USGS Topo / USGS Imagery              | US coverage only                                                                                   |
+| Esri Topo / Esri Imagery              | Topographic and satellite imagery                                                                  |
 
 Overlays can be toggled on top of any base map, from the layers sheet:
 
 - **Weather radar** — NOAA NEXRAD reflectivity (US coverage)
-- **Hillshade** — terrain relief from an online tile source, on **F-Droid** and **Desktop** only; Google
+- **Hillshade** — terrain relief from an online tile source, on **FOSS** and **Desktop** only; Google
   Play draws hillshade from downloaded offline terrain instead. Useful for understanding why a link
   fails, since LoRa range is limited by terrain
 
@@ -219,7 +222,7 @@ Tiles are cached on disk, so panning does not re-download what you were just loo
 
 On **Android**, the same screen also imports a local `.mbtiles` archive for fully offline use.
 
-On **F-Droid**, select a vector base map first — Liberty, Positron, or Dark — since a download is defined
+On **FOSS** builds, select a vector base map first — Liberty, Positron, or Dark — since a download is defined
 against a vector style and **Start Download** stays disabled over a raster one. Frame the area you want on
 screen, then tap **Start Download** in the layers sheet's **Cache Manager** section: that creates a paused pack
 covering the current zoom plus two levels deeper. Press play on the pack's row to download it. While the offline
@@ -244,7 +247,7 @@ you to zoom in or pick a smaller region. Once the terrain is downloaded, the but
 and **Contours** switches, both off until you turn them on. Hillshade draws at full strength to one zoom level past
 the deepest terrain downloaded for that spot, fades to half strength at two levels past and is gone at three; contours keep drawing.
 On **Google Play**, turning on **Hillshade** also offers **Shade Valleys**, off by default, which darkens valleys and
-gorges by how little sky they see, whichever way they face the light. On **F-Droid** and **Desktop**, the layers sheet
+gorges by how little sky they see, whichever way they face the light. On **FOSS** and **Desktop** builds, the layers sheet
 has an **Offline Terrain** section of its own: frame the area, tap **Start Download**, and the hillshade and
 contours draw automatically from then on, whenever the downloaded area is in view.
 
@@ -253,7 +256,7 @@ contours draw automatically from then on, whenever the downloaded area is in vie
 A pill reading **Offline — showing cached map data** appears over the map whenever the device has no network connection. On **Google Play**
 builds, if you've imported a local `.mbtiles` archive, the map switches to it automatically the moment the
 network drops — no toggle to remember — and switches back once you're reconnected, as long as you haven't
-picked a different base map yourself in between. On **F-Droid**, a downloaded offline area keeps rendering on
+picked a different base map yourself in between. On **FOSS** builds, a downloaded offline area keeps rendering on
 its own; the pill is purely informational there. **Desktop** downloads offline terrain but no base-map
 packs, so the pill is informational there too.
 

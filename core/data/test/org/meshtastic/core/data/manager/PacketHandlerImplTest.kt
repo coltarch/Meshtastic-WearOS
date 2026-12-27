@@ -1,0 +1,570 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.core.data.manager
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okio.ByteString
+import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
+import org.meshtastic.core.common.di.asServiceScope
+import org.meshtastic.core.common.util.appClock
+import org.meshtastic.core.model.DataPacket
+import org.meshtastic.core.model.LocalSendError
+import org.meshtastic.core.model.MessageStatus
+import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.repository.NodeManager
+import org.meshtastic.core.repository.PersistedPacketId
+import org.meshtastic.core.repository.RadioInterfaceService
+import org.meshtastic.core.repository.RadioRequestRejectedException
+import org.meshtastic.core.repository.RadioSessionContext
+import org.meshtastic.core.testing.database.FakeDatabaseProvider
+import org.meshtastic.core.testing.node.FakeNodeManager
+import org.meshtastic.core.testing.packet.FakePacketRepository
+import org.meshtastic.core.testing.radio.FakeRadioInterfaceService
+import org.meshtastic.core.testing.radio.FakeServiceRepository
+import org.meshtastic.proto.Data
+import org.meshtastic.proto.FromRadio
+import org.meshtastic.proto.MeshPacket
+import org.meshtastic.proto.PortNum
+import org.meshtastic.proto.QueueStatus
+import org.meshtastic.proto.Routing
+import org.meshtastic.proto.User
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.InMemoryStorageProvider
+import org.meshtastic.sdk.PacedMessageHandle
+import org.meshtastic.sdk.RadioClient
+import org.meshtastic.sdk.TransportIdentity
+import org.meshtastic.sdk.testing.FakeRadioTransport
+import org.meshtastic.sdk.testing.toFrame
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PacketHandlerImplTest {
+    @Test
+    fun `SDK retains the wire ID and paces packets while admitting the next caller`() = runTest {
+        val fixture = fixture()
+        fixture.seedRow(101)
+        fixture.seedRow(102)
+        assertTrue(fixture.handler.sendToRadio(packet(101)))
+        assertTrue(fixture.handler.sendToRadio(packet(102)))
+        assertFalse(fixture.handler.sendToRadio(packet(102)))
+        assertEquals(listOf(101), fixture.sentTextIds())
+
+        fixture.queueStatus(101, result = 0)
+        runCurrent()
+        assertEquals(listOf(101, 102), fixture.sentTextIds())
+        assertTrue(fixture.applied(packet(101), MessageStatus.ENROUTE) > 0)
+        assertTrue(fixture.applied(packet(102), MessageStatus.ENROUTE) > 0)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `firmware local delivery settles the durable row as delivered`() = runTest {
+        val fixture = fixture()
+        fixture.seedRow(301, LOCAL_NODE)
+        val outgoing = packet(301, destination = LOCAL_NODE)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        assertEquals(0, fixture.applied(outgoing, MessageStatus.DELIVERED))
+        fixture.queueStatus(301, result = 35)
+        runCurrent()
+
+        assertTrue(fixture.applied(outgoing, MessageStatus.DELIVERED) > 0)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a late rejection still settles the durable outgoing row`() = runTest {
+        val fixture = fixture()
+        fixture.seedRow(551)
+        val outgoing = packet(551)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        assertEquals(0, fixture.applied(outgoing, MessageStatus.ERROR))
+
+        fixture.queueStatus(551, result = 32)
+        runCurrent()
+        assertTrue(fixture.applied(outgoing, MessageStatus.ERROR) > 0)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a stale send receipt cannot write to the replacement radio database`() = runTest {
+        val fixture = fixture()
+        fixture.seedRow(601)
+        val outgoing = packet(601)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        fixture.radio.disconnect()
+        fixture.radio.setDeviceAddress("treplacement")
+        fixture.radio.connect()
+        fixture.databases.switchToNewDatabase()
+        fixture.queueStatus(601, result = 32)
+        runCurrent()
+
+        assertEquals(0, fixture.applied(outgoing, MessageStatus.ERROR))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `an ENROUTE row still times out after its session ended with no reconnect`() = runTest {
+        // Regression: a timer fenced on the session lease leaves the row ENROUTE forever once the session is gone.
+        val fixture = fixture()
+        fixture.seedRow(701)
+        assertTrue(fixture.handler.sendToRadio(packet(701)))
+        runCurrent()
+        fixture.queueStatus(701, result = 0)
+        runCurrent()
+        fixture.radio.disconnect()
+        fixture.client.disconnect()
+        advanceTimeBy(PacketHandlerImpl.SEND_ACK_TIMEOUT)
+        runCurrent()
+        assertTrue(fixture.timedOut(fixture.persistedId(701), Routing.Error.TIMEOUT.value))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a timeout armed before a disconnect does not write after the database switches`() = runTest {
+        // Regression: a timer that writes whatever database is current would hit the replacement radio's database.
+        val fixture = fixture()
+        fixture.seedRow(711)
+        assertTrue(fixture.handler.sendToRadio(packet(711)))
+        runCurrent()
+        fixture.queueStatus(711, result = 0)
+        runCurrent()
+        fixture.radio.disconnect()
+        fixture.databases.switchToNewDatabase()
+        advanceTimeBy(PacketHandlerImpl.SEND_ACK_TIMEOUT)
+        runCurrent()
+        assertFalse(fixture.timedOut(fixture.persistedId(711), Routing.Error.TIMEOUT.value))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a timeout still writes when the database instance is republished while the session is active`() = runTest {
+        // Regression: a database-only fence drops this write on association merge or wedge reopen; main wrote it.
+        val fixture = fixture()
+        fixture.seedRow(721)
+        assertTrue(fixture.handler.sendToRadio(packet(721)))
+        runCurrent()
+        fixture.queueStatus(721, result = 0)
+        runCurrent()
+        fixture.databases.switchToNewDatabase()
+        advanceTimeBy(PacketHandlerImpl.SEND_ACK_TIMEOUT)
+        runCurrent()
+        assertTrue(fixture.timedOut(fixture.persistedId(721), Routing.Error.TIMEOUT.value))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a dispatched send that fails as disconnected is marked ERROR after its session is gone`() = runTest {
+        // Regression: Unconfirmed plus Disconnected fell through and the write was refused by a lease already gone.
+        val fixture = fixture()
+        fixture.seedRow(801)
+        val outgoing = packet(801)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        fixture.radio.disconnect()
+        fixture.client.disconnect()
+        runCurrent()
+        assertTrue(fixture.applied(outgoing, MessageStatus.ERROR) > 0)
+        assertEquals(LocalSendError.CONNECTION_LOST, fixture.repository.storedRoutingError(fixture.persistedId(801)))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a send still waiting in the SDK queue when the link drops is marked connection lost`() = runTest {
+        val fixture = fixture()
+        fixture.seedRow(811)
+        fixture.seedRow(812)
+        assertTrue(fixture.handler.sendToRadio(packet(811)))
+        assertTrue(fixture.handler.sendToRadio(packet(812)))
+        runCurrent()
+        assertEquals(listOf(811), fixture.sentTextIds())
+
+        fixture.radio.disconnect()
+        fixture.client.disconnect()
+        runCurrent()
+        assertTrue(fixture.applied(packet(812), MessageStatus.ERROR) > 0)
+        assertEquals(LocalSendError.CONNECTION_LOST, fixture.repository.storedRoutingError(fixture.persistedId(812)))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a send whose ACK wait times out becomes TIMEOUT without any app timer`() = runTest {
+        // Regression: AckTimeout not projected, so the row waits for a re-arm that never comes while connected.
+        val fixture = fixture()
+        fixture.seedRow(901)
+        val outgoing = packet(901)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        advanceTimeBy(6.seconds)
+        advanceTimeBy(PacketHandlerImpl.SEND_ACK_TIMEOUT)
+        runCurrent()
+        assertTrue(fixture.timedOut(fixture.persistedId(901), Routing.Error.TIMEOUT.value))
+        assertEquals(0, fixture.applied(outgoing, MessageStatus.ERROR))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a status write still lands when the database is republished while the session is active`() = runTest {
+        // Regression: gating the status write on the selected database alone drops it after an in-session republish.
+        val fixture = fixture()
+        val outgoing = packet(902)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        fixture.seedRow(902)
+        fixture.databases.switchToNewDatabase()
+        advanceTimeBy(PacketHandlerImpl.PERSISTED_STATUS_RETRY_DELAY)
+        runCurrent()
+        assertEquals(2, fixture.applied(outgoing, MessageStatus.ENROUTE))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a status waits for a row the sender writes seconds after queueing`() = runTest {
+        // Regression: a 1 s wait dropped ENROUTE for a row a busy database wrote late, and the next connect re-sent it.
+        val fixture = fixture()
+        val outgoing = packet(903)
+        assertTrue(fixture.handler.sendToRadio(outgoing))
+        runCurrent()
+        advanceTimeBy(5.seconds)
+        fixture.seedRow(903)
+        advanceTimeBy(PacketHandlerImpl.PERSISTED_STATUS_RETRY_DELAY)
+        runCurrent()
+
+        assertEquals(MessageStatus.ENROUTE, fixture.repository.getPacketByPersistedId(fixture.persistedId(903))?.status)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `reconnect re-arms a persisted timeout for the selected database`() = runTest {
+        val fixture = fixture()
+        fixture.repository.seedPacket(
+            PERSISTED_ID,
+            contactKey = "0!000001c8",
+            packet =
+            DataPacket(
+                bytes = null,
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                id = 741,
+                status = MessageStatus.ENROUTE,
+                time = 0,
+            ),
+        )
+        fixture.handler.rearmSendAckTimeouts()
+        advanceTimeBy(PacketHandlerImpl.REARM_GRACE)
+        runCurrent()
+        assertTrue(fixture.timedOut(PERSISTED_ID, Routing.Error.TIMEOUT.value))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `reconnect gives a message resent long after it was written the rest of its ACK window`() = runTest {
+        // Regression: the re-arm counted from the row's original timestamp, leaving a resend only REARM_GRACE.
+        val start = Instant.fromEpochMilliseconds(EPOCH_MILLIS)
+        appClock =
+            object : Clock {
+                override fun now() = start + testScheduler.currentTime.milliseconds
+            }
+        try {
+            resendThenReconnectAfter(2.minutes)
+        } finally {
+            appClock = Clock.System
+        }
+    }
+
+    private suspend fun TestScope.resendThenReconnectAfter(offline: Duration) {
+        val fixture = fixture()
+        fixture.repository.seedPacket(
+            fixture.persistedId(751),
+            contactKey = "0" + NodeAddress.numToDefaultId(PEER),
+            packet =
+            DataPacket(
+                to = NodeAddress.numToDefaultId(PEER),
+                bytes = null,
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                id = 751,
+                status = MessageStatus.QUEUED,
+                time = 0,
+            ),
+        )
+        assertTrue(fixture.handler.sendToRadio(packet(751)))
+        runCurrent()
+        fixture.queueStatus(751, result = 0)
+        runCurrent()
+        fixture.radio.disconnect()
+        fixture.client.disconnect()
+        runCurrent()
+        advanceTimeBy(offline)
+        fixture.radio.connect()
+        fixture.handler.rearmSendAckTimeouts()
+        runCurrent()
+        val rest = PacketHandlerImpl.SEND_ACK_TIMEOUT - offline
+        advanceTimeBy(rest - 1.seconds)
+        runCurrent()
+        assertFalse(fixture.timedOut(fixture.persistedId(751), Routing.Error.TIMEOUT.value))
+        advanceTimeBy(2.seconds)
+        runCurrent()
+        assertTrue(fixture.timedOut(fixture.persistedId(751), Routing.Error.TIMEOUT.value))
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a data packet goes out under its persisted ID with its reply and emoji`() = runTest {
+        val fixture = fixture()
+        val packet =
+            DataPacket(
+                to = NodeAddress.numToDefaultId(PEER),
+                bytes = "👍".encodeUtf8(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                channel = 1,
+                replyId = 77,
+                wantAck = true,
+                emoji = 1,
+            )
+                .also { it.id = 901 }
+
+        fixture.handler.sendData(packet)
+        runCurrent()
+
+        val sent = fixture.transport.outboundPackets().single { it.decoded?.portnum == PortNum.TEXT_MESSAGE_APP }
+        assertEquals(901, sent.id)
+        assertEquals(LOCAL_NODE, sent.from)
+        assertEquals(PEER, sent.to)
+        assertEquals(1, sent.channel)
+        assertTrue(sent.want_ack)
+        assertEquals(77, sent.decoded?.reply_id)
+        assertEquals(1, sent.decoded?.emoji)
+        assertEquals(MessageStatus.QUEUED, packet.status)
+        assertTrue(packet.time > 0)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a data packet without its own hop limit goes out with firmware's default rather than zero`() = runTest {
+        val fixture = fixture()
+        val packet =
+            DataPacket(to = NodeAddress.ID_BROADCAST, bytes = "x".encodeUtf8(), dataType = PortNum.ATAK_PLUGIN.value)
+
+        fixture.handler.sendData(packet)
+        runCurrent()
+
+        val sent = fixture.transport.outboundPackets().single { it.decoded?.portnum == PortNum.ATAK_PLUGIN }
+        assertEquals(NodeAddress.NODENUM_BROADCAST, sent.to)
+        assertEquals(packet.id, sent.id)
+        // HOP_RELIABLE in firmware's MeshTypes.h; the handshake here carries no LoRa config.
+        assertEquals(3, sent.hop_limit)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a data packet without an ID takes the next ID from the SDK client's counter`() = runTest {
+        val fixture = fixture()
+        val packet =
+            DataPacket(to = NodeAddress.ID_BROADCAST, bytes = "x".encodeUtf8(), dataType = PortNum.ATAK_PLUGIN.value)
+
+        fixture.handler.sendData(packet)
+
+        // RadioClient.nextPacketId steps its counter by one, so the SDK's own next send cannot reuse the row's ID.
+        assertEquals(packet.id + 1, fixture.client.nextPacketId().raw)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a direct message on the PKI channel is encrypted to the stored key on channel 0`() = runTest {
+        val fixture = fixture()
+        val packet =
+            DataPacket(
+                to = NodeAddress.numToDefaultId(PEER),
+                bytes = "hi".encodeUtf8(),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+                channel = NodeAddress.PKC_CHANNEL_INDEX,
+            )
+
+        fixture.handler.sendData(packet)
+        runCurrent()
+
+        val sent = fixture.transport.outboundPackets().single { it.decoded?.portnum == PortNum.TEXT_MESSAGE_APP }
+        assertTrue(sent.pki_encrypted)
+        assertEquals(PEER_KEY, sent.public_key)
+        assertEquals(0, sent.channel)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a data packet the session refuses is marked failed and throws`() = runTest {
+        val fixture = fixture()
+        fixture.radio.disconnect()
+        val packet = DataPacket(to = NodeAddress.ID_BROADCAST, bytes = "x".encodeUtf8(), dataType = 1, time = 0)
+
+        assertFailsWith<RadioRequestRejectedException> { fixture.handler.sendData(packet) }
+
+        assertEquals(MessageStatus.ERROR, packet.status)
+        assertEquals(0L, packet.time)
+        fixture.shutdown()
+    }
+
+    @Test
+    fun `a data packet over the encoded Data limit is refused before it is queued`() = runTest {
+        val fixture = fixture()
+        val packet =
+            DataPacket(
+                to = NodeAddress.ID_BROADCAST,
+                bytes = ByteString.of(*ByteArray(300) { 0x42 }),
+                dataType = PortNum.TEXT_MESSAGE_APP.value,
+            )
+
+        val failure = assertFailsWith<IllegalStateException> { fixture.handler.sendData(packet) }
+
+        assertTrue(failure.message.orEmpty().contains("Message too long"))
+        assertEquals(MessageStatus.ERROR, packet.status)
+        assertTrue(fixture.sentTextIds().isEmpty())
+        fixture.shutdown()
+    }
+
+    private suspend fun TestScope.fixture(): Fixture {
+        val transport =
+            FakeRadioTransport(TransportIdentity("fake:outgoing"), autoHandshake = true, nodeNum = LOCAL_NODE)
+        val client =
+            RadioClient.Builder()
+                .transport(transport)
+                .storage(InMemoryStorageProvider())
+                .coroutineContext(backgroundScope.coroutineContext)
+                .autoSyncTimeOnConnect(false)
+                .sendAckTimeout(PacketHandlerImpl.SEND_ACK_TIMEOUT)
+                .build()
+        client.connect()
+        val radio =
+            FakeRadioInterfaceService(backgroundScope).apply {
+                setDeviceAddress("tselected")
+                connect()
+                this.client = client
+            }
+        val service = FakeServiceRepository().apply { setConnectionState(ConnectionState.Connected) }
+        val radioService =
+            object : RadioInterfaceService by radio {
+                override fun sendPaced(session: RadioSessionContext, packet: MeshPacket): PacedMessageHandle? =
+                    if (radio.isSessionActive(session)) client.sendPaced(packet) else null
+            }
+        val repository = FakePacketRepository()
+        val databases = FakeDatabaseProvider()
+        val handler =
+            PacketHandlerImpl(
+                lazy { repository },
+                databases,
+                radioService,
+                service,
+                nodeManager(),
+                backgroundScope.asServiceScope(),
+            )
+        return Fixture(handler, repository, databases, service, radio, transport, client)
+    }
+
+    private class Fixture(
+        val handler: PacketHandlerImpl,
+        val repository: FakePacketRepository,
+        val databases: FakeDatabaseProvider,
+        val service: FakeServiceRepository,
+        val radio: FakeRadioInterfaceService,
+        val transport: FakeRadioTransport,
+        val client: RadioClient,
+    ) {
+        suspend fun shutdown() {
+            client.disconnect()
+            databases.close()
+        }
+
+        fun queueStatus(id: Int, result: Int) {
+            val status =
+                QueueStatus.Builder()
+                    .also {
+                        it.mesh_packet_id = id
+                        it.res = result
+                    }
+                    .build()
+            transport.injectFrame(FromRadio.Builder().also { it.queueStatus = status }.build().toFrame())
+        }
+
+        fun seedRow(id: Int, destination: Int = PEER) {
+            repository.seedPacket(
+                persistedId(id),
+                contactKey = "0" + NodeAddress.numToDefaultId(destination),
+                packet =
+                DataPacket(
+                    to = NodeAddress.numToDefaultId(destination),
+                    bytes = null,
+                    dataType = PortNum.TEXT_MESSAGE_APP.value,
+                    id = id,
+                    status = MessageStatus.QUEUED,
+                ),
+            )
+        }
+
+        fun persistedId(id: Int) = PersistedPacketId(myNodeNum = LOCAL_NODE, uuid = id.toLong())
+
+        fun applied(packet: MeshPacket, status: MessageStatus) =
+            repository.applyOutgoingQueueStatusCalls.count { it == packet to status }
+
+        /** Whether a timeout actually failed row [id], not just whether one was attempted. */
+        suspend fun timedOut(id: PersistedPacketId, routingError: Int) =
+            repository.getPacketByPersistedId(id)?.status == MessageStatus.ERROR &&
+                repository.storedRoutingError(id) == routingError
+
+        fun sentTextIds(): List<Int> =
+            transport.outboundPackets().filter { it.decoded?.portnum == PortNum.TEXT_MESSAGE_APP }.map { it.id }
+    }
+
+    private fun nodeManager(): NodeManager = FakeNodeManager().also {
+        it.setMyNodeNum(LOCAL_NODE)
+        it.putNode(Node(num = PEER, user = User.Builder().also { u -> u.public_key = PEER_KEY }.build()))
+    }
+
+    private fun packet(id: Int, destination: Int = PEER): MeshPacket = MeshPacket.Builder()
+        .also {
+            it.id = id
+            it.from = LOCAL_NODE
+            it.to = destination
+            it.want_ack = true
+            it.decoded = Data.Builder().also { data -> data.portnum = PortNum.TEXT_MESSAGE_APP }.build()
+        }
+        .build()
+
+    private companion object {
+        const val LOCAL_NODE = 123
+        const val PEER = 456
+        val PEER_KEY = ByteArray(32) { 0x2B.toByte() }.toByteString()
+        val PERSISTED_ID = PersistedPacketId(myNodeNum = LOCAL_NODE, uuid = 456L)
+        const val EPOCH_MILLIS = 1_800_000_000_000L
+    }
+}

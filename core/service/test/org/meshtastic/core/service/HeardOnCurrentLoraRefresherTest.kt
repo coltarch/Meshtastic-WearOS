@@ -1,0 +1,290 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.core.service
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okio.ByteString.Companion.toByteString
+import org.meshtastic.core.common.di.asServiceScope
+import org.meshtastic.core.common.state.RadioOperation
+import org.meshtastic.core.common.state.RadioOperationLock
+import org.meshtastic.core.repository.RadioSessionContext
+import org.meshtastic.core.testing.admin.FakeAdminApi
+import org.meshtastic.core.testing.node.FakeNodeManager
+import org.meshtastic.core.testing.radio.FakeRadioConfigRepository
+import org.meshtastic.core.testing.radio.FakeRadioInterfaceService
+import org.meshtastic.proto.Channel
+import org.meshtastic.proto.ChannelSet
+import org.meshtastic.proto.ChannelSettings
+import org.meshtastic.proto.Config
+import org.meshtastic.proto.LocalConfig
+import org.meshtastic.proto.Routing
+import org.meshtastic.sdk.AdminApi
+import org.meshtastic.sdk.AdminResult
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.NodeId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class HeardOnCurrentLoraRefresherTest {
+
+    private val serviceRepository = ServiceRepositoryImpl().apply { setConnectionState(ConnectionState.Connected) }
+    private val radioOperationLock = RadioOperationLock()
+    private val nodeManager =
+        FakeNodeManager().also {
+            it.myNodeNum.value = MY_NODE
+            it.reportsHeardOnCurrentLora.value = true
+        }
+    private val radioConfigRepository =
+        FakeRadioConfigRepository().also {
+            it.setLocalConfigDirect(LocalConfig.Builder().also { wb -> wb.lora = homeLora }.build())
+            it.setChannelSet(ChannelSet.Builder().also { wb -> wb.settings = listOf(settings(name = "Home")) }.build())
+        }
+
+    /** Writes the device has not answered yet, oldest first. */
+    private val pendingWrites = mutableListOf<CompletableDeferred<AdminResult<Unit>>>()
+
+    private val admin =
+        object : FakeAdminApi() {
+            override fun forNode(dest: NodeId): AdminApi = this
+
+            override suspend fun setConfig(config: Config) = awaitAnswer()
+
+            override suspend fun setChannel(channel: Channel) = awaitAnswer()
+
+            private suspend fun awaitAnswer(): AdminResult<Unit> =
+                CompletableDeferred<AdminResult<Unit>>().also { pendingWrites += it }.await()
+        }
+
+    private val radio =
+        FakeRadioInterfaceService().also {
+            it.setActiveSession(RadioSessionContext(1L, "tcp:radio"))
+            it.adminApi = admin
+        }
+
+    private fun TestScope.controller() = AdminControllerImpl(
+        nodeManager = nodeManager,
+        radio = radio,
+        sessionAdmin = SessionAdmin(radio, backgroundScope.asServiceScope()),
+        heardOnCurrentLoraRefresher =
+        HeardOnCurrentLoraRefresher(
+            nodeManager = nodeManager,
+            radioInterfaceService = radio,
+            serviceRepository = serviceRepository,
+            radioConfigRepository = radioConfigRepository,
+            radioOperationLock = radioOperationLock,
+            scope = backgroundScope,
+        ),
+    )
+
+    private fun lora(build: Config.LoRaConfig.Builder.() -> Unit) =
+        Config.Builder().also { wb -> wb.lora = homeLora.newBuilder().apply(build).build() }.build()
+
+    private val turbo = lora { modem_preset = Config.LoRaConfig.ModemPreset.LONG_TURBO }
+
+    private fun settings(name: String, psk: Byte = 1) = ChannelSettings.Builder()
+        .also { wb ->
+            wb.name = name
+            wb.psk = byteArrayOf(psk).toByteString()
+        }
+        .build()
+
+    private fun channel(role: Channel.Role, settings: ChannelSettings) = Channel.Builder()
+        .also { wb ->
+            wb.role = role
+            wb.settings = settings
+        }
+        .build()
+
+    private fun TestScope.save(controller: AdminControllerImpl, destNum: Int, config: Config) {
+        backgroundScope.launch { controller.setConfig(destNum, config) }
+        runCurrent()
+    }
+
+    private fun TestScope.answer(index: Int = pendingWrites.lastIndex, result: AdminResult<Unit> = ACKED) {
+        pendingWrites[index].complete(result)
+        runCurrent()
+    }
+
+    private fun TestScope.settle() {
+        advanceTimeBy(30_000)
+        runCurrent()
+    }
+
+    @Test
+    fun `an acked local preset change that does not reboot refreshes the node info once`() = runTest {
+        controller().setLocalConfig(turbo)
+        runCurrent()
+        answer()
+        settle()
+
+        assertEquals(1, radio.nodeDbRefreshRequests.size)
+    }
+
+    @Test
+    fun `an acked preset change after the session closed does not refresh`() = runTest {
+        controller().setLocalConfig(turbo)
+        runCurrent()
+        answer()
+        radio.setActiveSession(null)
+        settle()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `an acked session-bound preset change refreshes the node info once`() = runTest {
+        backgroundScope.launch { controller().setLocalConfigOn(RadioSessionContext(1L, "tcp:radio"), turbo) }
+        runCurrent()
+        answer()
+        settle()
+
+        assertEquals(1, radio.nodeDbRefreshRequests.size)
+    }
+
+    @Test
+    fun `a LoRa save the radio never acks does not refresh`() = runTest {
+        save(controller(), MY_NODE, turbo)
+        advanceTimeBy(10 * 60_000L)
+        runCurrent()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `a LoRa save followed by a reboot leaves the refresh to the next handshake`() = runTest {
+        save(controller(), MY_NODE, turbo)
+        answer()
+        advanceTimeBy(2_000)
+        serviceRepository.setConnectionState(ConnectionState.Disconnected)
+        settle()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `firmware that does not report heard flags is never refreshed`() = runTest {
+        nodeManager.reportsHeardOnCurrentLora.value = false
+        save(controller(), MY_NODE, turbo)
+        answer()
+        settle()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `saves that leave the slot unchanged do not refresh`() = runTest {
+        val controller = controller()
+        val device =
+            Config.Builder()
+                .also { wb ->
+                    wb.device = Config.DeviceConfig.Builder().also { d -> d.led_heartbeat_disabled = true }.build()
+                }
+                .build()
+        for (config in listOf(device, lora { tx_power = 10 }, lora { bandwidth = 500 })) {
+            save(controller, MY_NODE, config)
+            answer()
+            settle()
+        }
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `a LoRa save to a remote node does not refresh`() = runTest {
+        save(controller(), REMOTE_NODE, turbo)
+        answer()
+        settle()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    @Test
+    fun `only renaming the primary channel refreshes`() = runTest {
+        val controller = controller()
+        controller.setLocalChannel(channel(Channel.Role.SECONDARY, settings(name = "Away")))
+        runCurrent()
+        answer()
+        controller.setLocalChannel(channel(Channel.Role.PRIMARY, settings(name = "Home", psk = 2)))
+        runCurrent()
+        answer()
+        settle()
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+
+        controller.setLocalChannel(channel(Channel.Role.PRIMARY, settings(name = "Away")))
+        runCurrent()
+        answer()
+        settle()
+        assertEquals(1, radio.nodeDbRefreshRequests.size)
+    }
+
+    @Test
+    fun `back to back acked LoRa saves refresh once for the newest`() = runTest {
+        val controller = controller()
+        save(controller, MY_NODE, turbo)
+        save(controller, MY_NODE, lora { channel_num = 3 })
+        answer(index = 0)
+        answer(index = 1)
+        settle()
+
+        assertEquals(1, radio.nodeDbRefreshRequests.size)
+    }
+
+    @Test
+    fun `a rejected later LoRa save does not cancel the refresh for an applied one`() = runTest {
+        val controller = controller()
+        save(controller, MY_NODE, turbo)
+        answer()
+        save(controller, MY_NODE, lora { channel_num = 3 })
+        answer(result = AdminResult.Failed(Routing.Error.BAD_REQUEST))
+        settle()
+
+        assertEquals(1, radio.nodeDbRefreshRequests.size)
+    }
+
+    @Test
+    fun `preset shifts during a discovery scan do not refresh`() = runTest {
+        radioOperationLock.acquire(RadioOperation.DiscoveryScan)
+        controller().setLocalConfig(turbo)
+        runCurrent()
+        answer()
+        settle()
+
+        assertTrue(radio.nodeDbRefreshRequests.isEmpty())
+    }
+
+    private companion object {
+        const val MY_NODE = 1234
+        const val REMOTE_NODE = 5678
+        val ACKED: AdminResult<Unit> = AdminResult.Success(Unit)
+
+        val homeLora: Config.LoRaConfig =
+            Config.LoRaConfig.Builder()
+                .also { wb ->
+                    wb.region = Config.LoRaConfig.RegionCode.US
+                    wb.use_preset = true
+                    wb.modem_preset = Config.LoRaConfig.ModemPreset.LONG_FAST
+                    wb.bandwidth = 250
+                }
+                .build()
+    }
+}

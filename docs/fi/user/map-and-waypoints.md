@@ -1,5 +1,6 @@
 ---
 title: Kartta ja reittipisteet
+parent: Käyttöopas
 nav_order: 6
 last_updated: 2026-11-15
 description: View node positions on the map, create and share waypoints, manage map layers, Site Planner and signal surveys, and control position sharing and privacy.
@@ -40,7 +41,7 @@ Nodes within 5 m of each other, which is common when they share a reduced positi
 - **Center** — tap the location button to follow your position
 - **Radion napautus** — avaa radion tiedot napauttamalla merkkiä
 
-The floating toolbar provides quick access to the compass, the map type and layers pickers, node filters, Site Planner, and location tracking. Tap the compass to reorient north-up, or tap the location button to follow your current position. While the map follows you, the compass instead turns heading lock on and off, so the map rotates with the phone. On **Google Play** builds a refresh button joins them while a network layer is showing; on **F-Droid** and **Desktop**, refresh a network layer from its own row in the layers sheet instead.
+The floating toolbar provides quick access to the compass, the map type and layers pickers, node filters, Site Planner, and location tracking. Tap the compass to reorient north-up, or tap the location button to follow your current position. While the map follows you, the compass instead turns heading lock on and off, so the map rotates with the phone. On **Google Play** builds a refresh button joins them while a network layer is showing; on **FOSS** and **Desktop**, refresh a network layer from its own row in the layers sheet instead.
 
 ![Map floating toolbar with compass, filter, refresh, and location controls](../../assets/screenshots/map_controls_overlay.png)
 
@@ -52,7 +53,7 @@ A dot on the filter button means at least one filter is hiding nodes — check i
 
 ## AR mesh view
 
-The mesh view draws nodes and waypoints over the phone's camera, each in the direction and at the height where it stands, with its distance and the age of its position. It needs a back camera and an orientation sensor, so it appears only on Android phones that have both, on Google Play and F-Droid builds alike. It isn't available on Desktop. On opening, it asks for camera access and then location.
+The mesh view draws nodes and waypoints over the phone's camera, each in the direction and at the height where it stands, with its distance and the age of its position. It needs a back camera and an orientation sensor, so it appears only on Android phones that have both, on Google Play and FOSS builds alike. It isn't available on Desktop. On opening, it asks for camera access and then location.
 
 Tap the mesh view button (**Open mesh view**) in the map's top bar to see the whole mesh, filtered by the same **Filter map** settings as the map. The node list's touch & hold menu, a node's detail page, its compass sheet, its position log, and a traceroute map open the view too. Opened from a node, it shows only that node, plus the track or route you came from.
 
@@ -66,17 +67,19 @@ When your phone's position has no altitude, targets sit level with you and the v
 
 ## 3D map on Android XR
 
-On an Android XR headset, the Google Play build adds a **Full Space** button. Full Space is the headset mode in which the app shares the room with 3D content. There the app stays as its own panel and gains **Home Space** and **3D map** buttons. F-Droid builds run on a headset as the flat app only.
+On an Android XR headset, the Google Play build adds a **Full Space** button. Full Space is the headset mode in which the app shares the room with 3D content. There the app stays as its own panel and gains **Home Space** and **3D map** buttons. FOSS builds run on a headset as the flat app only.
 
 **3D map** stands a terrain table beside the app, built from the positions your nodes have shared and anchored on your connected node. The table shows:
 
 - the terrain in relief, with any of the 2D map's raster base maps draped over it, satellite first, or in elevation colors when you pick **Elevation**
-- elevation contours when you turn on **Contours**, in meters or feet by your [units setting](units-and-locale)
+- elevation contours when you turn on **Contours**, in meters or feet by your [units setting](units-and-locale), with the elevation printed along the longer of every fifth line
 - buildings, where a downloaded offline region reaches zoom 13 or closer
+- the names of cities, towns, neighborhoods and lakes from a downloaded offline region, the bigger places first, printed flat on the ground
 - nodes as chips like the 2D map's, with routers and other infrastructure nodes standing as towers
+- a thin straight line between each pair of nodes that Neighbor Info reports from the last day say hear each other, colored by the weaker direction's signal quality and dashed when only one of the two reports the other
 - comets that fly along the links from each node your node hears, colored by signal quality, and along both directions of the last traceroute that had a route
 
-The table's control panel holds the base map and **Elevation** chips, **Contours**, **Buildings** and a **Zoom** slider, plus the credits for what is on the table. **Buildings** appears only when a downloaded region has them. The terrain downloads as the table builds, so it needs a network connection; if that fails the app says the terrain could not be loaded. With no positioned nodes there is no area to show. Where no terrain data exists, the ground is drawn flat.
+The table's control panel holds the base map and **Elevation** chips, **Contours**, **Buildings**, **Places**, **Links** and a **Zoom** slider, plus the credits for what is on the table. **Buildings** appears only when a downloaded region has them, **Places** only when a region is downloaded, and **Links** only when there are links to show. The terrain downloads as the table builds, so it needs a network connection; if that fails the app says the terrain could not be loaded. With no positioned nodes there is no area to show. Where no terrain data exists, the ground is drawn flat.
 
 ## Reittipisteet
 
@@ -133,7 +136,7 @@ Napauta kartan tasokuvaketta avataksesi **Hallitse karttatasoja**. It imports yo
 
 A layer's size is capped to protect memory: a GeoJSON layer over 10 MB and a KML or KMZ over 50 MB are refused at import and not drawn, and a `.json` file that isn't GeoJSON is refused. On **Google Play** builds, a layer with more detail than the map has room to draw is left undrawn, and a message names the layer.
 
-Tuodut karttatasot näkyvät luettelossa, jossa voit näyttää tai piilottaa ne sekä poistaa ne. Each layer — imported or built-in overlay — carries its own opacity slider while it is switched on, so an overlay can be faded back rather than only switched off. Tämä toimii Google Play -versiossa, F-Droid-versiossa ja **Desktopissa**, joissa käytetään samaa karttatasojen tallennusta ja tiedostonvalitsinta.
+Tuodut karttatasot näkyvät luettelossa, jossa voit näyttää tai piilottaa ne sekä poistaa ne. Each layer — imported or built-in overlay — carries its own opacity slider while it is switched on, so an overlay can be faded back rather than only switched off. This works on the Google Play build, the FOSS build, and **Desktop**, which shares the same layer store and file picker.
 
 ### Site Planner
 
@@ -144,7 +147,7 @@ Tuodut karttatasot näkyvät luettelossa, jossa voit näyttää tai piilottaa ne
 - **Simulation Options**: **Max range (km)**, from 1 to 150.
 - **Display**: **Color palette**.
 
-Tap **Estimate coverage** to run it. The app computes the estimate itself, using the ITU-R P.1812 propagation model over Mapterhorn terrain, on Google Play, F-Droid, and Desktop alike. The terrain downloads the first time an area is estimated, so that step needs a network connection; if it fails, the form comes back with a note to check your connection. The finished estimate is added under **Manage Map Layers** as a coverage estimate layer, and the map moves to it.
+Tap **Estimate coverage** to run it. The app computes the estimate itself, using the ITU-R P.1812 propagation model over Mapterhorn terrain, on Google Play, FOSS, and Desktop alike. The terrain downloads the first time an area is estimated, so that step needs a network connection; if it fails, the form comes back with a note to check your connection. The finished estimate is added under **Manage Map Layers** as a coverage estimate layer, and the map moves to it.
 
 ### Signal Survey
 
@@ -181,23 +184,24 @@ Configure position behavior in **Settings → Device configuration → Position*
 
 ## Karttalähteet
 
-Jokaisessa versiossa kartan työkalurivillä on karttapohjan valitsin. **Google Play** -versioissa käytetään Googlen omia karttatyyppejä. **F-Droid**- ja **Työpöytä**-versioissa käytetään MapLibren vektorityylejä. Alempana karttapohjan valitsimessa kaikki tarjoavat samat rasterikarttapohjat:
+Jokaisessa versiossa kartan työkalurivillä on karttapohjan valitsin. **Google Play** builds open on Google's own
+map types; **FOSS** and **Desktop** builds open on MapLibre's vector styles. Alempana karttapohjan valitsimessa kaikki tarjoavat samat rasterikarttapohjat:
 
-| Karttapohja                               | Viestit                                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Normaali / Satelliitti / Maasto / Hybridi | Vain Google Play – Googlen omat karttatyypit                                                                       |
-| Liberty                                   | Oletus F-Droid- ja Desktop-versioissa. Vektorinen tiekartta                                        |
-| Positron                                  | F-Droid and Desktop only. Vähäkontrastinen vektorikartta, jonka päällä radiomerkit erottuvat hyvin |
-| Tumma                                     | F-Droid and Desktop only. Tummiin teemoihin sopiva vektorikartta                                   |
-| OpenStreetMap                             | Perinteiset rasterimuotoiset tiekarttaruudut                                                                       |
-| OpenTopoMap                               | Rasterimuotoinen topografinen kartta                                                                               |
-| USGS Topo / USGS Imagery                  | Vain Yhdysvaltojen kattavuus                                                                                       |
-| Esri Topo / Esri Imagery                  | Topografinen kartta ja satelliittikuvat                                                                            |
+| Karttapohja                               | Viestit                                                                                                         |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Normaali / Satelliitti / Maasto / Hybridi | Vain Google Play – Googlen omat karttatyypit                                                                    |
+| Liberty                                   | Default on FOSS and Desktop. Vektorinen tiekartta                                               |
+| Positron                                  | FOSS and Desktop only. Vähäkontrastinen vektorikartta, jonka päällä radiomerkit erottuvat hyvin |
+| Tumma                                     | FOSS and Desktop only. Tummiin teemoihin sopiva vektorikartta                                   |
+| OpenStreetMap                             | Perinteiset rasterimuotoiset tiekarttaruudut                                                                    |
+| OpenTopoMap                               | Rasterimuotoinen topografinen kartta                                                                            |
+| USGS Topo / USGS Imagery                  | Vain Yhdysvaltojen kattavuus                                                                                    |
+| Esri Topo / Esri Imagery                  | Topografinen kartta ja satelliittikuvat                                                                         |
 
 Peitekuvat voidaan ottaa käyttöön minkä tahansa karttapohjan päällä karttatasovalikosta:
 
 - **Säätutka** — NOAA NEXRAD -heijastavuus (Yhdysvaltojen kattavuus)
-- **Hillshade** — terrain relief from an online tile source, on **F-Droid** and **Desktop** only; Google
+- **Hillshade** — terrain relief from an online tile source, on **FOSS** and **Desktop** only; Google
   Play draws hillshade from downloaded offline terrain instead. Useful for understanding why a link
   fails, since LoRa range is limited by terrain
 
@@ -217,7 +221,7 @@ Karttatiilet tallennetaan välimuistiin levylle, joten kartan siirtäminen ei la
 
 **Androidissa** tällä samalla näkymällä voidaan tuoda myös paikallinen `.mbtiles`-arkisto täysin offline-käyttöä varten.
 
-On **F-Droid**, select a vector base map first — Liberty, Positron, or Dark — since a download is defined
+On **FOSS** builds, select a vector base map first — Liberty, Positron, or Dark — since a download is defined
 against a vector style and **Start Download** stays disabled over a raster one. Frame the area you want on
 screen, then tap **Start Download** in the layers sheet's **Cache Manager** section: that creates a paused pack
 covering the current zoom plus two levels deeper. Press play on the pack's row to download it. While the offline
@@ -242,7 +246,7 @@ you to zoom in or pick a smaller region. Once the terrain is downloaded, the but
 and **Contours** switches, both off until you turn them on. Hillshade draws at full strength to one zoom level past
 the deepest terrain downloaded for that spot, fades to half strength at two levels past and is gone at three; contours keep drawing.
 On **Google Play**, turning on **Hillshade** also offers **Shade Valleys**, off by default, which darkens valleys and
-gorges by how little sky they see, whichever way they face the light. On **F-Droid** and **Desktop**, the layers sheet
+gorges by how little sky they see, whichever way they face the light. On **FOSS** and **Desktop** builds, the layers sheet
 has an **Offline Terrain** section of its own: frame the area, tap **Start Download**, and the hillshade and
 contours draw automatically from then on, whenever the downloaded area is in view.
 
@@ -251,7 +255,7 @@ contours draw automatically from then on, whenever the downloaded area is in vie
 A pill reading **Offline — showing cached map data** appears over the map whenever the device has no network connection. On **Google Play**
 builds, if you've imported a local `.mbtiles` archive, the map switches to it automatically the moment the
 network drops — no toggle to remember — and switches back once you're reconnected, as long as you haven't
-picked a different base map yourself in between. On **F-Droid**, a downloaded offline area keeps rendering on
+picked a different base map yourself in between. On **FOSS** builds, a downloaded offline area keeps rendering on
 its own; the pill is purely informational there. **Desktop** downloads offline terrain but no base-map
 packs, so the pill is informational there too.
 

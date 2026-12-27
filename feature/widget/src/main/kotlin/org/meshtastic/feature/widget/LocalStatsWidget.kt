@@ -19,7 +19,6 @@ package org.meshtastic.feature.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -27,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
@@ -38,7 +36,6 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.components.CircleIconButton
-import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -49,13 +46,11 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import co.touchlab.kermit.Logger
 import org.jetbrains.compose.resources.stringResource
+import org.meshtastic.app.R
 import org.meshtastic.core.common.di.graphAccessor
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.meshtastic_app_name
 import org.meshtastic.core.resources.refresh
-import org.meshtastic.core.resources.unknown_error
-import org.meshtastic.core.ui.util.label
 import org.meshtastic.sdk.ConnectionState
 
 class LocalStatsWidget : GlanceAppWidget() {
@@ -99,25 +94,17 @@ class LocalStatsWidget : GlanceAppWidget() {
      */
     override fun onCompositionError(context: Context, glanceId: GlanceId, appWidgetId: Int, throwable: Throwable) {
         Logger.e(throwable) { "LocalStatsWidget composition failed; rendering error UI" }
-        val errorViews =
-            RemoteViews(context.packageName, R.layout.widget_composition_error).apply {
-                setTextViewText(R.id.widget_composition_error_text, getString(Res.string.unknown_error))
-            }
-        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, errorViews)
+        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, compositionErrorViews(context))
     }
 
     @Composable
     internal fun WidgetContent(state: LocalStatsWidgetUiState) {
         val context = LocalContext.current
-        val size = LocalSize.current
-        val oneRow = WidgetSizes.isOneRow(size)
-        val compact = WidgetSizes.isCompact(size)
-        val wide = WidgetSizes.isWide(size)
-        val refresh = wide && !compact
+        val plan = localStatsPlan(state, LocalSize.current, WidgetSizes.cell(), WidgetSizes.fontScale())
         // Mandatory: without this bridge every stringResource call below throws. See WidgetResourceEnvironment.
         WidgetResourceEnvironment {
-            GlanceTheme {
-                Scaffold(
+            MeshtasticWidgetTheme {
+                WidgetScaffold(
                     modifier =
                     GlanceModifier.fillMaxSize()
                         .clickable(
@@ -128,39 +115,32 @@ class LocalStatsWidget : GlanceAppWidget() {
                         ),
                 ) {
                     Column(modifier = GlanceModifier.fillMaxSize().padding(bottom = 4.dp)) {
-                        if (!oneRow) {
+                        plan.header?.let { header ->
                             // Refresh needs the width of two-plus cells beside the title; the whole widget opens the
                             // app.
                             WidgetHeader(
                                 title = stringResource(Res.string.meshtastic_app_name),
-                                compact = compact,
-                                action = if (refresh) ({ RefreshButton() }) else null,
+                                compact = header.compact,
+                                action = if (header.refresh) ({ RefreshButton() }) else null,
                             )
                             Spacer(GlanceModifier.height(4.dp))
                         }
                         // The body takes what the header leaves, so a body that fills itself never runs under the
                         // bottom edge.
                         Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                            when {
-                                !state.showContent -> StatusBody(statusText(state), state.isConnecting, oneRow)
-
-                                oneRow -> StatsRow(state, wide)
-
-                                compact -> StatsSquare(state, wide)
-
-                                else ->
-                                    StatsTall(
-                                        state,
-                                        wide,
-                                        columns = WidgetSizes.columns(),
-                                        extra = WidgetSizes.isExtraTall(size),
-                                        headerHeight =
-                                        if (refresh) {
-                                            WidgetSizes.Heights.actionHeader
-                                        } else {
-                                            WidgetSizes.Heights.header
-                                        },
+                            when (val body = plan.body) {
+                                is StatsBody.Status ->
+                                    StatusBody(
+                                        body.label?.let { stringResource(it) }.orEmpty(),
+                                        body.connecting,
+                                        body.oneRow,
                                     )
+
+                                is StatsBody.Row -> StatsRow(body)
+
+                                is StatsBody.Square -> StatsSquare(body)
+
+                                is StatsBody.Tall -> StatsTall(body)
                             }
                         }
                     }
@@ -178,10 +158,6 @@ class LocalStatsWidget : GlanceAppWidget() {
             backgroundColor = null,
         )
     }
-
-    @Composable
-    private fun statusText(state: LocalStatsWidgetUiState): String =
-        if (state.connectionState == ConnectionState.Connected) "" else stringResource(state.connectionState.label)
 }
 
 internal fun createMockWidgetState() = LocalStatsWidgetUiState(

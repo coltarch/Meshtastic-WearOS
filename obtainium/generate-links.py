@@ -59,10 +59,8 @@ RELEASES_API = "https://api.github.com/repos/meshtastic/Meshtastic-Android/relea
 # the two channels a normal user should be choosing between.
 README_CHANNELS = ("stable", "open")
 
-# Release assets are androidApp-<flavor>[-<abi>]-release.apk; snapshot builds
-# attach androidApp-<flavor>-<abi>-debug-<versionCode>.apk instead. The google
-# flavor ships a single universal release APK, so it needs no arch filter; the
-# fdroid flavor is split per ABI and lets Obtainium's arch filter choose.
+# Release assets are androidApp-google-release.apk and androidApp-foss-universal-release.apk, one universal APK per
+# flavor. Snapshot builds attach androidApp-<flavor>-universal-debug-<versionCode>.apk.
 FLAVORS = {
     "google": {
         "label": "google",
@@ -73,17 +71,17 @@ FLAVORS = {
         },
         "debug_id": "com.geeksville.mesh.google.debug",
     },
-    "fdroid": {
-        "label": "fdroid",
+    "foss": {
+        "label": "foss",
         "release_apk": {
-            "apkFilterRegEx": r"fdroid-.*-release\.apk$",
+            "apkFilterRegEx": r"(?:foss|fdroid)-.*-release\.apk$",
             "autoApkFilterByArch": True,
         },
         "debug_apk": {
-            "apkFilterRegEx": r"fdroid-.*-debug-\d+\.apk$",
+            "apkFilterRegEx": r"foss-.*-debug-\d+\.apk$",
             "autoApkFilterByArch": True,
         },
-        "debug_id": "com.geeksville.mesh.fdroid.debug",
+        "debug_id": "com.geeksville.mesh.foss.debug",
     },
 }
 
@@ -180,7 +178,7 @@ def render_table(channels=None, label_of=None):
     lines = [
         BEGIN,
         "",
-        "| Channel | `google` flavor | `fdroid` flavor |",
+        "| Channel | `google` flavor | `foss` flavor |",
         "|---|---|---|",
     ]
     for channel in channels:

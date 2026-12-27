@@ -1,0 +1,440 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.core.data.manager
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import okio.ByteString.Companion.toByteString
+import org.meshtastic.core.common.di.asServiceScope
+import org.meshtastic.core.model.DataPacket
+import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.NodeAddress
+import org.meshtastic.core.repository.RadioSessionContext
+import org.meshtastic.core.testing.node.FakeNodeManager
+import org.meshtastic.core.testing.platform.FakeMeshNotificationManager
+import org.meshtastic.core.testing.platform.FakeMeshNotificationManager.LowBatteryPost
+import org.meshtastic.core.testing.radio.FakeMeshConnectionManager
+import org.meshtastic.core.testing.radio.FakeRadioInterfaceService
+import org.meshtastic.proto.Data
+import org.meshtastic.proto.DeviceMetrics
+import org.meshtastic.proto.EnvironmentMetrics
+import org.meshtastic.proto.MeshPacket
+import org.meshtastic.proto.PortNum
+import org.meshtastic.proto.PowerMetrics
+import org.meshtastic.proto.SoilWaterMetrics
+import org.meshtastic.proto.Telemetry
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TelemetryPacketHandlerImplTest {
+
+    private val nodeManager = FakeNodeManager()
+    private val connectionManager = FakeMeshConnectionManager()
+    private val serviceNotifications = FakeMeshNotificationManager()
+    private val radioInterfaceService = FakeRadioInterfaceService()
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val testScope = TestScope(testDispatcher)
+
+    private lateinit var handler: TelemetryPacketHandlerImpl
+
+    private val myNodeNum = 12345
+    private val remoteNodeNum = 99999
+    private val radioSession = RadioSessionContext(generation = 1L, address = "test:telemetry")
+
+    @BeforeTest
+    fun setUp() {
+        nodeManager.setNodes(listOf(Node(num = myNodeNum), Node(num = remoteNodeNum)))
+        radioInterfaceService.sessionScopeResolver = { if (it == radioSession) testScope.backgroundScope else null }
+        handler =
+            TelemetryPacketHandlerImpl(
+                nodeManager = nodeManager,
+                connectionManager = lazy { connectionManager },
+                serviceNotifications = serviceNotifications,
+                radioInterfaceService = radioInterfaceService,
+                scope = testScope.asServiceScope(),
+            )
+    }
+
+    private fun makeTelemetryPacket(from: Int, telemetry: Telemetry): MeshPacket {
+        val payload = telemetry.encode().toByteString()
+        return MeshPacket.Builder()
+            .also { wb ->
+                wb.from = from
+                wb.decoded =
+                    Data.Builder()
+                        .also { wb ->
+                            wb.portnum = PortNum.TELEMETRY_APP
+                            wb.payload = payload
+                        }
+                        .build()
+                wb.rx_time = 1700000000
+            }
+            .build()
+    }
+
+    private fun makeDataPacket(from: Int): DataPacket = DataPacket(
+        id = 1,
+        time = 1700000000000L,
+        to = NodeAddress.ID_BROADCAST,
+        from = NodeAddress.numToDefaultId(from),
+        bytes = null,
+        dataType = PortNum.TELEMETRY_APP.value,
+    )
+
+    // ---------- Device metrics from local node ----------
+
+    @Test
+    fun `local device metrics updates telemetry on connectionManager`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.device_metrics =
+                        DeviceMetrics.Builder()
+                            .also { wb ->
+                                wb.battery_level = 80
+                                wb.voltage = 4.1f
+                            }
+                            .build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(myNodeNum, telemetry)
+        val dataPacket = makeDataPacket(myNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertEquals(1, connectionManager.telemetryUpdates.size)
+    }
+
+    // ---------- Device metrics from remote node ----------
+
+    @Test
+    fun `remote device metrics leave the node row to the SDK node update`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.device_metrics =
+                        DeviceMetrics.Builder()
+                            .also { wb ->
+                                wb.battery_level = 90
+                                wb.voltage = 4.2f
+                            }
+                            .build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(remoteNodeNum, telemetry)
+        val dataPacket = makeDataPacket(remoteNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertTrue(nodeManager.sessionNodeUpdates.isEmpty())
+        assertTrue(connectionManager.telemetryUpdates.isEmpty())
+    }
+
+    // ---------- Environment metrics ----------
+
+    @Test
+    fun `environment metrics updates node with environment data`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.environment_metrics =
+                        EnvironmentMetrics.Builder()
+                            .also { wb ->
+                                wb.temperature = 25.5f
+                                wb.relative_humidity = 60.0f
+                            }
+                            .build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(remoteNodeNum, telemetry)
+        val dataPacket = makeDataPacket(remoteNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertTrue(nodeManager.sessionNodeUpdates.any { it.nodeNum == remoteNodeNum && it.session == radioSession })
+    }
+
+    @Test
+    fun `soil water metrics updates node with probe data`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.soil_water_metrics = SoilWaterMetrics.Builder().also { wb -> wb.soil_ph = 6.8f }.build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(remoteNodeNum, telemetry)
+        val dataPacket = makeDataPacket(remoteNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        val updated = nodeManager.nodeDBbyNodeNum[remoteNodeNum]
+        assertEquals(6.8f, updated?.soilWaterMetrics?.soil_ph)
+        assertNull(updated?.soilWaterMetrics?.nitrogen)
+    }
+
+    // ---------- Power metrics ----------
+
+    @Test
+    fun `power metrics updates node with power data`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.power_metrics = PowerMetrics.Builder().also { wb -> wb.ch1_voltage = 3.3f }.build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(remoteNodeNum, telemetry)
+        val dataPacket = makeDataPacket(remoteNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertTrue(nodeManager.sessionNodeUpdates.any { it.nodeNum == remoteNodeNum && it.session == radioSession })
+    }
+
+    // ---------- Telemetry time handling ----------
+
+    @Test
+    fun `telemetry with time 0 gets time from dataPacket`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 0
+                    wb.device_metrics =
+                        DeviceMetrics.Builder()
+                            .also { wb ->
+                                wb.battery_level = 50
+                                wb.voltage = 3.8f
+                            }
+                            .build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(myNodeNum, telemetry)
+        val dataPacket = makeDataPacket(myNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(telemetry.newBuilder().also { it.time = 1700000000 }.build()),
+            connectionManager.telemetryUpdates,
+        )
+    }
+
+    // ---------- Null payload ----------
+
+    @Test
+    fun `handleTelemetry with null decoded payload returns early`() = testScope.runTest {
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.from = myNodeNum
+                    wb.decoded = null
+                }
+                .build()
+        val dataPacket = makeDataPacket(myNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertTrue(nodeManager.sessionNodeUpdates.isEmpty())
+    }
+
+    @Test
+    fun `handleTelemetry with empty payload bytes returns early`() = testScope.runTest {
+        val packet =
+            MeshPacket.Builder()
+                .also { wb ->
+                    wb.from = myNodeNum
+                    wb.decoded =
+                        Data.Builder()
+                            .also { wb ->
+                                wb.portnum = PortNum.TELEMETRY_APP
+                                wb.payload = okio.ByteString.EMPTY
+                            }
+                            .build()
+                }
+                .build()
+        val dataPacket = makeDataPacket(myNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+        // No crash — decodeOrNull returns null for empty payload
+    }
+
+    // ---------- Battery notification: healthy battery does NOT trigger ----------
+
+    @Test
+    fun `healthy battery level does not trigger low battery notification`() = testScope.runTest {
+        val telemetry =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.device_metrics =
+                        DeviceMetrics.Builder()
+                            .also { wb ->
+                                wb.battery_level = 80
+                                wb.voltage = 4.0f
+                            }
+                            .build()
+                }
+                .build()
+        val packet = makeTelemetryPacket(myNodeNum, telemetry)
+        val dataPacket = makeDataPacket(myNodeNum)
+
+        handler.handleTelemetry(packet, dataPacket, myNodeNum, radioSession)
+        advanceUntilIdle()
+
+        assertTrue(serviceNotifications.lowBatteryPosts.isEmpty())
+        assertTrue(myNodeNum in serviceNotifications.lowBatteryCancelled)
+    }
+
+    @Test
+    fun `low local battery posts on the local low-battery path`() = testScope.runTest {
+        handler.handleTelemetry(
+            makeTelemetryPacket(myNodeNum, lowBatteryTelemetry()),
+            makeDataPacket(myNodeNum),
+            myNodeNum,
+            radioSession,
+        )
+        advanceUntilIdle()
+
+        val reported = Node(num = myNodeNum, deviceMetrics = checkNotNull(lowBatteryTelemetry().device_metrics))
+        assertTrue(LowBatteryPost(reported, isRemote = false) in serviceNotifications.lowBatteryPosts)
+    }
+
+    @Test
+    fun `every low reading reaches the notification manager`() = testScope.runTest {
+        repeat(2) {
+            handler.handleTelemetry(
+                makeTelemetryPacket(myNodeNum, lowBatteryTelemetry()),
+                makeDataPacket(myNodeNum),
+                myNodeNum,
+                radioSession,
+            )
+            advanceUntilIdle()
+        }
+
+        assertEquals(2, serviceNotifications.lowBatteryPosts.size)
+    }
+
+    @Test
+    fun `external power ends the low-battery episode`() = testScope.runTest {
+        val powered =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.device_metrics = DeviceMetrics.Builder().also { wb -> wb.battery_level = 101 }.build()
+                }
+                .build()
+
+        handler.handleTelemetry(
+            makeTelemetryPacket(myNodeNum, powered),
+            makeDataPacket(myNodeNum),
+            myNodeNum,
+            radioSession,
+        )
+        advanceUntilIdle()
+
+        assertTrue(serviceNotifications.lowBatteryPosts.isEmpty())
+        assertTrue(myNodeNum in serviceNotifications.lowBatteryCancelled)
+    }
+
+    @Test
+    fun `low battery on a remote node that is not a favorite is ignored`() = testScope.runTest {
+        nodeManager.setNodes(listOf(Node(num = myNodeNum), Node(num = remoteNodeNum)))
+
+        handler.handleTelemetry(
+            makeTelemetryPacket(remoteNodeNum, lowBatteryTelemetry()),
+            makeDataPacket(remoteNodeNum),
+            myNodeNum,
+            radioSession,
+        )
+        advanceUntilIdle()
+
+        assertTrue(serviceNotifications.lowBatteryPosts.isEmpty())
+        assertTrue(serviceNotifications.lowBatteryCancelled.isEmpty())
+    }
+
+    @Test
+    fun `a reading with voltage but no battery level neither warns nor clears`() = testScope.runTest {
+        val noLevel =
+            Telemetry.Builder()
+                .also { wb ->
+                    wb.time = 1700000000
+                    wb.device_metrics = DeviceMetrics.Builder().also { wb -> wb.voltage = 3.4f }.build()
+                }
+                .build()
+
+        handler.handleTelemetry(
+            makeTelemetryPacket(myNodeNum, noLevel),
+            makeDataPacket(myNodeNum),
+            myNodeNum,
+            radioSession,
+        )
+        advanceUntilIdle()
+
+        assertTrue(serviceNotifications.lowBatteryPosts.isEmpty())
+        assertTrue(serviceNotifications.lowBatteryCancelled.isEmpty())
+    }
+
+    @Test
+    fun `low battery on a remote favorite posts on the remote low-battery path`() = testScope.runTest {
+        val favorite = Node(num = remoteNodeNum, isFavorite = true)
+        nodeManager.setNodes(listOf(Node(num = myNodeNum), favorite))
+
+        handler.handleTelemetry(
+            makeTelemetryPacket(remoteNodeNum, lowBatteryTelemetry()),
+            makeDataPacket(remoteNodeNum),
+            myNodeNum,
+            radioSession,
+        )
+        advanceUntilIdle()
+
+        val reported = favorite.copy(deviceMetrics = checkNotNull(lowBatteryTelemetry().device_metrics))
+        assertTrue(LowBatteryPost(reported, isRemote = true) in serviceNotifications.lowBatteryPosts)
+    }
+
+    private fun lowBatteryTelemetry() = Telemetry.Builder()
+        .also { wb ->
+            wb.time = 1700000000
+            wb.device_metrics =
+                DeviceMetrics.Builder()
+                    .also { wb ->
+                        wb.battery_level = 10
+                        wb.voltage = 3.4f
+                    }
+                    .build()
+        }
+        .build()
+}

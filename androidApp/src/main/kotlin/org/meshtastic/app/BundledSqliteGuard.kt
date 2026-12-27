@@ -45,11 +45,14 @@ internal const val BUNDLED_SQLITE_LIBRARY = "sqliteJni"
 private const val TAG = "BundledSqliteGuard"
 
 /** Whether [load] succeeds. Only a failed link counts: anything else is a bug and still crashes. */
-internal fun bundledSqliteLoads(load: () -> Unit): Boolean = try {
+internal fun bundledSqliteLoads(
+    supportedAbis: () -> List<String> = { Build.SUPPORTED_ABIS.asList() },
+    load: () -> Unit,
+): Boolean = try {
     load()
     true
 } catch (e: UnsatisfiedLinkError) {
-    Logger.withTag(TAG).e(e) { "Bundled SQLite can't load on ${Build.SUPPORTED_ABIS.joinToString()}" }
+    Logger.withTag(TAG).e(e) { "Bundled SQLite can't load on ${supportedAbis().joinToString()}" }
     false
 }
 
@@ -62,7 +65,7 @@ private const val APP_NAMESPACE = "org.meshtastic."
  * Every receiver and service the app declares, each of which can start the process without the user opening the app.
  * Providers and library components are left alone: none of them opens the database.
  */
-internal fun Context.appEntryPoints(): List<ComponentName> {
+internal fun Context.appEntryPoints(): List<String> {
     val flags = PackageManager.GET_RECEIVERS or PackageManager.GET_SERVICES or PackageManager.MATCH_DISABLED_COMPONENTS
     val info: PackageInfo =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -74,36 +77,48 @@ internal fun Context.appEntryPoints(): List<ComponentName> {
     return (info.receivers.orEmpty().asList<ComponentInfo>() + info.services.orEmpty().asList())
         .map { it.name }
         .filter(::isAppEntryPoint)
-        .map { ComponentName(packageName, it) }
+}
+
+/** Reads and sets the enabled state of this app's components, named by class. */
+internal interface ComponentEnabler {
+    fun enabledSetting(className: String): Int
+
+    fun setEnabledSetting(className: String, state: Int)
+}
+
+private class PackageManagerComponentEnabler(private val context: Context) : ComponentEnabler {
+    private fun component(className: String) = ComponentName(context.packageName, className)
+
+    override fun enabledSetting(className: String) =
+        context.packageManager.getComponentEnabledSetting(component(className))
+
+    override fun setEnabledSetting(className: String, state: Int) =
+        context.packageManager.setComponentEnabledSetting(component(className), state, PackageManager.DONT_KILL_APP)
 }
 
 /**
  * Stops the system starting [appEntryPoints]. Synchronous, because the component that started this process runs next.
  */
-internal fun Context.disableAppEntryPoints() {
-    appEntryPoints().forEach {
-        packageManager.setComponentEnabledSetting(
-            it,
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP,
-        )
-    }
+internal fun Context.disableAppEntryPoints() =
+    disableAppEntryPoints(appEntryPoints(), PackageManagerComponentEnabler(this))
+
+internal fun disableAppEntryPoints(entryPoints: List<String>, components: ComponentEnabler) {
+    entryPoints.forEach { components.setEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
 }
 
 /**
  * Undoes [disableAppEntryPoints] once the library loads, as after an update that ships it. Component state survives an
  * update, so nothing else would. Back to the manifest's own default, not forced on.
  */
-internal fun Context.restoreAppEntryPoints() {
-    appEntryPoints()
-        .filter { packageManager.getComponentEnabledSetting(it) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED }
+internal fun Context.restoreAppEntryPoints() =
+    restoreAppEntryPoints(appEntryPoints(), PackageManagerComponentEnabler(this))
+
+internal fun restoreAppEntryPoints(entryPoints: List<String>, components: ComponentEnabler) {
+    entryPoints
+        .filter { components.enabledSetting(it) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED }
         .forEach {
-            Logger.withTag(TAG).i { "Re-enabling ${it.className}" }
-            packageManager.setComponentEnabledSetting(
-                it,
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-                PackageManager.DONT_KILL_APP,
-            )
+            Logger.withTag(TAG).i { "Re-enabling $it" }
+            components.setEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
         }
 }
 

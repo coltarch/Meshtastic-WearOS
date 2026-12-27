@@ -5,9 +5,9 @@
 The `:feature:xr` module holds the Android XR support on Jetpack XR (`androidx.xr.compose`, `scenecore`, `runtime`).
 
 - `SpatialShell` wraps `MainScreen`. In Home Space it draws the app as is, plus a button at the bottom start of the window that enters Full Space. In Full Space it keeps the app as the main panel at its Home Space size and adds an orbiter below it with a button to go back and one for the terrain map.
-- Phones, tablets and desktop see no change: everything is gated on `LocalSpatialCapabilities` and `LocalSession`.
+- Off XR, `SpatialShell` provides `LocalOpenDeskTable` when ARCore supports the device, and the Google map's toolbar uses it to open the same terrain table on the camera ([View on your desk](#view-on-your-desk-google-flavor)). Everything spatial is gated on `LocalSpatialCapabilities` and `LocalSession`.
 
-**Target: Android only, google flavor only** (not KMP — uses the `meshtastic.android.library` + `meshtastic.android.library.compose` convention plugins). Jetpack XR depends on ARCore (`com.google.ar:core`) and a prebuilt native renderer (`com.google.ar:impress`), so `androidApp` takes this module with `googleImplementation` and the fdroid flavor's `AppSpatialShell` is a pass-through.
+**Target: Android only, `android-google` only** (a `kmp/lib` with `platforms: [android]`, applying the `kmp-library` and `kmp-compose` templates). Jetpack XR depends on ARCore (`com.google.ar:core`) and a prebuilt native renderer (`com.google.ar:impress`), so only `apps/android-google` depends on this module, and `android-foss`'s `AppSpatialShell` is a pass-through.
 
 ## Device model in your space
 
@@ -16,13 +16,38 @@ The `:feature:xr` module holds the Android XR support on Jetpack XR (`androidx.x
 - The banana is a separate entity under the device, on its left, so it moves with the device and toggling it does not reload the device.
 - The device's live screen is a panel on its display glass, fed by the mirror frames the phone views use. It is made at 512 px and scaled to the glass, and draws without bitmap smoothing.
 - Entities are disposed before the models they borrow: the native side aborts if a model is released while an entity holds it.
+- Seven taps on the panel's title swap the device for Chirpy or back, the phone viewer's easter egg (`chirpyTaps`). The swap reloads the model, so it returns to its place beside the panel. Chirpy's GLB has no animations, so he stands still.
 
 ## Terrain map
 
-The orbiter's map button shows the mesh's ground as a turning table beside the app: a `CustomMesh` heightfield built from Mapterhorn tiles, with a compass bezel and a zoom slider. Its control panel picks a raster basemap from `MapTileCatalogue` to drape (`TerrainTexture`) or the elevation colors, toggles contours (`TerrainContours`, in the app's units) and buildings (`TerrainBuildings`, from a downloaded offline region at zoom 13 or deeper, offered only when one has them), and credits the sources. Nodes are pins, or towers for infrastructure roles (`TerrainMarkers`), and comets (`TerrainComets`) fly along each link the connected node hears and each way of the last traceroute that had a route. With no connected node the table anchors on the node nearest the median position. Elevation comes from `MapterhornTileSource` over `:feature:map-terrain`'s `MapterhornElevationTiles`, made fresh for each build with the app's downloaded terrain regions (`SpatialShell`'s `terrainRegions`), so the table shares the Site Planner's disk tile store and works offline inside a region. A ground built from region stand-ins is not kept for its circle, so the next build after the network is back downloads the exact tiles. The model (frame, height grid, disk mesh, wheel, zoom, volume fit) is in `:feature:map-terrain` under `terrain/spatial`, ported from the Apple client.
+The orbiter's map button shows the mesh's ground as a turning table beside the app: a `CustomMesh` heightfield built from Mapterhorn tiles, with a compass bezel and a zoom slider. Its control panel picks a raster basemap from `MapTileCatalogue` to drape (`TerrainTexture`) or the elevation colors, toggles contours (`TerrainContours`, in the app's units, with the longer index lines' elevations set in gaps along them by `ContourLabels`) and buildings (`TerrainBuildings`, from a downloaded offline region at zoom 13 or deeper, offered only when one has them) and place names (`TerrainPlaces`: the offline region's `places` and `water` points, chosen by `:feature:map-terrain`'s `SpatialPlaceLabels` and laid flat on the ground as one glb of quads cut from one image), and credits the sources. Nodes are pins, or towers for infrastructure roles (`TerrainMarkers`), thin straight lines join the pairs of nodes that Neighbor Info reports say hear each other (`TerrainLinks`, dashed when only one of the two reports the other, behind the Links chip), and comets (`TerrainComets`) fly along each link the connected node hears and each way of the last traceroute that had a route. Waypoints are pins with their icon and name (`TerrainWaypoints`), and their geofences are outlined on the ground (`TerrainFences`), including a fence whose waypoint is off the table. The node and waypoint layers are keyed on what they draw (`nodeLayerKey`, `waypointKey`), so a node that moves or first reports a position redraws its layer, not the ground. With no connected node the table anchors on the node nearest the median position. Elevation comes from `MapterhornTileSource` over `:feature:map-terrain`'s `MapterhornElevationTiles`, made fresh for each build with the app's downloaded terrain regions (`SpatialShell`'s `terrainRegions`), so the table shares the Site Planner's disk tile store and works offline inside a region. A ground built from region stand-ins is not kept for its circle, so the next build after the network is back downloads the exact tiles. The model (frame, height grid, disk mesh, wheel, zoom, volume fit) is in `:feature:map-terrain` under `terrain/spatial`, ported from the Apple client.
 
 - Vertex color is `UBYTE4_NORM`, and the unlit material's base color is white; SceneCore rejects float colors, and without the white factor every mesh draws black.
 - Entities are disposed before the meshes and material they borrow, as with the device model.
+
+## Palm status card
+
+`PalmStatusCard` shows the connected radio's name, link, battery and the unread total on a small panel over an upturned palm, from the `PALM` joint of `androidx.xr.arcore`'s `Hand`. `SpatialShell` does not call it yet, and the app does not declare `android.permission.HAND_TRACKING`.
+
+- `PalmPose` decides when the card shows: a hidden card needs the palm within 35 degrees of up and within 70 degrees of the eyes, and a shown one stays to 50 and 85. The palm's normal is the joint's -Y.
+- The card floats 10 cm above the palm, turned and tipped to the eyes. The eyes come from `ArDevice` when the session tracks the device, and otherwise are taken to be 35 cm up and 35 cm back along the forearm.
+- It asks for hand tracking once per install and draws nothing while that is refused. It uses head tracking only when the app already holds `android.permission.HEAD_TRACKING`.
+- The secondary hand is tried first, then the primary.
+
+## Wall boards
+
+Android XR has no home-screen widgets, so `boards/` holds their content as plain Compose: `TraceRouteBoard` and `NodeTrackerBoard`, each inside `BoardFrame`. Nothing shows them yet; `SpatialShell` does not place a board.
+
+- `traceRouteBoardState` picks the newest traceroute response addressed to us and lays out both legs, each stop with the SNR it heard the packet at. A response that answers no request the app sent is marked observed and has no round trip.
+- `NodeTrackerBoard` draws `core:model`'s `NodeTrackerWidgetState`, the state the Node Tracker widget renders.
+
+## Spatial audio
+
+`SpatialAudioEngine` plays the cues in `SpatialCue` from one `SoundPool`: at an entity as a point source (`SpatialSoundPool` with `PointSourceParams`), or unplaced when given none. `CueGate` keeps every cue silent while `LocalSpatialCapabilities.isSpatialAudioEnabled` is off and lets each cue sound at most once per `CUE_MIN_GAP_MILLIS`, so a burst of packets is one sound; a play that returns no stream does not count. A cue file that fails to load stays silent.
+
+In Full Space, `MessageCue` sounds `MessageReceived` when the unread message count rises, at the terrain table when it is up. The count it starts with sounds nothing, and neither does a change of local node: the count follows the connected device's database, so `settledUnreadMessages` pairs it with `myNodeNum` and waits `UNREAD_SETTLE_MILLIS` for both to settle. Muted conversations still sound it, as `getUnreadCountTotal` does not exclude them.
+
+The cue files under `composeResources/files/cues` are synthesized by `scripts/xr-audio-cues.py`; rerun it after changing a cue. The pool loads from a path, so the engine copies them into the cache directory first.
 
 ## Key Rules
 
@@ -36,6 +61,6 @@ The orbiter's map button shows the mesh's ground as a turning table beside the a
 
 The map's **View on your desk** button opens the terrain table over the camera on an ARCore-capable phone. Grant camera access, scan a textured horizontal surface, then tap it to place the table. Pinch to resize, drag one finger to rotate, or tap another surface to move it. Close returns to the map; denying camera access also returns to the map. If ARCore cannot start, the screen explains that AR is unavailable and remains closable.
 
-Tap two node labels to show a terrain profile, line of sight and first Fresnel zone. Long-press the rendered terrain to consider a 10 m relay and check visibility to the displayed nodes. The cards use the app's Units setting. Calculations assume 915 MHz, estimated antenna heights (2 m for clients, 10 m for infrastructure), and a 4/3 effective Earth radius. They exclude buildings, vegetation and RF interference; a clear terrain path does not guarantee radio reception. Missing elevation is shown as a flat-terrain warning.
+Tap two node labels to show a terrain profile, line of sight and first Fresnel zone. Long-press the rendered terrain to consider a 10 m relay and check visibility to the displayed nodes. The cards use the app's Units setting. Calculations use the connected radio's frequency (`terrainFrequencyMHz`, 915 MHz until the radio reports one), estimated antenna heights (2 m for clients, 10 m for infrastructure), and a 4/3 effective Earth radius. They exclude buildings, vegetation and RF interference; a clear terrain path does not guarantee radio reception. Missing elevation is shown as a flat-terrain warning.
 
 `TerrainLineOfSightTest` checks the physical profile, Fresnel radius, Earth curvature, verdict boundaries, ridge obstruction, relay visibility and terrain surface hit testing without Android or AR hardware. Placement and link display were checked by replaying a recorded ARCore session on an emulator; gestures, live tracking and Filament lifecycle still need device validation.
