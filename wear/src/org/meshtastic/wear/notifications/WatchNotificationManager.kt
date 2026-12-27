@@ -38,7 +38,7 @@ internal const val RETRY_REPLY_ACTION = "org.meshtastic.wear.RETRY_REPLY"
 private const val EXTRA_DELIVERY_SCOPE = "org.meshtastic.wear.delivery_scope"
 private const val EXTRA_DELIVERY_ROWS = "org.meshtastic.wear.delivery_rows"
 
-internal data class WatchMessageDelivery(val scope: String, val rows: Set<Long>, val retry: Boolean)
+internal data class WatchMessageDelivery(val scope: String, val rows: Set<Long>)
 
 /**
  * The reply action's `RemoteInput` key — deliberately the one the in-app "Reply (Mic / Keys)" button already uses, so a
@@ -65,8 +65,8 @@ class WatchNotificationManager(private val context: Context) {
         timestamp: Long,
         quickReplies: List<String>,
         delivery: WatchMessageDelivery? = null,
-    ) {
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    ): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         ensureChannel()
         val id = contactKey.hashCode()
         val input = RemoteInput.Builder(KEY_REPLY).setLabel(REPLY_LABEL).setChoices(quickReplies.toTypedArray())
@@ -83,7 +83,6 @@ class WatchNotificationManager(private val context: Context) {
                 .setContentTitle(senderName)
                 .setContentText(text)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setOnlyAlertOnce(delivery?.retry == true)
                 .addExtras(
                     Bundle().apply {
                         delivery?.let {
@@ -97,6 +96,7 @@ class WatchNotificationManager(private val context: Context) {
                 .addAction(action)
                 .build()
         NotificationManagerCompat.from(context).notify(contactKey, id, notification)
+        return true
     }
 
     /** Android can confirm a delivery while its notification is still active. */

@@ -63,9 +63,11 @@ import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -328,6 +330,41 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun failedNewPostRetriesWithAlertOverOlderConversationNotification() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        startMessageGraph()
+        val privacy = watchPrivacyState(app)
+        val old = incomingMessage(4, "older notification", 100)
+        val fresh = incomingMessage(5, "new message", 101)
+        val listener = messageListener()
+        try {
+            listener.get().onMessageReceived(messageSnapshot(10, old, namespace = "test-db"))
+            runCurrent()
+            val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(old.uuid))
+            WatchNotificationManager(app)
+                .post(old.contactKey, old.senderName, old.text, old.timestamp, emptyList(), delivery)
+
+            listener.get().postNotification = { throw IllegalStateException("simulated posting failure") }
+            val next = messageSnapshot(11, fresh, old, namespace = "test-db")
+            listener.get().onMessageReceived(next)
+            runCurrent()
+            assertEquals(setOf(fresh.uuid), privacy.messageNotificationState()?.pendingIds)
+            assertEquals(listOf(old.text), notifications.previews())
+
+            listener.get().postNotification = { it() }
+            listener.get().onMessageReceived(next)
+            runCurrent()
+            assertEquals(listOf(fresh.text), notifications.previews())
+            val flags = notifications.activeNotifications.single().notification.flags
+            assertFalse(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
     fun committedPendingAlertWaitsForFreshPermissionThenRetries() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
@@ -351,7 +388,7 @@ class DataLayerListenerServiceTest {
             runCurrent()
             assertEquals(listOf(row.text), notifications.previews())
             val flags = notifications.activeNotifications.single().notification.flags
-            assertTrue(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertFalse(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
             assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
             notifications.cancelAll()
             listener.get().onMessageReceived(replay)
@@ -370,7 +407,7 @@ class DataLayerListenerServiceTest {
         val row = incomingMessage(5, "already posted", 100)
         savePendingMessage(privacy, row, sequence = 12)
         val manager = WatchNotificationManager(app)
-        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid), retry = false)
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid))
         manager.post(row.contactKey, row.senderName, "older preview", row.timestamp, emptyList())
         manager.post(row.contactKey, row.senderName, row.text, row.timestamp, emptyList(), delivery)
         assertEquals(listOf(row.text), notifications.previews())
@@ -392,6 +429,89 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun activeReceiptCompletesPostedRetryWithoutPostingAgain() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "already posted", 100)
+        startMessageGraph()
+        savePendingMessage(privacy, row, sequence = 12)
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid))
+        WatchNotificationManager(app)
+            .post(row.contactKey, row.senderName, row.text, row.timestamp, emptyList(), delivery)
+        val listener = messageListener()
+        try {
+            var attempts = 0
+            listener.get().postNotification = {
+                attempts++
+                it()
+            }
+            listener.get().onMessageReceived(messageSnapshot(13, row, namespace = "test-db"))
+            runCurrent()
+            assertEquals(0, attempts)
+            assertEquals(listOf(row.text), notifications.previews())
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun disabledNotificationsKeepAnUnpostedRowPending() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "pending until enabled", 100)
+        startMessageGraph()
+        savePendingMessage(privacy, row, sequence = 12)
+        val listener = messageListener()
+        try {
+            shadowOf(notifications).setNotificationsEnabled(false)
+            val snapshot = messageSnapshot(13, row, namespace = "test-db")
+            listener.get().onMessageReceived(snapshot)
+            runCurrent()
+            assertEquals(emptyList(), notifications.previews())
+            assertEquals(setOf(row.uuid), privacy.messageNotificationState()?.pendingIds)
+
+            shadowOf(notifications).setNotificationsEnabled(true)
+            listener.get().onMessageReceived(snapshot)
+            runCurrent()
+            assertEquals(listOf(row.text), notifications.previews())
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            shadowOf(notifications).setNotificationsEnabled(true)
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun mixedPostedAndUnconfirmedRowsOnlyPostTheUnconfirmedRows() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val posted = incomingMessage(5, "already posted", 100)
+        val pending = incomingMessage(6, "not yet posted", 101)
+        startMessageGraph()
+        assertTrue(privacy.bindsPhone("phone", "test-epoch"))
+        val state = MessageNotificationState("test-db", MessageNotificationCursor(0, 6), setOf(5, 6))
+        assertTrue(privacy.acceptSnapshot(WatchSyncCategory.RecentMessages, 5, 12, messageState = state))
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(posted.uuid))
+        WatchNotificationManager(app)
+            .post(posted.contactKey, posted.senderName, posted.text, posted.timestamp, emptyList(), delivery)
+        val listener = messageListener()
+        try {
+            listener.get().onMessageReceived(messageSnapshot(13, pending, posted, namespace = "test-db"))
+            runCurrent()
+            assertEquals(listOf(pending.text), notifications.previews())
+            val flags = notifications.activeNotifications.single().notification.flags
+            assertFalse(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
     fun pendingAlertCanNotifyAgainIfItsPreviewWasDismissedBeforeCompletion() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
@@ -399,7 +519,7 @@ class DataLayerListenerServiceTest {
         val row = incomingMessage(5, "dismissed before completion", 100)
         savePendingMessage(privacy, row, sequence = 12)
         val manager = WatchNotificationManager(app)
-        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid), retry = false)
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope("test-db"), setOf(row.uuid))
         manager.post(row.contactKey, row.senderName, row.text, row.timestamp, emptyList(), delivery)
         manager.cancel(row.contactKey)
 
@@ -411,6 +531,8 @@ class DataLayerListenerServiceTest {
             listener.get().onMessageReceived(messageSnapshot(13, row, namespace = "test-db"))
             runCurrent()
             assertEquals(listOf(row.text), notifications.previews())
+            val flags = notifications.activeNotifications.single().notification.flags
+            assertFalse(flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
             assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
         } finally {
             listener.destroy()

@@ -87,6 +87,7 @@ class DataLayerListenerService : WearableListenerService() {
     private val privacy by lazy { watchPrivacyState(this) }
     internal var clearSynchronizedCategory: (WatchSyncCategory) -> Unit = ::clearCategory
     internal var readRevocations: suspend () -> List<Pair<String, WatchSyncRevocation>> = ::queryRevocations
+    internal var postNotification: (() -> Boolean) -> Boolean = { it() }
     internal var confirmPermissions: suspend (String) -> WatchSyncConfirmation? = { source ->
         WearRecoveryClient.confirm(this, source)
     }
@@ -533,6 +534,7 @@ class DataLayerListenerService : WearableListenerService() {
         return MessageNotificationState(namespace, cursor, pending)
     }
 
+    @Suppress("ReturnCount") // A skipped or failed post must leave its rows pending.
     private fun handleMessages(
         messages: List<WearableMessage>,
         state: MessageNotificationState,
@@ -554,14 +556,17 @@ class DataLayerListenerService : WearableListenerService() {
                     .forEach { (contactKey, group) ->
                         val last = group.last()
                         val rows = group.map { it.uuid }.toSet()
-                        notifications.post(
-                            contactKey = contactKey,
-                            senderName = last.senderName,
-                            text = group.joinToString("\n") { message -> message.text },
-                            timestamp = last.timestamp,
-                            quickReplies = quickReplyRepository.replies.value.orEmpty(),
-                            delivery = WatchMessageDelivery(deliveryScope, rows, retryIds.containsAll(rows)),
-                        )
+                        val posted = postNotification {
+                            notifications.post(
+                                contactKey = contactKey,
+                                senderName = last.senderName,
+                                text = group.joinToString("\n") { message -> message.text },
+                                timestamp = last.timestamp,
+                                quickReplies = quickReplyRepository.replies.value.orEmpty(),
+                                delivery = WatchMessageDelivery(deliveryScope, rows),
+                            )
+                        }
+                        if (!posted) return false
                         privacy.completeMessageNotifications(rows)
                     }
             }
