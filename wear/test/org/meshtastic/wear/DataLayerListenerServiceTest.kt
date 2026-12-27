@@ -237,9 +237,9 @@ class DataLayerListenerServiceTest {
             assertEquals(emptyList(), notifications.previews())
 
             listener.get().confirmPermissions = { grant(WatchSyncCategory.RecentMessages, 6) }
-            listener.get().onMessageReceived(
-                messageSnapshot(13, fresh.copy(uuid = 51), version = 6, namespace = "30/40/6/50"),
-            )
+            listener
+                .get()
+                .onMessageReceived(messageSnapshot(13, fresh.copy(uuid = 51), version = 6, namespace = "30/40/6/50"))
             runCurrent()
             assertEquals(emptyList(), notifications.previews())
         } finally {
@@ -301,6 +301,27 @@ class DataLayerListenerServiceTest {
             listener.get().onMessageReceived(messageSnapshot(11, row, namespace = "first-db"))
             runCurrent()
             assertEquals(listOf(row.text), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+    }
+
+    @Test
+    fun pendingAlertSurvivesMergeWithFreshPermission() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        startMessageGraph()
+        val privacy = watchPrivacyState(app)
+        val row = incomingMessage(5, "pending before merge", 100)
+        assertTrue(privacy.bindsPhone("phone", "test-epoch"))
+        val state = MessageNotificationState("10/20/2", MessageNotificationCursor(0, 5), setOf(5))
+        assertTrue(privacy.acceptSnapshot(WatchSyncCategory.RecentMessages, 5, 12, messageState = state))
+        val listener = messageListener()
+        try {
+            listener.get().onMessageReceived(messageSnapshot(13, row, namespace = "10/20/4/8"))
+            runCurrent()
+            assertEquals(listOf(row.text), notifications.previews())
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
         } finally {
             listener.destroy()
         }
@@ -552,12 +573,17 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
-    fun versionedRevocationClearsAndRejectsLegacyAfterRestart() = runTest {
+    fun legacyUpgradeRequiresConfirmationAndKeepsRevocationsScopedToTheInstallation() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
-        app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        val preferences = app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val category = WatchSyncCategory.QuickReplies
+        val legacy = WatchPrivacyState(preferences)
+        assertTrue(legacy.beginRevocation(category, 4))
+        assertTrue(legacy.finishCleanup(category))
         val dispatcher = StandardTestDispatcher(testScheduler)
         val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
-        val replies = WearableQuickReplyRepository().apply { updateReplies(listOf("secret")) }
+        val replies = WearableQuickReplyRepository()
         startKoin {
             modules(
                 module {
@@ -573,28 +599,73 @@ class DataLayerListenerServiceTest {
                 },
             )
         }
-        val category = WatchSyncCategory.QuickReplies
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
-            val buffer = TestEventBuffer.create()
-            buffer.events = listOf(quickReplyEvent(buffer, category.versionedRevocationPath(4), 4, version = 4))
-            controller.get().sendAcknowledgment = { _, _ -> }
-            controller.get().onDataChanged(buffer)
+            val service = controller.get()
+            val state = WatchPrivacyState(preferences)
+            val legacyClears =
+                listOf(
+                    "phone" to WatchSyncRevocation(category, 4),
+                    "other" to WatchSyncRevocation(category, 99),
+                )
+            service.readRevocations = { legacyClears }
+            service.confirmPermissions = { grant(category, 0, "replacement") }
+            service.sendAcknowledgment = { _, _ -> }
+            val initial =
+                event(
+                    WatchSyncPaths.VERSIONED_PAYLOAD,
+                    WatchSyncPayload(category, 0, "[\"new\"]", 1, "replacement"),
+                )
+            service.onMessageReceived(initial)
+            runCurrent()
+            assertNull(state.phoneSource())
+            assertNull(replies.replies.value)
+            assertEquals(4L, state.watermark(category))
+            assertTrue(state.canReplacePhone("phone", "replacement"))
+
+            // A real clear from the candidate can also precede confirmation.
+            service.onMessageReceived(
+                event(
+                    WatchSyncPaths.VERSIONED_CLEAR,
+                    WatchSyncRevocation(category, 98, "replacement"),
+                    source = "other",
+                ),
+            )
+            service.onMessageReceived(
+                event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 0, "replacement")),
+            )
+            runCurrent()
+            assertTrue(state.replacePhone("phone", "replacement") { replies.clear() })
+            service.onMessageReceived(initial)
             runCurrent()
             assertEquals(emptyList(), replies.replies.value)
-            controller.destroy()
-            val restarted = Robolectric.buildService(DataLayerListenerService::class.java).create()
-            try {
-                val delayed = TestEventBuffer.create()
-                delayed.events = listOf(quickReplyEvent(delayed, category.dataPath, 100))
-                restarted.get().onDataChanged(delayed)
-                runCurrent()
-                assertEquals(emptyList(), replies.replies.value)
-            } finally {
-                restarted.destroy()
-            }
+            assertEquals(0L, state.watermark(category))
+            assertEquals(4L, preferences.getLong("QuickReplies.revoked", -1))
+
+            service.confirmPermissions = { grant(category, 1, "replacement") }
+            val retry =
+                event(
+                    WatchSyncPaths.VERSIONED_PAYLOAD,
+                    WatchSyncPayload(category, 1, "[\"new\"]", 2, "replacement"),
+                )
+            service.onMessageReceived(retry)
+            service.onMessageReceived(event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(category, 80)))
+            service.onMessageReceived(
+                event(WatchSyncPaths.VERSIONED_PAYLOAD, WatchSyncPayload(category, 5, "[\"old\"]")),
+            )
+            service.onMessageReceived(
+                event(
+                    WatchSyncPaths.VERSIONED_PAYLOAD,
+                    WatchSyncPayload(category, 1, "[\"foreign\"]", 99, "replacement"),
+                    source = "other",
+                ),
+            )
+            runCurrent()
+            assertEquals(listOf("new"), replies.replies.value)
+            assertEquals(0L, state.watermark(category))
         } finally {
-            app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE).edit().clear().commit()
+            controller.destroy()
+            preferences.edit().clear().commit()
         }
     }
 
@@ -933,14 +1004,14 @@ class DataLayerListenerServiceTest {
         assertTrue(recovery.isCompleted)
     }
 
-    private inline fun <reified T> event(path: String, data: T): MessageEvent {
+    private inline fun <reified T> event(path: String, data: T, source: String = "phone"): MessageEvent {
         val bytes = Json.encodeToString(data).encodeToByteArray()
         return object : MessageEvent {
             override fun getRequestId() = 1
 
             override fun getPath() = path
 
-            override fun getSourceNodeId() = "phone"
+            override fun getSourceNodeId() = source
 
             override fun getData() = bytes
         }

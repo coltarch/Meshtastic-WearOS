@@ -25,8 +25,10 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.model.WatchSyncCategory
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +43,23 @@ class WatchPrivacyStateTest {
     @Before
     fun reset() {
         preferences.edit().clear().commit()
+    }
+
+    @Test
+    fun relinkClearsPendingMessagesButKeepsCandidateRevocation() {
+        val state = WatchPrivacyState(preferences)
+        assertTrue(state.bindsPhone("phone", "old"))
+        val pending = MessageNotificationState("1/2/3", MessageNotificationCursor(0, 7), setOf(7))
+        assertTrue(state.acceptSnapshot(category, 4, 1, messageState = pending))
+        assertTrue(state.beginRevocation(category, 3))
+        assertEquals(pending, state.messageNotificationState())
+        assertTrue(state.rememberRevocation("phone", "new", category, 2))
+        assertTrue(state.replacePhone("phone", "new") {})
+        val restarted = WatchPrivacyState(preferences)
+        assertNull(restarted.messageNotificationState())
+        assertEquals(2L, restarted.watermark(category))
+        assertTrue(restarted.cleanupPending(category))
+        assertFalse(restarted.acceptSnapshot(category, 2, 1))
     }
 
     @Test

@@ -37,7 +37,9 @@ internal fun notificationCursor(message: WearableMessage, namespace: String?) =
 internal fun mergeFence(previous: String?, current: String?): Long? {
     val before = previous?.split('/') ?: return null
     val after = current?.split('/') ?: return null
-    if (before.size !in BASE_NAMESPACE_PARTS..FENCED_NAMESPACE_PARTS || after.size != FENCED_NAMESPACE_PARTS ||
+    if (
+        before.size !in BASE_NAMESPACE_PARTS..FENCED_NAMESPACE_PARTS ||
+        after.size != FENCED_NAMESPACE_PARTS ||
         before.take(2) != after.take(2)
     ) {
         return null

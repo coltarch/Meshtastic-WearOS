@@ -84,7 +84,6 @@ class DataLayerListenerService : WearableListenerService() {
     private val dispatchers: CoroutineDispatchers by inject()
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val revocations by lazy { getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE) }
     private val privacy by lazy { watchPrivacyState(this) }
     internal var clearSynchronizedCategory: (WatchSyncCategory) -> Unit = ::clearCategory
     internal var readRevocations: suspend () -> List<Pair<String, WatchSyncRevocation>> = ::queryRevocations
@@ -213,21 +212,6 @@ class DataLayerListenerService : WearableListenerService() {
             }
             return
         }
-        val category = WatchSyncCategory.entries.firstOrNull { path == it.revocationPath } ?: return
-        if (source != null && type == DataEvent.TYPE_CHANGED) {
-            val timestamp = DataMapItem.fromDataItem(event.dataItem).dataMap.getLong(WatchSyncPaths.TIMESTAMP_KEY)
-            revocationUpdates.add {
-                processingMutex.withLock { if (privacy.matchesPhone(source, null)) revokeCategory(category, timestamp) }
-            }
-        }
-    }
-
-    private fun revokeCategory(category: WatchSyncCategory, timestamp: Long) {
-        if (privacy.watermark(category) >= 0 || privacy.accepted(category) >= 0) return
-        if (timestamp > revocations.getLong(category.dataPath, Long.MIN_VALUE)) {
-            revocations.edit().putLong(category.dataPath, timestamp).apply()
-        }
-        clearCategory(category)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -253,16 +237,6 @@ class DataLayerListenerService : WearableListenerService() {
                     }
                 val source = messageEvent.sourceNodeId
                 companionUpdates.trySend { acceptConfirmedSnapshot(source, payload) }
-            }
-
-            WatchSyncPaths.CLEAR_CATEGORY -> {
-                val categoryJson = String(messageEvent.data)
-                val source = messageEvent.sourceNodeId
-                dispatchRevocation {
-                    processingMutex.withLock {
-                        if (privacy.matchesPhone(source, null)) handleClearCategoryJson(categoryJson)
-                    }
-                }
             }
 
             WatchSyncPaths.SYNC_STARTED ->
@@ -317,7 +291,6 @@ class DataLayerListenerService : WearableListenerService() {
         if (confirmation.phoneEpoch != snapshot.phoneEpoch) return
         val retained = readRetainedRevocations() ?: return
         processingMutex.withLock {
-            if (!privacy.hasPhone() && !reconcileRevocations(retained)) return
             if (!privacy.bindsPhone(source, confirmation.phoneEpoch)) return
             for ((category, version) in confirmation.pendingRevocations) {
                 if (!applyRevocation(source, WatchSyncRevocation(category, version, confirmation.phoneEpoch))) return
@@ -354,7 +327,9 @@ class DataLayerListenerService : WearableListenerService() {
     private fun reconcileRevocations(found: List<Pair<String, WatchSyncRevocation>>): Boolean {
         if (!retryPendingCleanup()) return false
         for ((source, revocation) in found.sortedBy { it.second.version }) {
-            if (!applyRevocation(source, revocation)) return false
+            if (privacy.matchesPhone(source, revocation.phoneEpoch) && !applyRevocation(source, revocation)) {
+                return false
+            }
         }
         return WatchSyncCategory.entries.none(privacy::cleanupPending)
     }
@@ -410,7 +385,9 @@ class DataLayerListenerService : WearableListenerService() {
     @Suppress("ReturnCount") // Do not acknowledge any incomplete step.
     private fun applyRevocation(source: String, revocation: WatchSyncRevocation): Boolean {
         val (category, version, epoch) = revocation
-        if (!privacy.matchesPhone(source, epoch)) return true
+        if (!privacy.matchesPhone(source, epoch)) {
+            return epoch == null || privacy.rememberRevocation(source, epoch, category, version)
+        }
         if (!privacy.beginRevocation(category, version)) return false
         if (privacy.cleanupPending(category)) {
             try {
@@ -447,18 +424,19 @@ class DataLayerListenerService : WearableListenerService() {
                 null
             }
         val previous = messages?.let {
-            privacy.messageNotificationState()?.takeIf { version == privacy.accepted(category) }?.let { state ->
-                when {
-                    state.namespace == namespace -> state
+            privacy
+                .messageNotificationState()
+                ?.takeIf { version == privacy.accepted(category) }
+                ?.let { state ->
+                    when {
+                        state.namespace == namespace -> state
 
-                    else -> mergeFence(state.namespace, namespace)?.let { fence ->
-                        state.copy(
-                            cursor = maxOf(state.cursor, MessageNotificationCursor(0, fence)),
-                            pendingIds = emptySet(),
-                        )
+                        else ->
+                            mergeFence(state.namespace, namespace)?.let { fence ->
+                                state.copy(cursor = maxOf(state.cursor, MessageNotificationCursor(0, fence)))
+                            }
                     }
                 }
-            }
         }
         val messageState = messages?.let { planMessageNotifications(it, namespace, previous) }
         if (!privacy.acceptSnapshot(category, version, snapshot.sequence, fingerprint, messageState)) return
@@ -629,16 +607,6 @@ class DataLayerListenerService : WearableListenerService() {
         }
     }
 
-    private fun handleClearCategoryJson(jsonStr: String) {
-        try {
-            val category = json.decodeFromString<WatchSyncCategory>(jsonStr)
-            revokeCategory(category, 0L)
-        } catch (_: Exception) {
-            syncStateHolder.syncFailed()
-            Logger.w { "Unable to decode synchronized category clear command" }
-        }
-    }
-
     private fun clearCategory(category: WatchSyncCategory) {
         when (category) {
             WatchSyncCategory.Nodes -> nodeRepository.updateNodes(emptyList())
@@ -673,7 +641,9 @@ class DataLayerListenerService : WearableListenerService() {
 internal val processingMutex = Mutex()
 
 internal fun watchPrivacyState(context: Context): WatchPrivacyState =
-    WatchPrivacyState(context.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE))
+    WatchPrivacyState(context.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)) {
+        context.getSharedPreferences("watch_sync_revocations", Context.MODE_PRIVATE).all.isNotEmpty()
+    }
 
 private val WatchSyncCategory.payloadKey: String
     get() =
