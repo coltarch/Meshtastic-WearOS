@@ -33,6 +33,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material3.MaterialTheme
 import org.junit.Before
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.ContextServices
 import org.meshtastic.wear.data.WearCompanionSyncState
@@ -40,7 +41,6 @@ import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
