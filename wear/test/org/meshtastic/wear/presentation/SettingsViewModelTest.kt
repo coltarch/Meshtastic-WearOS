@@ -27,10 +27,12 @@ import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendRequest
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
+import org.meshtastic.wear.data.WearPhoneRelink
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class SettingsViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
@@ -55,6 +57,23 @@ class SettingsViewModelTest {
 
         assertEquals(1, client.syncCalls)
     }
+
+    @Test
+    fun cancellingRelinkDoesNotAdoptCandidateAndCanBeRetried() = runTest(dispatcher) {
+        val client = RecordingDataLayerClient()
+        val viewModel = CompanionConnectionViewModel(client)
+
+        viewModel.lookForResetPhone()
+        assertEquals(client.phone, viewModel.relinkCandidate.value)
+        viewModel.cancelRelink()
+        viewModel.confirmRelink()
+        assertNull(viewModel.relinkCandidate.value)
+        assertEquals(emptyList(), client.relinked)
+
+        viewModel.lookForResetPhone()
+        viewModel.confirmRelink()
+        assertEquals(listOf(client.phone), client.relinked)
+    }
 }
 
 private class RecordingDataLayerClient : WearDataLayerClient {
@@ -64,6 +83,12 @@ private class RecordingDataLayerClient : WearDataLayerClient {
 
     override val syncState = MutableStateFlow<WearCompanionSyncState>(WearCompanionSyncState.PhoneUnavailable)
     var syncCalls = 0
+    val phone = WearPhoneRelink("Phone", "source", "epoch")
+    val relinked = mutableListOf<WearPhoneRelink>()
+
+    override suspend fun findResetPhone(): WearPhoneRelink = phone
+
+    override suspend fun relinkPhone(phone: WearPhoneRelink): Boolean = relinked.add(phone)
 
     override suspend fun synchronize() {
         syncCalls += 1
