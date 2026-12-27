@@ -62,6 +62,10 @@ jobs:
           konan: false
           save: false
           key-suffix: wear
+      - name: Check phone and Wear build identities
+        run: |
+          python3 scripts/test_stamp_build.py
+          python3 scripts/test_stamp_wear_build.py
       - name: Check Wear manifest paths
         run: python3 scripts/check-wear-manifest.py
       - name: Build Wear

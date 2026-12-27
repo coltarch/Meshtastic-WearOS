@@ -9,7 +9,7 @@
 # "<label> (<code>) <flavor>", foss for apps/android-foss. <channel> is dev, release or snapshot, the values of
 # MESHTASTIC_BUILD_CHANNEL, which a CI build exports with MESHTASTIC_BUILD_LABEL and MESHTASTIC_BUILD_CODE (the android-build-config
 # plugin fails a release or snapshot whose module was not stamped with them): release sets the application id both modules
-# carry to com.geeksville.mesh; dev and snapshot keep the committed .<flavor>.debug ids.
+# carry to com.geeksville.mesh; dev and snapshot set the .<flavor>.debug ids.
 # With MAPS_API_KEY set, apps/android-google's generated manifest gets that key in place of the tracked default; the
 # Toolchain has no manifest placeholders, so the key can only be written into the file itself.
 # STAMP_ROOT points the script at a copy of the tree (default: this checkout).
@@ -48,8 +48,16 @@ set_key "$template" versionCode "$code"
 for m in "${modules[@]}"; do
   set_key "$m" versionCode "$code"
   set_key "$m" versionName "$name ($code) $(flavor_of "$m")"
-  if [ "$release" = true ]; then set_key "$m" applicationId "$release_id"; fi
+  if [ "$release" = true ]; then
+    set_key "$m" applicationId "$release_id"
+  else
+    set_key "$m" applicationId "$release_id.$(flavor_of "$m").debug"
+  fi
 done
+
+# Wear must use the same application ID as its phone for Data Layer communication.
+# This common stamp selects FOSS; run stamp-wear-build.py with google before building that debug variant.
+python3 "$(dirname "$0")/stamp-wear-build.py" "$name" "$code" foss "$channel" --root "$root"
 
 if [ -n "${MAPS_API_KEY:-}" ]; then
   [[ $MAPS_API_KEY =~ ^[A-Za-z0-9_-]+$ ]] || { echo "MAPS_API_KEY has characters a manifest value should not" >&2; exit 2; }
