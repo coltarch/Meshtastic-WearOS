@@ -2721,10 +2721,10 @@
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
     <string name="wear_phone_connection">Phone connection</string>
-    <string name="wear_phone_not_linked">Phone unavailable</string>
-    <string name="wear_phone_not_linked_description">Open the phone app and try again.</string>
     <string name="wear_phone_sync_complete">Phone sync complete</string>
-    <string name="wear_phone_sync_complete_description">Watch delivery and permission checks may still be pending.</string>
+    <string name="wear_phone_sync_complete_description">The watch may still be waiting for data or checking permissions.</string>
+    <string name="wear_phone_sync_unavailable">Phone sync unavailable</string>
+    <string name="wear_phone_sync_unavailable_description">Open the phone app and check watch sharing.</string>
     <string name="wear_private_messages">Private Messages</string>
     <string name="wear_private_messages_description">Direct chat with nodes</string>
     <string name="wear_quick_reply">QUICK REPLY</string>

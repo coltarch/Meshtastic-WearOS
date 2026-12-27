@@ -26,21 +26,23 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material3.MaterialTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.ContextServices
+import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(WearComposeTestRunner::class)
@@ -51,7 +53,9 @@ class CompanionSyncStatusTest {
     fun setUp() {
         ContextServices.app = ApplicationProvider.getApplicationContext()
         shadowOf(ContextServices.app.packageManager)
-            .addActivityIfNotPresent(ComponentName(ContextServices.app, ComponentActivity::class.java))
+            .addActivityIfNotPresent(
+                ComponentName(ContextServices.app, ComponentActivity::class.java)
+            )
     }
 
     @Test
@@ -67,11 +71,36 @@ class CompanionSyncStatusTest {
         onNodeWithText("Synchronizing…").assertIsDisplayed()
         runOnIdle { assertTrue(holder.statusCompleted("request")) }
 
-        onNodeWithText("Phone sync complete")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        onNode(
+                hasText("Phone sync complete") and
+                    hasText("The watch may still be waiting for data or checking permissions.")
+            )
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            )
             .assertIsDisplayed()
-        onNodeWithText("Watch delivery and permission checks may still be pending.").assertIsDisplayed()
         onNodeWithText("Sync now").performClick()
+        runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
+    fun `unavailable sync points to phone sharing and offers retry`() = runComposeUiTest {
+        var retries = 0
+        setContent {
+            MaterialTheme {
+                CompanionSyncStatus(
+                    state = WearCompanionSyncState.PhoneUnavailable,
+                    onRetry = { retries++ },
+                )
+            }
+        }
+
+        onNode(
+                hasText("Phone sync unavailable") and
+                    hasText("Open the phone app and check watch sharing.")
+            )
+            .assertIsDisplayed()
+        onNodeWithText("Retry").performClick()
         runOnIdle { assertEquals(1, retries) }
     }
 }
