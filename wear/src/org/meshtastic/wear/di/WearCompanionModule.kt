@@ -22,6 +22,7 @@ import org.koin.dsl.module
 import org.meshtastic.wear.data.PlayServicesWearDataLayerClient
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.data.WearDataLayerClient
+import org.meshtastic.wear.notifications.WatchNotificationManager
 import org.meshtastic.wear.presentation.ChannelsViewModel
 import org.meshtastic.wear.presentation.ChatViewModel
 import org.meshtastic.wear.presentation.CompanionConnectionViewModel
@@ -32,11 +33,21 @@ import org.meshtastic.wear.presentation.model.WearableChannelRepository
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
+import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 
 /** Phone-synchronized graph. No direct-radio, database, network, USB, or worker definitions are included. */
 internal fun wearCompanionModule(): Module = module {
     single { CompanionGraphMarker }
-    single<WearDataLayerClient> { PlayServicesWearDataLayerClient(get(), get<WearCompanionSyncStateHolder>()) }
+    single<WearDataLayerClient> {
+        PlayServicesWearDataLayerClient(get(), get<WearCompanionSyncStateHolder>(), get()) {
+            get<WearableNodeRepository>().updateNodes(emptyList())
+            get<WearableChannelRepository>().updateChannels(emptyList())
+            get<WearableMessageRepository>().updateMessages(emptyList())
+            get<WearableQuickReplyRepository>().clear()
+            get<WearableRadioStatusRepository>().updateStatus(null)
+            WatchNotificationManager(get<android.app.Application>()).cancelSyncedMessages()
+        }
+    }
     viewModel { ChannelsViewModel(get<WearableChannelRepository>(), get<WearDataLayerClient>()) }
     viewModel {
         MessagesViewModel(

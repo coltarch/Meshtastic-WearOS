@@ -63,6 +63,7 @@ import org.meshtastic.core.model.MessageStatus
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncRevocation
@@ -81,6 +82,7 @@ import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WatchSyncStage
 import org.meshtastic.core.repository.WatchSyncStateHolder
 import org.meshtastic.core.repository.toSyncPlan
+import java.util.UUID
 import java.util.concurrent.Executor
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -107,6 +109,19 @@ class WearableSyncService(
     context: Context,
 ) {
     private val sendStore by lazy { WearableSendStore(context) }
+    private val sequencePreferences = context.getSharedPreferences("watch_snapshot_sequences", Context.MODE_PRIVATE)
+
+    // App backup is disabled. Keep the identity with the sequence counter for this installation.
+    private val phoneEpoch by lazy {
+        synchronized(sequencePreferences) {
+            val epoch =
+                sequencePreferences.getString(WatchSyncPaths.PHONE_EPOCH_KEY, null) ?: UUID.randomUUID().toString()
+            check(sequencePreferences.edit().putString(WatchSyncPaths.PHONE_EPOCH_KEY, epoch).commit()) {
+                "Unable to save watch sync phone identity"
+            }
+            epoch
+        }
+    }
     private val failureLogger = WearableFailureLogger(Logger.withTag("WearableSyncService"))
     private val serviceJob: Job = SupervisorJob(applicationScope.coroutineContext[Job])
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -260,6 +275,25 @@ class WearableSyncService(
             }
         }
     }
+
+    internal suspend fun confirmPrivacy(requestId: String, send: (ByteArray) -> Unit) {
+        val epoch = phoneEpoch
+        watchPrefs.withSyncPrivacy { settings ->
+            val enabled =
+                if (settings.connectivityEnabled) settings.preferences.toSyncPlan().enabledCategories else emptyList()
+            val confirmation =
+                WatchSyncConfirmation(
+                    requestId,
+                    epoch,
+                    enabled.associateWith { settings.versions[it] ?: 0L },
+                    settings.pendingRevocations,
+                    sequencePreferences.getLong("sequence", 0L),
+                )
+            send(json.encodeToString(confirmation).encodeToByteArray())
+        }
+    }
+
+    internal fun matchesRevocationEpoch(epoch: String?): Boolean = epoch == null || epoch == phoneEpoch
 
     /** Records a successfully validated command without retaining its Data Layer node identifier. */
     fun recordSuccessfulWatchCommunication() {
@@ -588,6 +622,7 @@ class WearableSyncService(
             val versionedRevoked =
                 putSnapshot(
                     PutDataMapRequest.create(category.versionedRevocationPath(version)).apply {
+                        dataMap.putString(WatchSyncPaths.PHONE_EPOCH_KEY, phoneEpoch)
                         dataMap.putLong(WatchSyncPaths.PRIVACY_VERSION_KEY, version)
                     },
                 )
@@ -630,7 +665,8 @@ class WearableSyncService(
             val command = json.encodeToString(category).encodeToByteArray()
             val settings = watchPrefs.syncPrivacy.first()
             val version = settings.pendingRevocations[category] ?: settings.versions[category] ?: 0L
-            val versionedCommand = json.encodeToString(WatchSyncRevocation(category, version)).encodeToByteArray()
+            val versionedCommand =
+                json.encodeToString(WatchSyncRevocation(category, version, phoneEpoch)).encodeToByteArray()
             for (nodeId in targetNodeIds) {
                 safeCatching {
                     clients
@@ -656,11 +692,22 @@ class WearableSyncService(
         settings: WatchSyncPrivacy,
     ): Boolean {
         val category = WatchSyncCategory.entries.first { it.dataPath == path }
-        val dataSent = putPrivateSnapshot(snapshot(path, dataKey, payload, settings), settings)
+        val request = snapshot(path, dataKey, payload, settings)
+        val sequence = request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
+        val dataSent = putPrivateSnapshot(request, settings)
 
         val bytes =
             json
-                .encodeToString(WatchSyncPayload(category, settings.versions[category] ?: 0L, payload))
+                .encodeToString(
+                    WatchSyncPayload(
+                        category,
+                        settings.versions[category] ?: 0L,
+                        payload,
+                        sequence,
+                        phoneEpoch,
+                        radioVersionFor(category, settings),
+                    ),
+                )
                 .encodeToByteArray()
         val messagesSent =
             targetNodeIds
@@ -723,7 +770,29 @@ class WearableSyncService(
             .apply {
                 dataMap.putString(key, payload)
                 dataMap.putLong(WatchSyncPaths.TIMESTAMP_KEY, nowMillis)
+                dataMap.putLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY, nextSnapshotSequence())
+                dataMap.putString(WatchSyncPaths.PHONE_EPOCH_KEY, phoneEpoch)
+                val category = WatchSyncCategory.entries.first { it.dataPath == path }
+                radioVersionFor(category, settings)?.let { dataMap.putLong(WatchSyncPaths.RADIO_VERSION_KEY, it) }
             }
+
+    private fun radioVersionFor(category: WatchSyncCategory, settings: WatchSyncPrivacy): Long? =
+        if (category == WatchSyncCategory.Nodes && settings.preferences.syncRadioStatus) {
+            settings.versions[WatchSyncCategory.RadioStatus] ?: 0L
+        } else {
+            null
+        }
+
+    // Publications are serialized by syncMutex; persist before sending so process restarts do not reuse a sequence.
+    private fun nextSnapshotSequence(): Long = synchronized(sequencePreferences) {
+        val previous = sequencePreferences.getLong("sequence", 0L)
+        check(previous < Long.MAX_VALUE) { "Watch snapshot sequence exhausted" }
+        val next = maxOf(previous + 1, nowMillis)
+        check(sequencePreferences.edit().putLong("sequence", next).commit()) {
+            "Unable to save watch snapshot sequence"
+        }
+        next
+    }
 
     private suspend fun putSnapshot(request: PutDataMapRequest, timeout: Duration = COMMAND_TIMEOUT): Boolean =
         safeCatching {
