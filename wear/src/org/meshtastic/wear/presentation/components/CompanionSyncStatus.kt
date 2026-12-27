@@ -57,10 +57,8 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
         when (state) {
             WearCompanionSyncState.Loading -> stringResource(Res.string.wear_sync_in_progress)
             WearCompanionSyncState.Retrying -> stringResource(Res.string.wear_sync_retrying)
-            WearCompanionSyncState.PhoneUnavailable ->
-                stringResource(Res.string.wear_phone_sync_unavailable)
-            WearCompanionSyncState.WaitingForFirstSync ->
-                stringResource(Res.string.wear_waiting_first_sync)
+            WearCompanionSyncState.PhoneUnavailable -> stringResource(Res.string.wear_phone_sync_unavailable)
+            WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync)
             WearCompanionSyncState.SyncFailed -> stringResource(Res.string.wear_sync_failed)
             WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete)
         }
@@ -68,21 +66,24 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
         when (state) {
             WearCompanionSyncState.PhoneUnavailable ->
                 stringResource(Res.string.wear_phone_sync_unavailable_description)
-            WearCompanionSyncState.Ready ->
-                stringResource(Res.string.wear_phone_sync_complete_description)
-            WearCompanionSyncState.WaitingForFirstSync ->
-                stringResource(Res.string.wear_waiting_first_sync_description)
-            WearCompanionSyncState.SyncFailed ->
-                stringResource(Res.string.wear_sync_failed_description)
+
+            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete_description)
+
+            WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync_description)
+
+            WearCompanionSyncState.SyncFailed -> stringResource(Res.string.wear_sync_failed_description)
+
             else -> null
         }
     val action =
         when (state) {
             WearCompanionSyncState.PhoneUnavailable,
-            WearCompanionSyncState.SyncFailed -> stringResource(Res.string.retry)
+            WearCompanionSyncState.SyncFailed,
+            -> stringResource(Res.string.retry)
 
             WearCompanionSyncState.Ready,
-            WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_sync_now)
+            WearCompanionSyncState.WaitingForFirstSync,
+            -> stringResource(Res.string.wear_sync_now)
 
             else -> null
         }
@@ -96,8 +97,7 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             Spacer(Modifier.height(6.dp))
         }
         Column(
-            modifier =
-                Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
