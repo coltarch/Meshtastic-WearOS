@@ -123,7 +123,10 @@ class PhoneWearableListenerService : WearableListenerService() {
 
     @Suppress("ReturnCount") // Reject malformed acknowledgments before routing ordinary commands.
     override fun onMessageReceived(messageEvent: MessageEvent) {
-        if (messageEvent.path == WearableIncomingActionRouter.PATH_REQUEST_SYNC && messageEvent.data.isNotEmpty()) {
+        val versioned = messageEvent.path == WatchSyncPaths.REQUEST_WITH_COMPLETION
+        val legacy =
+            messageEvent.path == WearableIncomingActionRouter.PATH_REQUEST_SYNC && messageEvent.data.isNotEmpty()
+        if (versioned || legacy) {
             val requestId =
                 try {
                     messageEvent.data.decodeToString(throwOnInvalidSequence = true)
@@ -132,7 +135,7 @@ class PhoneWearableListenerService : WearableListenerService() {
                 }
             if (messageEvent.sourceNodeId.isEmpty()) return
             if (runCatching { java.util.UUID.fromString(requestId).toString() }.getOrNull() != requestId) return
-            syncService.forceSync(messageEvent.sourceNodeId, requestId)
+            syncService.forceSync(messageEvent.sourceNodeId, requestId, versionedCompletion = versioned)
             return
         }
         if (messageEvent.path == WatchSyncPaths.VERSIONED_ACK) {

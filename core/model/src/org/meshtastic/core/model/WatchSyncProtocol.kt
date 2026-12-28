@@ -36,6 +36,8 @@ object WatchSyncPaths {
     const val SYNC_COMPLETED = "/sync_completed"
     const val SYNC_FAILED = "/sync_failed"
     const val CONFIRM_PRIVACY = "/watch_sync/v2/confirm_privacy"
+    const val REQUEST_WITH_COMPLETION = "/request_sync/v3"
+    const val VERSIONED_COMPLETION = "/watch_sync/v3/completed"
     const val PHONE_EPOCH_KEY = "phone_epoch"
     const val RADIO_VERSION_KEY = "radio_version"
     const val TIMESTAMP_KEY = "timestamp"
@@ -91,6 +93,19 @@ data class WatchSyncConfirmation(
     val enabledVersions: Map<WatchSyncCategory, Long>,
     val pendingRevocations: Map<WatchSyncCategory, Long>,
     val lastSequence: Long = 0L,
+    /** Present on phones that support the versioned completion request. */
+    val connectivityEnabled: Boolean? = null,
+)
+
+@Serializable data class WatchSyncPublication(val version: Long, val sequence: Long)
+
+/** Phone publication result. The receiver must verify privacy and local application separately. */
+@Serializable
+data class WatchSyncCompletion(
+    val requestId: String,
+    val phoneEpoch: String,
+    val publications: Map<WatchSyncCategory, WatchSyncPublication>,
+    val revocations: Map<WatchSyncCategory, Long>,
 )
 
 /** Privacy-bounded snapshot of the connected radio and its locally reported telemetry. */

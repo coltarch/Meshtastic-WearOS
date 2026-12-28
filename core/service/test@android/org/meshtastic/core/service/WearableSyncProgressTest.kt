@@ -37,8 +37,10 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncPublication
 import org.meshtastic.core.repository.WatchConnectionState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncProgress
@@ -123,8 +125,13 @@ class WearableSyncProgressTest {
         assertEquals(payload.payload, data.getString("messages_json"))
     }
 
+    @Test fun radioStatusCompletesProgressBeforeSendingCompletion() = verifyRadioStatusCompletion(versioned = false)
+
     @Test
-    fun radioStatusCompletesProgressBeforeSendingCompletion() = runTest {
+    fun versionedCompletionMatchesBothCopiesAndIdentifiesDisabledCategories() =
+        verifyRadioStatusCompletion(versioned = true)
+
+    private fun verifyRadioStatusCompletion(versioned: Boolean) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val prefs =
             FakeWatchPrefs().apply {
@@ -145,18 +152,35 @@ class WearableSyncProgressTest {
         val clients = mock<WearableClients>()
         every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
         every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
-        every { clients.putDataItem(any()) } returns Tasks.forResult(mock<DataItem>())
+        val snapshots = mutableListOf<DataMap>()
+        every { clients.putDataItem(any()) } calls
+            {
+                val request = it.args[0] as PutDataRequest
+                if (request.uri.path == WatchSyncCategory.RadioStatus.snapshotPath(0)) {
+                    snapshots.add(DataMap.fromByteArray(requireNotNull(request.data)))
+                }
+                Tasks.forResult(mock<DataItem>())
+            }
 
         val state = WatchSyncStateHolder()
         val reportedProgress = mutableListOf<WatchSyncProgress?>()
         val statuses = mutableListOf<Pair<String, String?>>()
+        val payloads = mutableListOf<WatchSyncPayload>()
+        val completionPath = if (versioned) WatchSyncPaths.VERSIONED_COMPLETION else WatchSyncPaths.SYNC_COMPLETED
         every { clients.sendMessage(any(), any(), any()) } calls
             {
                 val path = it.args[1] as String
-                if (path == WatchSyncPaths.SYNC_STARTED || path == WatchSyncPaths.SYNC_COMPLETED) {
+                if (
+                    path == WatchSyncPaths.SYNC_STARTED ||
+                    path == WatchSyncPaths.SYNC_COMPLETED ||
+                    path == WatchSyncPaths.VERSIONED_COMPLETION
+                ) {
                     statuses.add(path to (it.args[2] as ByteArray?)?.decodeToString())
                 }
-                if (it.args[1] == WatchSyncPaths.VERSIONED_PAYLOAD || it.args[1] == WatchSyncPaths.SYNC_COMPLETED) {
+                if (path == WatchSyncPaths.VERSIONED_PAYLOAD) {
+                    payloads.add(Json.decodeFromString((it.args[2] as ByteArray).decodeToString()))
+                }
+                if (path == WatchSyncPaths.VERSIONED_PAYLOAD || path == completionPath) {
                     reportedProgress.add(state.state.value.syncProgress)
                 }
                 Tasks.forResult(1)
@@ -178,15 +202,36 @@ class WearableSyncProgressTest {
                 },
                 ApplicationProvider.getApplicationContext(),
             )
-        service.performSynchronization(null, reportDisconnectedAsError = false, requestId = "request-1")
-
-        assertEquals(
-            listOf<Pair<String, String?>>(
-                WatchSyncPaths.SYNC_STARTED to "request-1",
-                WatchSyncPaths.SYNC_COMPLETED to "request-1",
-            ),
-            statuses,
+        service.performSynchronization(
+            "watch",
+            reportDisconnectedAsError = false,
+            requestId = "request-1",
+            versionedCompletion = versioned,
         )
+
+        assertEquals(listOf(WatchSyncPaths.SYNC_STARTED, completionPath), statuses.map { it.first })
+        assertEquals("request-1", statuses.first().second)
+        val completionBody = requireNotNull(statuses.last().second)
+        if (versioned) {
+            val completion = Json.decodeFromString<WatchSyncCompletion>(completionBody)
+            val payload = payloads.single()
+            val data = snapshots.single()
+            assertEquals("request-1", completion.requestId)
+            assertEquals(payload.phoneEpoch, completion.phoneEpoch)
+            assertEquals(data.getString(WatchSyncPaths.PHONE_EPOCH_KEY), completion.phoneEpoch)
+            assertEquals(
+                WatchSyncPublication(payload.version, requireNotNull(payload.sequence)),
+                completion.publications.getValue(payload.category),
+            )
+            assertEquals(data.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY), payload.sequence)
+            assertEquals(setOf(WatchSyncCategory.RadioStatus), completion.publications.keys)
+            assertEquals(
+                WatchSyncCategory.entries.filter { it != payload.category }.associateWith { 0L },
+                completion.revocations,
+            )
+        } else {
+            assertEquals("request-1", completionBody)
+        }
 
         assertEquals(
             listOf<WatchSyncProgress?>(

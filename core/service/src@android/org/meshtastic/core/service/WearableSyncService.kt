@@ -65,9 +65,11 @@ import org.meshtastic.core.model.MessageStatus
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncPublication
 import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.model.WearableChannel
 import org.meshtastic.core.model.WearableMessage
@@ -258,7 +260,7 @@ class WearableSyncService(
     }
 
     /** Requests a full sync, optionally targeted to the Wear node that requested it. */
-    fun forceSync(targetNodeId: String? = null, requestId: String? = null) {
+    fun forceSync(targetNodeId: String? = null, requestId: String? = null, versionedCompletion: Boolean = false) {
         start()
         scope.launch {
             val finished =
@@ -268,6 +270,7 @@ class WearableSyncService(
                             targetNodeId = targetNodeId,
                             reportDisconnectedAsError = false,
                             requestId = requestId,
+                            versionedCompletion = versionedCompletion,
                         )
                     }
                     true
@@ -290,6 +293,7 @@ class WearableSyncService(
                     enabled.associateWith { settings.versions[it] ?: 0L },
                     settings.pendingRevocations,
                     sequencePreferences.getLong("sequence", 0L),
+                    connectivityEnabled = settings.connectivityEnabled,
                 )
             send(json.encodeToString(confirmation).encodeToByteArray())
         }
@@ -316,9 +320,10 @@ class WearableSyncService(
         targetNodeId: String? = null,
         reportDisconnectedAsError: Boolean,
         requestId: String? = null,
+        versionedCompletion: Boolean = false,
     ) {
         try {
-            performSynchronization(targetNodeId, reportDisconnectedAsError, requestId)
+            performSynchronization(targetNodeId, reportDisconnectedAsError, requestId, versionedCompletion)
         } catch (cancellation: CancellationException) {
             if (reportDisconnectedAsError && watchSyncStateHolder.state.value.connectionState.isSynchronizationActive) {
                 watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationInterrupted)
@@ -336,6 +341,7 @@ class WearableSyncService(
         targetNodeId: String?,
         reportDisconnectedAsError: Boolean,
         requestId: String? = null,
+        versionedCompletion: Boolean = false,
     ) {
         val settings = watchPrefs.syncPrivacy.first()
         if (!settings.connectivityEnabled) {
@@ -347,6 +353,10 @@ class WearableSyncService(
         val syncPlan = preferences.toSyncPlan()
         watchSyncStateHolder.checkingConnection()
         val cleanupCategories = (syncPlan.disabledCategories + settings.pendingRevocations.keys).distinct()
+        val revocations = cleanupCategories.associateWith {
+            settings.pendingRevocations[it] ?: settings.versions[it] ?: 0L
+        }
+        val publications = mutableMapOf<WatchSyncCategory, WatchSyncPublication>()
         val categoriesCleared = clearStoredCategories(cleanupCategories)
         // The node snapshot also carries radio telemetry when both categories are enabled.
         val sanitizationError =
@@ -391,41 +401,55 @@ class WearableSyncService(
         watchSyncStateHolder.connectionVerified(targetNodes.map { it.displayName })
         val targetNodeIds = targetNodes.map { it.id }
 
+        suspend fun publishCompletion(): Boolean {
+            if (!versionedCompletion) return sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds, requestId)
+            val completion = WatchSyncCompletion(requireNotNull(requestId), phoneEpoch, publications, revocations)
+            return sendSyncMessage(
+                WatchSyncPaths.VERSIONED_COMPLETION,
+                targetNodeIds,
+                json.encodeToString(completion).encodeToByteArray(),
+            )
+        }
+
+        val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
+        sendCategoryClears(cleanupCategories, targetNodeIds)
         if (!preferences.hasEnabledCategory) {
-            val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
-            sendCategoryClears(cleanupCategories, targetNodeIds)
-            if (startSent) {
-                val completedAtMillis = nowMillis
-                if (sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds, requestId)) {
-                    watchSyncStateHolder.syncSucceeded(completedAtMillis)
-                    watchPrefs.setLastSuccessfulSyncMillis(completedAtMillis)
-                } else {
-                    sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds, requestId)
-                    watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
-                }
-            } else {
-                sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds, requestId)
-                watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
-            }
+            val error = WatchConnectionError.SynchronizationFailed.takeUnless { startSent }
+            finishPublication(targetNodeIds, requestId, error, ::publishCompletion)
             return
         }
 
         val totalStages = syncPlan.totalStages
-
         val nodesMap = nodeRepository.nodeDBbyNum.value
         val myNodeNum = nodeRepository.ourNodeInfo.value?.num
         var completedStages = 0
-        val startSent = sendSyncStatus(WatchSyncPaths.SYNC_STARTED, targetNodeIds, requestId)
         var syncError =
             when {
                 oversizedNodes -> WatchConnectionError.SnapshotTooLarge
                 !startSent -> WatchConnectionError.SynchronizationFailed
                 else -> null
             }
-        sendCategoryClears(cleanupCategories, targetNodeIds)
 
         suspend fun publish(category: WatchSyncCategory, key: String, payload: String, namespace: String? = null) {
-            val error = sendPayload(category, key, payload, targetNodeIds, settings, namespace)
+            val request = snapshot(category, key, payload, settings)
+            namespace?.let { request.dataMap.putString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY, it) }
+            val publication =
+                WatchSyncPublication(
+                    settings.versions[category] ?: 0L,
+                    request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY),
+                )
+            val message =
+                WatchSyncPayload(
+                    category,
+                    publication.version,
+                    payload,
+                    publication.sequence,
+                    phoneEpoch,
+                    radioVersionFor(category, settings),
+                    namespace,
+                )
+            val error = sendPayload(request, targetNodeIds, settings, message)
+            if (error == null) publications[category] = publication
             if (syncError == null || error == WatchConnectionError.SnapshotTooLarge) syncError = error
         }
 
@@ -476,18 +500,21 @@ class WearableSyncService(
             )
         }
 
-        val error = syncError
+        if (syncError == null) watchSyncStateHolder.payloadsSent()
+        finishPublication(targetNodeIds, requestId, syncError, ::publishCompletion)
+    }
+
+    private suspend fun finishPublication(
+        targetNodeIds: List<String>,
+        requestId: String?,
+        failure: WatchConnectionError?,
+        publishCompletion: suspend () -> Boolean,
+    ) {
+        val error = failure ?: WatchConnectionError.SynchronizationFailed.takeUnless { publishCompletion() }
         if (error == null) {
-            watchSyncStateHolder.payloadsSent()
-            val completionSent = sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds, requestId)
-            if (completionSent) {
-                val completedAtMillis = nowMillis
-                watchPrefs.setLastSuccessfulSyncMillis(completedAtMillis)
-                watchSyncStateHolder.syncSucceeded(completedAtMillis)
-            } else {
-                sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds, requestId)
-                watchSyncStateHolder.syncFailed(WatchConnectionError.SynchronizationFailed)
-            }
+            val completedAtMillis = nowMillis
+            watchPrefs.setLastSuccessfulSyncMillis(completedAtMillis)
+            watchSyncStateHolder.syncSucceeded(completedAtMillis)
         } else {
             sendSyncStatus(WatchSyncPaths.SYNC_FAILED, targetNodeIds, requestId)
             watchSyncStateHolder.syncFailed(error)
@@ -673,32 +700,13 @@ class WearableSyncService(
     }
 
     private suspend fun sendPayload(
-        category: WatchSyncCategory,
-        dataKey: String,
-        payload: String,
+        request: PutDataMapRequest,
         targetNodeIds: List<String>,
         settings: WatchSyncPrivacy,
-        messageRowNamespace: String? = null,
+        message: WatchSyncPayload,
     ): WatchConnectionError? {
-        val request = snapshot(category, dataKey, payload, settings)
-        messageRowNamespace?.let { request.dataMap.putString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY, it) }
-        val sequence = request.dataMap.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY)
-
         // The JSON envelope escapes the category JSON again, so check the live encoding before putting the DataItem.
-        val bytes =
-            json
-                .encodeToString(
-                    WatchSyncPayload(
-                        category,
-                        settings.versions[category] ?: 0L,
-                        payload,
-                        sequence,
-                        phoneEpoch,
-                        radioVersionFor(category, settings),
-                        messageRowNamespace,
-                    ),
-                )
-                .encodeToByteArray()
+        val bytes = json.encodeToString(message).encodeToByteArray()
         if (bytes.size > MAX_SNAPSHOT_MESSAGE_BYTES) return WatchConnectionError.SnapshotTooLarge
         val dataError = putPrivateSnapshot(request.asPutDataRequest(), settings)
         return if (dataError == WatchConnectionError.SnapshotTooLarge) {
@@ -806,11 +814,14 @@ class WearableSyncService(
             .isSuccess
 
     private suspend fun sendSyncStatus(path: String, targetNodeIds: List<String>, requestId: String? = null): Boolean =
+        sendSyncMessage(path, targetNodeIds, requestId?.encodeToByteArray())
+
+    private suspend fun sendSyncMessage(path: String, targetNodeIds: List<String>, bytes: ByteArray?): Boolean =
         targetNodeIds
             .map { nodeId ->
                 safeCatching {
                     clients
-                        .sendMessage(nodeId, path, requestId?.encodeToByteArray())
+                        .sendMessage(nodeId, path, bytes)
                         .awaitOrThrow(COMMAND_TIMEOUT, "Sync status message timed out")
                 }
                     .onFailure { failure -> failureLogger.log(WearableFailureLog.MessageSynchronization, failure) }

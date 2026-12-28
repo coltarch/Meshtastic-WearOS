@@ -46,13 +46,19 @@ import org.koin.dsl.module
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncPublication
 import org.meshtastic.core.model.WatchSyncRevocation
 import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.model.WearableNode
+import org.meshtastic.core.prefs.di.createWatchDataStore
+import org.meshtastic.core.prefs.watch.WatchPrefsImpl
+import org.meshtastic.core.repository.WatchPrefs
 import org.meshtastic.core.repository.WearOperatingMode
+import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.notifications.WatchMessageDelivery
@@ -1176,9 +1182,306 @@ class DataLayerListenerServiceTest {
         assertTrue(recovery.isCompleted)
     }
 
-    private inline fun <reified T> event(path: String, data: T, source: String = "phone"): MessageEvent {
-        val bytes = Json.encodeToString(data).encodeToByteArray()
-        return object : MessageEvent {
+    @Test
+    fun startupRetriesWhenVersionedPublicationsArriveWithoutCompletion() = runTest {
+        val category = WatchSyncCategory.QuickReplies
+        val confirmation = grant(category, 5).copy(lastSequence = 10, connectivityEnabled = true)
+        var attempts = 0
+        var verified = false
+        val recovery = backgroundScope.launch {
+            WearRecoveryClient.recover(
+                { "phone" },
+                { confirmation },
+                {
+                    attempts++
+                    WearRecoveryClient.applied(WatchSyncPayload(category, 5, "[]", 10L + attempts, "test-epoch"))
+                    verified = attempts == 2
+                },
+                syncVerified = { verified },
+            )
+        }
+
+        runCurrent()
+        assertEquals(1, attempts)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(2, attempts)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertTrue(recovery.isCompleted)
+    }
+
+    @Test
+    fun completionBeforeDataWaitsForApplicationAndIgnoresDuplicateCopies() = withCompletionWatch {
+        begin("request")
+        completion("request", sequence = 5)
+        runCurrent()
+        assertPending()
+
+        dataItem(sequence = 5)
+        runCurrent()
+        assertReady("Hello")
+
+        live(sequence = 5, text = "Hello")
+        completion("request", sequence = 5)
+        runCurrent()
+        assertEquals(1, timestamps.size)
+    }
+
+    @Test
+    fun newerLiveSnapshotSatisfiesAnOlderPublicationInTheSameGeneration() = withCompletionWatch {
+        begin("request")
+        live(sequence = 6, text = "Newer")
+        dataItem(sequence = 5)
+        runCurrent()
+        assertEquals(listOf("Newer"), replies.replies.value)
+        assertPending()
+
+        completion("request", sequence = 5)
+        runCurrent()
+        assertReady("Newer")
+    }
+
+    @Test
+    fun permissionFailureOnBothCopiesCannotCompleteAndRetryCanRecover() = verifyRejectedCopies(dataItemFirst = true)
+
+    @Test
+    fun revocationReadFailureOnBothCopiesCannotCompleteAndRetryCanRecover() =
+        verifyRejectedCopies(dataItemFirst = false)
+
+    private fun verifyRejectedCopies(dataItemFirst: Boolean) = withCompletionWatch {
+        begin("first")
+        if (dataItemFirst) {
+            listener.confirmPermissions = { null }
+            dataItem(sequence = 5)
+            live(sequence = 5, text = "Hello")
+        } else {
+            listener.readRevocations = { error("Retained revocations unavailable") }
+            live(sequence = 5, text = "Hello")
+            dataItem(sequence = 5)
+        }
+        completion("first", sequence = 5)
+        runCurrent()
+        assertNull(replies.replies.value)
+        assertPending()
+
+        holder.syncTimedOut()
+        assertEquals(WearCompanionSyncState.WaitingForFirstSync, holder.state.value)
+        begin("retry")
+        var confirmations = 0
+        listener.confirmPermissions = {
+            confirmations++
+            grant
+        }
+        listener.readRevocations = { retained }
+        completion("first", sequence = 5)
+        status(WatchSyncPaths.SYNC_FAILED, "first")
+        runCurrent()
+        assertEquals(0, confirmations)
+        assertPending()
+
+        dataItem(sequence = 6)
+        completion("retry", sequence = 6)
+        runCurrent()
+        assertReady("Hello")
+    }
+
+    @Test
+    fun completedPublicationCannotCrossARevocationOrGenerationChange() = withCompletionWatch {
+        begin("request")
+        live(sequence = 5, text = "Before clear")
+        runCurrent()
+        grant = grant.copy(enabledVersions = mapOf(category to 3))
+        listener.onMessageReceived(event(WatchSyncPaths.VERSIONED_CLEAR, revocation(category, 1).second))
+        live(sequence = 6, text = "After clear", version = 3)
+        completion("request", sequence = 5)
+        runCurrent()
+        assertEquals(listOf("After clear"), replies.replies.value)
+        assertPending()
+    }
+
+    @Test
+    fun emptySyncWaitsForTheLastDisabledCategoryToBeCleared() = withCompletionWatch {
+        val disabled = WatchSyncCategory.entries.associateWith { 1L }
+        grant = grant.copy(enabledVersions = emptyMap())
+        retained =
+            disabled.entries.filter { it.key != category }.map { (category, version) -> revocation(category, version) }
+        begin("empty")
+        listener.onMessageReceived(
+            event(
+                WatchSyncPaths.VERSIONED_COMPLETION,
+                WatchSyncCompletion("empty", "test-epoch", emptyMap(), disabled),
+            ),
+        )
+        runCurrent()
+        assertPending()
+
+        retained = retained + revocation(category, 1)
+        listener.onMessageReceived(event(WatchSyncPaths.VERSIONED_CLEAR, revocation(category, 1).second))
+        runCurrent()
+        assertEquals(WearCompanionSyncState.Ready, holder.state.value)
+        assertEquals(1, timestamps.size)
+        assertEquals(emptyList(), replies.replies.value)
+    }
+
+    @Test
+    fun restartedProcessNeedsItsOwnRequestAndAppliedPublications() = withCompletionWatch {
+        begin("old")
+        live(sequence = 5, text = "Before restart")
+        runCurrent()
+        assertEquals(listOf("Before restart"), replies.replies.value)
+        restart()
+        completion("old", sequence = 5)
+        runCurrent()
+        assertPending()
+
+        begin("new")
+        completion("new", sequence = 6)
+        live(sequence = 5, text = "Before restart")
+        runCurrent()
+        assertPending()
+
+        live(sequence = 6, text = "After restart")
+        runCurrent()
+        assertReady("After restart")
+    }
+
+    @Test
+    fun legacyPhoneCanPopulateDataWithoutVerifyingCompletion() = withCompletionWatch {
+        begin("legacy", epoch = null)
+        grant = grant.copy(connectivityEnabled = null)
+        live(sequence = 5, text = "From old phone")
+        status(WatchSyncPaths.SYNC_COMPLETED, "legacy")
+        runCurrent()
+
+        assertEquals(listOf("From old phone"), replies.replies.value)
+        assertEquals(WearCompanionSyncState.Unverified, holder.state.value)
+        assertTrue(timestamps.isEmpty())
+    }
+
+    private fun withCompletionWatch(block: suspend CompletionWatch.() -> Unit) = runTest {
+        val watch = CompletionWatch(this)
+        try {
+            watch.block()
+        } finally {
+            watch.destroy()
+        }
+    }
+
+    private inner class CompletionWatch(private val scope: TestScope) {
+        val category = WatchSyncCategory.QuickReplies
+        val replies = WearableQuickReplyRepository()
+        val timestamps = mutableListOf<Long>()
+        var holder = WearCompanionSyncStateHolder()
+            private set
+
+        var grant = grant(category, 1).copy(connectivityEnabled = true)
+        var retained = WatchSyncCategory.entries.filter { it != category }.map { revocation(it, 0) }
+        private val app = ApplicationProvider.getApplicationContext<Context>()
+        private val preferences = app.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
+
+        init {
+            preferences.edit().clear().commit()
+            val dispatcher = StandardTestDispatcher(scope.testScheduler)
+            val dispatchers = CoroutineDispatchers(dispatcher, dispatcher, dispatcher)
+            val prefs = WatchPrefsImpl(createWatchDataStore(app, dispatchers), scope.backgroundScope)
+            val startup =
+                WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
+            startKoin {
+                modules(
+                    module {
+                        single { dispatchers }
+                        single { startup }
+                        single { replies }
+                        factory { holder }
+                        single<WatchPrefs> {
+                            object : WatchPrefs by prefs {
+                                override suspend fun setLastSuccessfulSyncMillis(timestampMillis: Long) {
+                                    timestamps.add(timestampMillis)
+                                }
+                            }
+                        }
+                        single<ApplicationCoroutineScope> {
+                            object : ApplicationCoroutineScope {
+                                override val coroutineContext = scope.backgroundScope.coroutineContext
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        private var controller = startListener()
+        val listener: DataLayerListenerService
+            get() = controller.get()
+
+        private fun startListener() = Robolectric.buildService(DataLayerListenerService::class.java).create().apply {
+            get().confirmPermissions = { grant }
+            get().readRevocations = { retained }
+            get().sendAcknowledgment = { _, _ -> }
+            get().clearSynchronizedCategory = { if (it == category) replies.clear() }
+        }
+
+        fun begin(id: String, epoch: String? = "test-epoch") {
+            holder.beginAttempt(id)
+            assertTrue(holder.prepareRequest(id, "phone", epoch))
+        }
+
+        fun completion(id: String, sequence: Long) {
+            val disabled = WatchSyncCategory.entries.filter { it != category }.associateWith { 0L }
+            val completion =
+                WatchSyncCompletion(id, "test-epoch", mapOf(category to WatchSyncPublication(1, sequence)), disabled)
+            listener.onMessageReceived(event(WatchSyncPaths.VERSIONED_COMPLETION, completion))
+        }
+
+        fun dataItem(sequence: Long) {
+            val data = TestEventBuffer.create()
+            data.events =
+                listOf(quickReplyEvent(data, category.snapshotPath(1), timestamp = 0, version = 1, sequence = sequence))
+            listener.onDataChanged(data)
+        }
+
+        fun live(sequence: Long, text: String, version: Long = 1) {
+            val payload = WatchSyncPayload(category, version, Json.encodeToString(listOf(text)), sequence, "test-epoch")
+            listener.onMessageReceived(event(WatchSyncPaths.VERSIONED_PAYLOAD, payload))
+        }
+
+        fun status(path: String, id: String) {
+            listener.onMessageReceived(bytesEvent(path, id.encodeToByteArray()))
+        }
+
+        fun runCurrent() = scope.runCurrent()
+
+        fun assertPending() {
+            assertEquals(WearCompanionSyncState.Loading, holder.state.value)
+            assertTrue(timestamps.isEmpty())
+        }
+
+        fun assertReady(reply: String) {
+            assertEquals(listOf(reply), replies.replies.value)
+            assertEquals(WearCompanionSyncState.Ready, holder.state.value)
+            assertEquals(1, timestamps.size)
+        }
+
+        fun restart() {
+            controller.destroy()
+            WearRecoveryClient.clear()
+            replies.clear()
+            holder = WearCompanionSyncStateHolder()
+            controller = startListener()
+        }
+
+        fun destroy() {
+            controller.destroy()
+            preferences.edit().clear().commit()
+        }
+    }
+
+    private inline fun <reified T> event(path: String, data: T, source: String = "phone"): MessageEvent =
+        bytesEvent(path, Json.encodeToString(data).encodeToByteArray(), source)
+
+    private fun bytesEvent(path: String, bytes: ByteArray, source: String = "phone"): MessageEvent =
+        object : MessageEvent {
             override fun getRequestId() = 1
 
             override fun getPath() = path
@@ -1187,7 +1490,6 @@ class DataLayerListenerServiceTest {
 
             override fun getData() = bytes
         }
-    }
 
     private fun verifyQuickReplyEvents(revokeBeforeStartup: Boolean) = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()

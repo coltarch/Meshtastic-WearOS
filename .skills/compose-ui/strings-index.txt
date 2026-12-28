@@ -2637,11 +2637,14 @@ wear_send_refused
 wear_send_sending
 wear_send_unconfirmed
 wear_sharing_cleared
+wear_sync_applied
 wear_sync_failed
 wear_sync_failed_description
 wear_sync_in_progress
 wear_sync_now
 wear_sync_retrying
+wear_sync_unverified
+wear_sync_unverified_description
 wear_waiting_first_sync
 wear_waiting_first_sync_description
 ### WEB ###

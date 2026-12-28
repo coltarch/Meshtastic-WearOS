@@ -39,6 +39,7 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.repository.WatchConnectionError
 import org.meshtastic.core.repository.WatchConnectionState
@@ -65,6 +66,10 @@ class WearableEmptySyncTest {
         )
 
     @Test fun allDisabledClearsEveryCategoryOnEveryReachableWatch() = verifyEmptySync()
+
+    @Test fun versionedEmptySyncIncludesAllRevocations() = verifyEmptySync(versioned = true)
+
+    @Test fun versionedClearFailureSendsFailureWithoutCompletion() = verifyEmptySync(failClear = true, versioned = true)
 
     @Test fun clearFailureReportsFailureAfterAttemptingEveryCategory() = verifyEmptySync(failClear = true)
 
@@ -224,11 +229,12 @@ class WearableEmptySyncTest {
         failClear: Boolean = false,
         failStart: Boolean = false,
         failCompletion: Boolean = false,
+        versioned: Boolean = false,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val prefs = FakeWatchPrefs().apply { syncPreferences.value = emptyPreferences }
         val clients = mock<WearableClients>()
-        val watches = listOf("watch-a", "watch-b")
+        val watches = if (versioned) listOf("watch-a") else listOf("watch-a", "watch-b")
         val nodes =
             watches
                 .map { id ->
@@ -250,14 +256,12 @@ class WearableEmptySyncTest {
                 if (failClear) Tasks.forException(IllegalStateException("delete failed")) else Tasks.forResult(1)
             }
         val messages = mutableListOf<Triple<String, String, ByteArray?>>()
+        val completionPath = if (versioned) WatchSyncPaths.VERSIONED_COMPLETION else WatchSyncPaths.SYNC_COMPLETED
         every { clients.sendMessage(any(), any(), any()) } calls
             {
                 val path = it.args[1] as String
                 messages.add(Triple(it.args[0] as String, path, it.args[2] as ByteArray?))
-                if (
-                    (failStart && path == WatchSyncPaths.SYNC_STARTED) ||
-                    (failCompletion && path == WatchSyncPaths.SYNC_COMPLETED)
-                ) {
+                if ((failStart && path == WatchSyncPaths.SYNC_STARTED) || (failCompletion && path == completionPath)) {
                     Tasks.forException(IllegalStateException("status failed"))
                 } else {
                     Tasks.forResult(1)
@@ -280,7 +284,12 @@ class WearableEmptySyncTest {
                 },
                 ApplicationProvider.getApplicationContext(),
             )
-        service.performSynchronization(null, reportDisconnectedAsError = false)
+        service.performSynchronization(
+            watches.singleOrNull(),
+            reportDisconnectedAsError = false,
+            requestId = if (versioned) "empty" else null,
+            versionedCompletion = versioned,
+        )
 
         assertEquals(setOf("/nodes", "/channels", "/messages", "/quick_replies", "/radio_status"), deletedPaths.toSet())
         assertEquals(WatchSyncCategory.entries.size, deletedPaths.size)
@@ -301,10 +310,17 @@ class WearableEmptySyncTest {
                 if (failClear || failStart || failCompletion) {
                     WatchSyncPaths.SYNC_FAILED
                 } else {
-                    WatchSyncPaths.SYNC_COMPLETED
+                    completionPath
                 },
                 sent.last().second,
             )
+            if (versioned && sent.last().second == completionPath) {
+                val completion =
+                    Json.decodeFromString<WatchSyncCompletion>(requireNotNull(sent.last().third).decodeToString())
+                assertEquals("empty", completion.requestId)
+                assertEquals(emptyMap(), completion.publications)
+                assertEquals(WatchSyncCategory.entries.associateWith { 0L }, completion.revocations)
+            }
         }
         if (failClear || failStart || failCompletion) {
             assertNull(prefs.lastSuccessfulSyncMillis.value)

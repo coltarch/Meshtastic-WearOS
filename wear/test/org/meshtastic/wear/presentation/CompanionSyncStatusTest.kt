@@ -60,6 +60,7 @@ class CompanionSyncStatusTest {
     fun `phone completion explains that watch data can still be pending`() = runComposeUiTest {
         val holder = WearCompanionSyncStateHolder()
         holder.beginAttempt("request")
+        assertTrue(holder.prepareRequest("request", "phone", epoch = null))
         var retries = 0
         setContent {
             val state by holder.state.collectAsState()
@@ -67,11 +68,11 @@ class CompanionSyncStatusTest {
         }
 
         onNodeWithText("Synchronizing…").assertIsDisplayed()
-        runOnIdle { assertTrue(holder.statusCompleted("request")) }
+        runOnIdle { holder.legacyCompleted("phone", "request") }
 
         onNode(
-            hasText("Phone sync complete") and
-                hasText("The watch may still be waiting for data or checking permissions."),
+            hasText("Sync delivery unverified") and
+                hasText("The phone reported sending data. The watch could not verify this sync."),
         )
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             .assertIsDisplayed()
