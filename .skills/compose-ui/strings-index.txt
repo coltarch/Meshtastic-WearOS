@@ -2602,6 +2602,7 @@ wear_chat_unavailable
 wear_check_sharing
 wear_messages_badge_chats
 wear_messages_badge_dms
+wear_messages_recent_activity
 wear_mode_change_continue
 wear_no_channels
 wear_no_channels_description
