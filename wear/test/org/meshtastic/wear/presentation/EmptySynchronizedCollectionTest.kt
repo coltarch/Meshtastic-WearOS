@@ -18,6 +18,7 @@ package org.meshtastic.wear.presentation
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -36,7 +37,15 @@ import org.junit.runner.RunWith
 import org.meshtastic.core.common.ContextServices
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.getString
+import org.meshtastic.core.resources.node_unavailable
+import org.meshtastic.core.resources.retry
+import org.meshtastic.core.resources.wear_phone_sync_unavailable
+import org.meshtastic.core.resources.wear_sync_in_progress
 import org.meshtastic.wear.WearRecoveryClient
+import org.meshtastic.wear.data.WearCompanionSyncState
+import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
@@ -55,6 +64,36 @@ class EmptySynchronizedCollectionTest {
 
     @After
     fun tearDown() = WearRecoveryClient.clear()
+
+    @Test
+    fun missingNodeShowsSyncProgressAndPhoneRetryBeforeUnavailable() = runComposeUiTest {
+        val repository = WearableNodeRepository()
+        val state = mutableStateOf<WearCompanionSyncState>(WearCompanionSyncState.Loading)
+        var retries = 0
+        setContent {
+            MaterialTheme {
+                NodeDetailsScreen(
+                    nodeNum = 404,
+                    onOpenOnPhone = {},
+                    repository = repository,
+                    syncState = state.value,
+                    onRetry = { retries++ },
+                )
+            }
+        }
+
+        onNodeWithText(getString(Res.string.wear_sync_in_progress)).assertIsDisplayed()
+        onNodeWithText(getString(Res.string.node_unavailable)).assertDoesNotExist()
+        runOnIdle { state.value = WearCompanionSyncState.PhoneUnavailable }
+        onNodeWithText(getString(Res.string.wear_phone_sync_unavailable)).assertIsDisplayed()
+        onNodeWithText(getString(Res.string.node_unavailable)).assertDoesNotExist()
+        onNodeWithText(getString(Res.string.retry)).performClick()
+        runOnIdle {
+            assertEquals(1, retries)
+            state.value = WearCompanionSyncState.Ready
+        }
+        onNodeWithText(getString(Res.string.node_unavailable)).assertIsDisplayed()
+    }
 
     @Test
     fun onlyAMatchingClearReplacesTheEmptyListUntilTheNextSnapshot() = runComposeUiTest {
