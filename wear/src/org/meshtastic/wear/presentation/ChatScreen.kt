@@ -236,12 +236,12 @@ internal fun QuickReplySection(replies: List<String>, onReply: (String) -> Unit,
             replies.forEach { qr ->
                 Box(
                     modifier =
-                        Modifier.weight(1f)
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(COLOR_SURFACE2)
-                            .clickable(enabled = enabled, role = Role.Button) { onReply(qr) }
-                            .padding(vertical = 6.dp),
+                    Modifier.weight(1f)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(COLOR_SURFACE2)
+                        .clickable(enabled = enabled, role = Role.Button) { onReply(qr) }
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

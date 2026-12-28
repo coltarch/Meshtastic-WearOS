@@ -83,10 +83,10 @@ fun TabChip(
     Button(
         onClick = onClick,
         modifier =
-            modifier.semantics {
-                role = Role.Tab
-                this.selected = selected
-            },
+        modifier.semantics {
+            role = Role.Tab
+            this.selected = selected
+        },
         colors = ButtonDefaults.buttonColors(containerColor = if (selected) COLOR_TEAL else COLOR_SURFACE2),
     ) {
         Row(
