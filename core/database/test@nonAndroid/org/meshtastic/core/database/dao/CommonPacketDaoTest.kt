@@ -598,7 +598,7 @@ abstract class CommonPacketDaoTest {
                     myNodeNum = myNodeNum,
                     port_num = PortNum.TEXT_MESSAGE_APP.value,
                     contact_key = testContactKeys[index % testContactKeys.size],
-                    received_time = baseTime + index,
+                    received_time = if (index == 119) baseTime - 1 else baseTime + index,
                     read = true,
                     data =
                     DataPacket(
@@ -611,10 +611,11 @@ abstract class CommonPacketDaoTest {
         }
 
         listOf(25, 50, 100).forEach { limit ->
-            val messages = packetDao.getRecentMessages(limit).first()
+            val (_, messages) = packetDao.getRecentMessages(limit)
 
             assertEquals(limit, messages.size)
-            assertEquals(messages.sortedByDescending { it.packet.received_time }, messages)
+            assertEquals(messages.sortedByDescending { it.packet.uuid }, messages)
+            assertEquals(baseTime - 1, messages.first().packet.received_time)
         }
     }
 

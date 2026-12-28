@@ -47,6 +47,7 @@ enum class WatchConnectionError {
     WearServicesUnavailable,
     SynchronizationFailed,
     SynchronizationInterrupted,
+    SnapshotTooLarge,
     CleanupFailed,
 }
 

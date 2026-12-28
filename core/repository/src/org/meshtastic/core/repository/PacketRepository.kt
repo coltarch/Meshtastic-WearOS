@@ -32,6 +32,9 @@ data class PersistedPacketId(val myNodeNum: Int, val uuid: Long)
 /** A persisted packet paired with the stable row identity needed by durable background work. */
 data class PersistedPacket(val id: PersistedPacketId, val packet: DataPacket)
 
+/** A watch snapshot batch with row IDs from one packet database instance. */
+data class RecentMessageRows(val namespace: String, val messages: List<Pair<String, Message>>)
+
 /** Stable identity of one persisted reaction row within its owning node database. */
 data class PersistedReactionId(val myNodeNum: Int, val replyId: Int, val userId: String, val emoji: String)
 
@@ -142,12 +145,11 @@ interface PacketRepository {
     ): Flow<List<Message>>
 
     /**
-     * Returns at most [limit] newest unfiltered messages across all conversations.
+     * Returns at most [limit] most recently inserted unfiltered messages across all conversations for watch sync.
      *
      * The limit is applied by the database query so callers never load the full message history.
      */
-    @Suppress("SuspendFunWithFlowReturnType")
-    suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): Flow<List<Pair<String, Message>>>
+    suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows
 
     /** Returns a paged flow of messages for a conversation. */
     fun getMessagesFromPaged(contact: String, getNode: suspend (String?) -> Node): Flow<PagingData<Message>>
