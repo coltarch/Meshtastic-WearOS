@@ -330,6 +330,56 @@ class DataLayerListenerServiceTest {
     }
 
     @Test
+    fun mergeCommitsMatchingReceiptBeforeRetryingUnpostedRows() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val privacy = watchPrivacyState(app)
+        val posted = incomingMessage(5, "posted before merge", 100)
+        val unposted = incomingMessage(6, "still waiting", 101)
+        val beforeMerge = "10/20/2"
+        val afterMerge = "10/20/4/8"
+        startMessageGraph()
+        assertTrue(privacy.bindsPhone("phone", "test-epoch"))
+        val state = MessageNotificationState(beforeMerge, MessageNotificationCursor(0, 6), setOf(5, 6))
+        assertTrue(privacy.acceptSnapshot(WatchSyncCategory.RecentMessages, 5, 12, messageState = state))
+        // Android posted one row before the listener could record its completion.
+        val delivery = WatchMessageDelivery(privacy.messageNotificationScope(beforeMerge), setOf(posted.uuid))
+        WatchNotificationManager(app)
+            .post(
+                posted.contactKey,
+                posted.senderName,
+                posted.text,
+                posted.timestamp,
+                emptyList(),
+                delivery,
+            )
+        val merged = messageSnapshot(13, unposted, posted, namespace = afterMerge)
+        val listener = messageListener()
+        try {
+            listener.get().postNotification = {
+                throw IllegalStateException("interrupted before posting")
+            }
+            listener.get().onMessageReceived(merged)
+            runCurrent()
+            assertEquals(afterMerge, privacy.messageNotificationState()?.namespace)
+            assertEquals(setOf(unposted.uuid), privacy.messageNotificationState()?.pendingIds)
+            assertEquals(listOf(posted.text), notifications.previews())
+        } finally {
+            listener.destroy()
+        }
+
+        val restarted = messageListener()
+        try {
+            restarted.get().onMessageReceived(merged)
+            runCurrent()
+            assertEquals(listOf(unposted.text), notifications.previews())
+            assertEquals(emptySet(), privacy.messageNotificationState()?.pendingIds)
+        } finally {
+            restarted.destroy()
+        }
+    }
+
+    @Test
     fun failedNewPostRetriesWithAlertOverOlderConversationNotification() = runTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val notifications = requireNotNull(app.getSystemService(NotificationManager::class.java))
