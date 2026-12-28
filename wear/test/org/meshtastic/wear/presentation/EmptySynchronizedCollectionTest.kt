@@ -62,8 +62,7 @@ class EmptySynchronizedCollectionTest {
         WearRecoveryClient.clear()
     }
 
-    @After
-    fun tearDown() = WearRecoveryClient.clear()
+    @After fun tearDown() = WearRecoveryClient.clear()
 
     @Test
     fun missingNodeShowsSyncProgressAndPhoneRetryBeforeUnavailable() = runComposeUiTest {

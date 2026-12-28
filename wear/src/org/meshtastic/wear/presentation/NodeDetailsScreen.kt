@@ -307,11 +307,11 @@ private fun NodeUnavailableCard(cleared: Boolean = false) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text =
-                    if (cleared) {
-                        sharingHint(WatchSyncCategory.Nodes)
-                    } else {
-                        stringResource(Res.string.wear_node_unavailable_hint)
-                    },
+                if (cleared) {
+                    sharingHint(WatchSyncCategory.Nodes)
+                } else {
+                    stringResource(Res.string.wear_node_unavailable_hint)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = COLOR_TEXT_SECONDARY,
                 textAlign = TextAlign.Center,

@@ -36,7 +36,10 @@ import org.meshtastic.core.model.WatchSyncPayload
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
-internal enum class SnapshotState { Applied, Cleared }
+internal enum class SnapshotState {
+    Applied,
+    Cleared,
+}
 
 /** Tracks only data applied in this process. No private payload is persisted by the watch. */
 internal object WearRecoveryClient {
@@ -48,8 +51,9 @@ internal object WearRecoveryClient {
 
     fun currentSnapshotStates() = applied.value.states()
 
-    private fun Map<WatchSyncCategory, Applied?>.states() =
-        mapValues { if (it.value == null) SnapshotState.Cleared else SnapshotState.Applied }
+    private fun Map<WatchSyncCategory, Applied?>.states() = mapValues {
+        if (it.value == null) SnapshotState.Cleared else SnapshotState.Applied
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 

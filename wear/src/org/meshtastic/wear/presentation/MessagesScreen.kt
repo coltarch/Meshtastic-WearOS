@@ -104,11 +104,11 @@ fun MessagesRootScreen(
                     icon = stringResource(Res.string.wear_messages_badge_dms),
                     title = stringResource(Res.string.wear_private_messages),
                     subtitle =
-                        if (!hasDirectMessages && syncState == WearCompanionSyncState.Ready) {
-                            stringResource(Res.string.wear_no_private_messages)
-                        } else {
-                            stringResource(Res.string.wear_private_messages_description)
-                        },
+                    if (!hasDirectMessages && syncState == WearCompanionSyncState.Ready) {
+                        stringResource(Res.string.wear_no_private_messages)
+                    } else {
+                        stringResource(Res.string.wear_private_messages_description)
+                    },
                     unread = 0,
                     enabled = hasDirectMessages,
                     onClick = onDMsClick,
@@ -120,11 +120,11 @@ fun MessagesRootScreen(
                     icon = stringResource(Res.string.wear_messages_badge_chats),
                     title = stringResource(Res.string.channels),
                     subtitle =
-                        if (channels.isEmpty() && syncState == WearCompanionSyncState.Ready) {
-                            stringResource(Res.string.wear_no_channels)
-                        } else {
-                            stringResource(Res.string.wear_channels_description)
-                        },
+                    if (channels.isEmpty() && syncState == WearCompanionSyncState.Ready) {
+                        stringResource(Res.string.wear_no_channels)
+                    } else {
+                        stringResource(Res.string.wear_channels_description)
+                    },
                     unread = 0,
                     onClick = onChatsClick,
                 )
