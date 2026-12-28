@@ -30,6 +30,9 @@ interface MergeMarkerDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMarker(marker: MergeMarkerEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun updateWatchMergeFence(marker: MergeMarkerEntity)
+
     @Query("SELECT EXISTS(SELECT 1 FROM merge_marker WHERE source_db_name = :sourceDbName)")
     suspend fun isMerged(sourceDbName: String): Boolean
 }

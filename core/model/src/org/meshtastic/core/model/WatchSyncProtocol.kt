@@ -40,6 +40,7 @@ object WatchSyncPaths {
     const val RADIO_VERSION_KEY = "radio_version"
     const val TIMESTAMP_KEY = "timestamp"
     const val SNAPSHOT_SEQUENCE_KEY = "snapshot_sequence"
+    const val MESSAGE_ROW_NAMESPACE_KEY = "message_row_namespace"
 
     /** Per-category privacy generation on both snapshots and revocation DataItems. */
     const val PRIVACY_VERSION_KEY = "privacy_version"
@@ -76,6 +77,7 @@ data class WatchSyncPayload(
     val sequence: Long? = null,
     val phoneEpoch: String? = null,
     val radioVersion: Long? = null,
+    val messageRowNamespace: String? = null,
 )
 
 @Serializable

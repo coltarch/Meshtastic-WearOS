@@ -18,6 +18,7 @@ package org.meshtastic.wear
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
@@ -72,7 +73,7 @@ class WearApplication : Application() {
                 updateCompanionCapability(startupMode)
                 if (startupMode == WearOperatingMode.COMPANION) {
                     // Notification previews are maintained by the system and can outlive this process.
-                    WatchNotificationManager(this@WearApplication).cancelSyncedMessages()
+                    clearStartupMessagePreviews(this@WearApplication)
                 }
                 loadModeGraph(startupMode, storedMode, standaloneSupported)
                 if (startupMode == WearOperatingMode.COMPANION) {
@@ -161,5 +162,22 @@ class WearApplication : Application() {
 
     private companion object {
         val STARTUP_OPERATION_TIMEOUT = 5.seconds
+    }
+}
+
+/** Reconcile receipts before removing previews, while companion delivery is still gated on startup. */
+internal fun clearStartupMessagePreviews(context: Context) {
+    val notifications = WatchNotificationManager(context)
+    val privacy = watchPrivacyState(context)
+    try {
+        privacy
+            .messageNotificationState()
+            ?.takeIf { it.pendingIds.isNotEmpty() }
+            ?.let {
+                val scope = privacy.messageNotificationScope(it.namespace)
+                privacy.completeMessageNotifications(notifications.activeMessageRows(scope))
+            }
+    } finally {
+        notifications.cancelSyncedMessages()
     }
 }

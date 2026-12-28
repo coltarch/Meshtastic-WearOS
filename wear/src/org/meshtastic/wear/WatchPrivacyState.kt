@@ -61,8 +61,8 @@ internal class WatchPrivacyState(
                 editor.remove(key(category, "fingerprint"))
             }
         }
-        // Preserve legacy and retired watermarks. This installation has its own ordering and revocation state.
-        return editor.commit().also { failedReplacement = !it }
+        // Preserve legacy and retired watermarks; a new binding starts a fresh notification baseline.
+        return editor.removeMessageNotificationCursor().commit().also { failedReplacement = !it }
     }
 
     fun phoneSource(): String? = preferences.getString("phoneSource", null)
@@ -114,12 +114,42 @@ internal class WatchPrivacyState(
         return preferences.edit().putLong(key(category, "accepted"), version).commit()
     }
 
+    fun messageNotificationState(): MessageNotificationState? {
+        if (!preferences.contains(MESSAGE_CURSOR_ID)) return null
+        return MessageNotificationState(
+            preferences.getString(MESSAGE_NAMESPACE, null),
+            MessageNotificationCursor(
+                preferences.getLong(MESSAGE_CURSOR_TIME, Long.MIN_VALUE),
+                preferences.getLong(MESSAGE_CURSOR_ID, Long.MIN_VALUE),
+            ),
+            pendingNotificationIds().mapNotNull(String::toLongOrNull).toSet(),
+        )
+    }
+
+    fun messageNotificationScope(namespace: String?): String = "${preferences.getString(
+        "phoneEpoch",
+        null,
+    )}/${accepted(WatchSyncCategory.RecentMessages)}/${namespace.orEmpty()}"
+
+    fun completeMessageNotifications(ids: Set<Long>) {
+        val pending = pendingNotificationIds()
+        val remaining = pending - ids.map(Long::toString).toSet()
+        if (remaining != pending) preferences.edit().putStringSet(MESSAGE_PENDING_IDS, remaining).commit()
+    }
+
+    private fun pendingNotificationIds() = preferences.getStringSet(MESSAGE_PENDING_IDS, emptySet()).orEmpty()
+
+    fun resetMessageNotificationCursor() {
+        preferences.edit().removeMessageNotificationCursor().commit()
+    }
+
     /** Persist before applying; equal sequences may replay to restore volatile repositories after restart. */
     fun acceptSnapshot(
         category: WatchSyncCategory,
         version: Long,
         sequence: Long?,
         fingerprint: String? = null,
+        messageState: MessageNotificationState? = null,
     ): Boolean {
         val previous = preferences.getLong(key(category, "sequence"), -1L)
         val previousFingerprint = preferences.getString(key(category, "fingerprint"), null)
@@ -132,18 +162,29 @@ internal class WatchPrivacyState(
                 previousFingerprint != null &&
                 fingerprint != previousFingerprint
         if (!allows(category, version) || invalidSequence || staleSequence || conflictingReplay) return false
-        return preferences
-            .edit()
-            .putLong(key(category, "accepted"), version)
-            .putLong(key(category, "sequence"), sequence ?: -1L)
-            .putString(key(category, "fingerprint"), fingerprint)
-            .commit()
+        val editor =
+            preferences
+                .edit()
+                .putLong(key(category, "accepted"), version)
+                .putLong(key(category, "sequence"), sequence ?: -1L)
+                .putString(key(category, "fingerprint"), fingerprint)
+        if (messageState != null) {
+            editor
+                .putLong(MESSAGE_CURSOR_TIME, messageState.cursor.timestamp)
+                .putLong(MESSAGE_CURSOR_ID, messageState.cursor.uuid)
+                .putString(MESSAGE_NAMESPACE, messageState.namespace)
+                .putStringSet(MESSAGE_PENDING_IDS, messageState.pendingIds.map(Long::toString).toSet())
+        }
+        return editor.commit()
     }
 
     /** Persist before clearing so a crash cannot make old payloads acceptable again. */
     fun beginRevocation(category: WatchSyncCategory, version: Long): Boolean {
         val editor = preferences.edit()
-        if (version >= accepted(category)) editor.remove(key(category, "fingerprint"))
+        if (version >= accepted(category)) {
+            editor.remove(key(category, "fingerprint"))
+            if (category == WatchSyncCategory.RecentMessages) editor.removeMessageNotificationCursor()
+        }
         return persistRevocation(version, key(category, "revoked"), key(category, "cleanupPending"), editor)
     }
 
@@ -165,7 +206,15 @@ internal class WatchPrivacyState(
     fun finishCleanup(category: WatchSyncCategory): Boolean =
         preferences.edit().putBoolean(key(category, "cleanupPending"), false).commit()
 
+    private fun SharedPreferences.Editor.removeMessageNotificationCursor() =
+        remove(MESSAGE_CURSOR_TIME).remove(MESSAGE_CURSOR_ID).remove(MESSAGE_NAMESPACE).remove(MESSAGE_PENDING_IDS)
+
     private companion object {
+        const val MESSAGE_CURSOR_TIME = "RecentMessages.notificationTime"
+        const val MESSAGE_CURSOR_ID = "RecentMessages.notificationId"
+        const val MESSAGE_NAMESPACE = "RecentMessages.notificationNamespace"
+        const val MESSAGE_PENDING_IDS = "RecentMessages.pendingNotificationIds"
+
         // commit() can update the in-memory preferences even when the disk write fails.
         var failedReplacement = false
         var failedInitialBinding = false

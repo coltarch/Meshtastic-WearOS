@@ -285,6 +285,7 @@ class DatabaseMergerTest {
         assertEquals(2, authorityChecks, "authority is revalidated immediately before commit")
         assertTrue(dest.packetDao().getAllPacketsSnapshot().isEmpty(), "stale merge writes must roll back")
         assertTrue(!dest.mergeMarkerDao().isMerged(sourceName), "stale merge marker must roll back")
+        assertEquals(null, dest.packetDao().readWatchMergeFence(), "stale merge fence must roll back")
     }
 
     @Test
@@ -312,6 +313,9 @@ class DatabaseMergerTest {
      */
     @Test
     fun mergeIsIdempotentAcrossRetry() = runTest {
+        dest.nodeInfoDao().setMyNodeInfo(myNode())
+        val identity = dest.packetDao().watchDatabaseIdentity()
+        assertEquals(2L, dest.packetDao().getRecentMessages(25).first)
         source.nodeInfoDao().setMyNodeInfo(myNode())
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgone", time = 200))
         source.packetDao().insert(textPacket("0!broadcast", "srcmsgtwo", time = 300))
@@ -331,6 +335,11 @@ class DatabaseMergerTest {
 
         DatabaseMerger.merge(source, dest, sourceName)
 
+        val (mergeCount, recent) = dest.packetDao().getRecentMessages(25)
+        assertEquals(4L, mergeCount)
+        assertEquals(recent.maxOf { it.packet.uuid }, dest.packetDao().readWatchMergeFence())
+        assertEquals(identity, dest.packetDao().watchDatabaseIdentity())
+        assertEquals(setOf("srcmsgtwo", "srcmsgone"), recent.map { it.packet.messageText }.toSet())
         val packetsAfterFirst = dest.packetDao().getAllPacketsSnapshot().size
         val sessionsAfterFirst = dest.discoveryDao().getAllSessionsSnapshot().size
         assertEquals(2, packetsAfterFirst, "both source packets merged once")
@@ -339,6 +348,7 @@ class DatabaseMergerTest {
         // Simulate the crash-window retry: same source folded into the same dest again.
         DatabaseMerger.merge(source, dest, sourceName)
 
+        assertEquals(mergeCount, dest.packetDao().getRecentMessages(25).first)
         assertEquals(
             packetsAfterFirst,
             dest.packetDao().getAllPacketsSnapshot().size,
@@ -349,5 +359,10 @@ class DatabaseMergerTest {
             dest.discoveryDao().getAllSessionsSnapshot().size,
             "discovery sessions not duplicated on retry",
         )
+        val fence = requireNotNull(dest.packetDao().readWatchMergeFence())
+        dest.packetDao().insert(textPacket("0!broadcast", "after merge", time = 400))
+        val (_, sameFence, rows) = dest.packetDao().getWatchRecentMessages(25)
+        assertEquals(fence, sameFence)
+        assertTrue(rows.first { it.packet.messageText == "after merge" }.packet.uuid > fence)
     }
 }
