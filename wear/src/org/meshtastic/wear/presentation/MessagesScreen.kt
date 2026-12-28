@@ -55,9 +55,11 @@ import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WearableMessage
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.channels
+import org.meshtastic.core.resources.messages
 import org.meshtastic.core.resources.wear_channels_description
 import org.meshtastic.core.resources.wear_messages_badge_chats
 import org.meshtastic.core.resources.wear_messages_badge_dms
+import org.meshtastic.core.resources.wear_messages_recent_activity
 import org.meshtastic.core.resources.wear_no_channels
 import org.meshtastic.core.resources.wear_no_channels_description
 import org.meshtastic.core.resources.wear_no_messages
@@ -93,7 +95,7 @@ fun MessagesRootScreen(
             contentPadding = padding,
             modifier = Modifier.fillMaxSize().background(COLOR_BG_DEEP),
         ) {
-            item { SectionHeader("MESSAGES") }
+            item { SectionHeader(stringResource(Res.string.messages).uppercase()) }
 
             if (syncState != WearCompanionSyncState.Ready) {
                 item { CompanionSyncStatus(state = syncState, onRetry = viewModel::retrySync) }
@@ -130,7 +132,7 @@ fun MessagesRootScreen(
                 )
             }
 
-            item { SectionHeader("RECENT ACTIVITY") }
+            item { SectionHeader(stringResource(Res.string.wear_messages_recent_activity).uppercase()) }
 
             if (threads.isEmpty() && syncState == WearCompanionSyncState.Ready) {
                 item {
@@ -187,7 +189,7 @@ fun ChatsMenuScreen(onChatSelect: (String) -> Unit, viewModel: ChannelsViewModel
             contentPadding = padding,
             modifier = Modifier.fillMaxSize().background(COLOR_BG_DEEP),
         ) {
-            item { SectionHeader("CHANNELS") }
+            item { SectionHeader(stringResource(Res.string.channels).uppercase()) }
             if (syncState != WearCompanionSyncState.Ready) {
                 item { CompanionSyncStatus(state = syncState, onRetry = viewModel::retrySync) }
             }
@@ -234,7 +236,7 @@ fun DMListScreen(onDMSelect: (String) -> Unit = {}, viewModel: MessagesViewModel
             contentPadding = padding,
             modifier = Modifier.fillMaxSize().background(COLOR_BG_DEEP),
         ) {
-            item { SectionHeader("PRIVATE MESSAGES") }
+            item { SectionHeader(stringResource(Res.string.wear_private_messages).uppercase()) }
             if (syncState != WearCompanionSyncState.Ready) {
                 item { CompanionSyncStatus(state = syncState, onRetry = viewModel::retrySync) }
             }

@@ -2713,6 +2713,7 @@
     <string name="wear_check_sharing">Check %1$s in Watch settings on your phone.</string>
     <string name="wear_messages_badge_chats">CHATS</string>
     <string name="wear_messages_badge_dms">DMS</string>
+    <string name="wear_messages_recent_activity">Recent activity</string>
     <string name="wear_mode_change_continue">Continue</string>
     <string name="wear_no_channels">No channels on this watch</string>
     <string name="wear_no_channels_description">Check your channels on the phone, then sync again.</string>
