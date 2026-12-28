@@ -113,7 +113,7 @@ class WatchNotificationManager(private val context: Context) {
     fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannel()
-        val retryUri = replyFailureUri(requestId)
+        val retryUri = Uri.fromParts("meshtastic-watch-reply", requestId, null)
         val intent =
             Intent(context, WatchReplyService::class.java)
                 .setAction(RETRY_REPLY_ACTION)
@@ -135,7 +135,8 @@ class WatchNotificationManager(private val context: Context) {
     }
 
     internal fun cancelReplyFailure(requestId: String) {
-        NotificationManagerCompat.from(context).cancel(replyFailureUri(requestId).toString(), REPLY_FAILURE_ID)
+        val tag = Uri.fromParts("meshtastic-watch-reply", requestId, null).toString()
+        NotificationManagerCompat.from(context).cancel(tag, REPLY_FAILURE_ID)
     }
 
     /** Clears the incoming-message notification for the conversation. */
@@ -186,8 +187,6 @@ class WatchNotificationManager(private val context: Context) {
         // Distinguish conversations even when their request codes collide.
         .setData(Uri.fromParts("meshtastic-watch-conversation", contactKey, null))
         .putExtra(EXTRA_CONTACT_KEY, contactKey)
-
-    private fun replyFailureUri(requestId: String): Uri = Uri.fromParts("meshtastic-watch-reply", requestId, null)
 
     private companion object {
         const val CHANNEL_ID = "watch_messages"
