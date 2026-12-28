@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +58,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.ScreenScaffold
@@ -65,6 +65,7 @@ import androidx.wear.compose.material3.Text
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.ic_power
@@ -76,7 +77,6 @@ import org.meshtastic.core.resources.wear_nodes_empty_favorites
 import org.meshtastic.core.resources.wear_nodes_tab_all
 import org.meshtastic.core.resources.wear_nodes_tab_favorites
 import org.meshtastic.core.resources.wear_nodes_title
-import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.components.MiniPill
@@ -115,7 +115,14 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
             }
 
             if (allNodes.isEmpty() && syncState == WearCompanionSyncState.Ready) {
-                item { EmptyNodes(onRetry = viewModel::retrySync) }
+                item {
+                    EmptySynchronizedCollection(
+                        category = WatchSyncCategory.Nodes,
+                        title = stringResource(Res.string.wear_no_nodes),
+                        description = stringResource(Res.string.wear_no_nodes_description),
+                        onRetry = viewModel::retrySync,
+                    )
+                }
             } else if (displayed.isEmpty() && allNodes.isNotEmpty()) {
                 item { EmptyFavourites() }
             } else {
@@ -183,23 +190,14 @@ private fun NodesTabSelection(showFavs: Boolean, onTabSelect: (Boolean) -> Unit)
 }
 
 @Composable
-private fun EmptyNodes(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(Res.string.wear_no_nodes), fontSize = 12.sp, color = COLOR_TEXT_PRIMARY)
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(Res.string.wear_no_nodes_description), fontSize = 10.sp, color = COLOR_TEXT_SECONDARY)
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.wear_sync_now)) }
-    }
-}
-
-@Composable
 private fun EmptyFavourites() {
     Box(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-        Text(stringResource(Res.string.wear_nodes_empty_favorites), fontSize = 12.sp, color = COLOR_TEXT_SECONDARY)
+        Text(
+            text = stringResource(Res.string.wear_nodes_empty_favorites),
+            fontSize = 12.sp,
+            color = COLOR_TEXT_SECONDARY,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

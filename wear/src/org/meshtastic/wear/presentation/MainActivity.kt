@@ -126,9 +126,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 nodeDetailsContent = { nodeNum ->
                                     val nodeDetailsViewModel: NodeDetailsViewModel = koinViewModel()
+                                    val syncState by nodeDetailsViewModel.syncState.collectAsStateWithLifecycle()
                                     NodeDetailsScreen(
                                         nodeNum = nodeNum,
                                         onOpenOnPhone = nodeDetailsViewModel::openOnPhone,
+                                        syncState = syncState,
+                                        onRetry = nodeDetailsViewModel::retrySync,
                                     )
                                 },
                             )
