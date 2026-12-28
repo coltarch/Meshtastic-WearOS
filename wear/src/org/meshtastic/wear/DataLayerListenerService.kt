@@ -448,11 +448,7 @@ class DataLayerListenerService : WearableListenerService() {
                 WatchSyncCategory.Channels -> handleChannelsJson(payload)
 
                 WatchSyncCategory.RecentMessages ->
-                    handleMessages(
-                        requireNotNull(messages),
-                        requireNotNull(messageState),
-                        previous?.pendingIds.orEmpty(),
-                    )
+                    handleMessages(requireNotNull(messages), requireNotNull(messageState))
 
                 WatchSyncCategory.QuickReplies -> handleQuickRepliesJson(payload)
 
@@ -531,26 +527,28 @@ class DataLayerListenerService : WearableListenerService() {
                     .map { it.uuid }
                     .toSet()
             }
-        return MessageNotificationState(namespace, cursor, pending)
+        // A merge keeps pending rows from the same database, but their active receipts still use
+        // the previous namespace. Reconcile before persisting the new scope so a restart after
+        // that commit cannot lose the match.
+        val posted =
+            previous
+                ?.takeIf { pending.any(it.pendingIds::contains) }
+                ?.let {
+                    val scope = privacy.messageNotificationScope(it.namespace)
+                    WatchNotificationManager(this).activeMessageRows(scope).intersect(it.pendingIds)
+                }
+        return MessageNotificationState(namespace, cursor, pending - posted.orEmpty())
     }
 
     @Suppress("ReturnCount") // A skipped or failed post must leave its rows pending.
-    private fun handleMessages(
-        messages: List<WearableMessage>,
-        state: MessageNotificationState,
-        retryIds: Set<Long>,
-    ): Boolean {
+    private fun handleMessages(messages: List<WearableMessage>, state: MessageNotificationState): Boolean {
         try {
             messageRepository.updateMessages(messages)
             if (state.pendingIds.isNotEmpty()) {
                 val notifications = WatchNotificationManager(this)
                 val deliveryScope = privacy.messageNotificationScope(state.namespace)
-                val alreadyPosted = notifications.activeMessageRows(deliveryScope).intersect(retryIds)
-                privacy.completeMessageNotifications(alreadyPosted)
                 messages
-                    .filter {
-                        it.uuid in state.pendingIds && it.uuid !in alreadyPosted && !it.isMe && it.address != null
-                    }
+                    .filter { it.uuid in state.pendingIds && !it.isMe && it.address != null }
                     .distinctBy { it.uuid }
                     .groupBy { it.contactKey }
                     .forEach { (contactKey, group) ->
