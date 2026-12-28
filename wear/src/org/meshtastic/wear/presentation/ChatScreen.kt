@@ -29,14 +29,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -68,8 +69,10 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.model.MessageStatus
 import org.meshtastic.core.model.WearableMessage
+import org.meshtastic.core.model.getMessageStatusStringRes
 import org.meshtastic.core.resources.Res
-import org.meshtastic.core.resources.message_delivery_status
+import org.meshtastic.core.resources.error
+import org.meshtastic.core.resources.message_status_queued
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.wear_no_messages
@@ -215,7 +218,7 @@ private fun ChatDivider() {
 }
 
 @Composable
-private fun QuickReplySection(replies: List<String>, onReply: (String) -> Unit, enabled: Boolean) {
+internal fun QuickReplySection(replies: List<String>, onReply: (String) -> Unit, enabled: Boolean) {
     Column {
         Text(
             text = stringResource(Res.string.wear_quick_reply),
@@ -224,19 +227,21 @@ private fun QuickReplySection(replies: List<String>, onReply: (String) -> Unit, 
             color = COLOR_TEXT_SECONDARY,
             modifier = Modifier.padding(start = 12.dp, top = 2.dp, end = 0.dp, bottom = 4.dp),
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            maxItemsInEachRow = 2,
         ) {
             replies.forEach { qr ->
                 Box(
                     modifier =
-                    Modifier.weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(COLOR_SURFACE2)
-                        .clickable(enabled = enabled, role = Role.Button) { onReply(qr) }
-                        .padding(vertical = 6.dp),
+                        Modifier.weight(1f)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(COLOR_SURFACE2)
+                            .clickable(enabled = enabled, role = Role.Button) { onReply(qr) }
+                            .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -306,6 +311,7 @@ fun MessageBubble(msg: WearableMessage, sendStatus: WatchSendStatus? = null, onR
             if (msg.isMe && sendStatus == null) {
                 MessageStatusIcon(
                     status = msg.status,
+                    isDirectMessage = msg.address != null,
                     modifier = Modifier.padding(end = 4.dp, bottom = 1.dp).size(11.dp),
                 )
             }
@@ -352,7 +358,7 @@ fun MessageBubble(msg: WearableMessage, sendStatus: WatchSendStatus? = null, onR
 }
 
 @Composable
-fun MessageStatusIcon(status: MessageStatus, modifier: Modifier = Modifier) {
+private fun MessageStatusIcon(status: MessageStatus, isDirectMessage: Boolean, modifier: Modifier = Modifier) {
     val icon =
         when (status) {
             MessageStatus.RECEIVED -> MeshtasticIcons.Acknowledged
@@ -364,10 +370,16 @@ fun MessageStatusIcon(status: MessageStatus, modifier: Modifier = Modifier) {
             MessageStatus.ERROR -> MeshtasticIcons.MessageError
             else -> MeshtasticIcons.Warning
         }
+    val description =
+        when (status) {
+            MessageStatus.QUEUED -> Res.string.message_status_queued
+            MessageStatus.ERROR -> Res.string.error
+            else -> getMessageStatusStringRes(status, routingError = 0, isDirectMessage = isDirectMessage).second
+        }
     val tint = if (status == MessageStatus.ERROR) COLOR_ERROR_RED else COLOR_TEAL
     Icon(
         imageVector = icon,
-        contentDescription = stringResource(Res.string.message_delivery_status),
+        contentDescription = stringResource(description),
         tint = tint,
         modifier = modifier,
     )

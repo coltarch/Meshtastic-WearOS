@@ -18,7 +18,6 @@
 
 package org.meshtastic.wear.presentation
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -69,6 +69,8 @@ import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.ic_power
 import org.meshtastic.core.resources.ic_star
+import org.meshtastic.core.resources.offline
+import org.meshtastic.core.resources.online
 import org.meshtastic.core.resources.wear_no_nodes
 import org.meshtastic.core.resources.wear_no_nodes_description
 import org.meshtastic.core.resources.wear_node_snr
@@ -161,9 +163,9 @@ private fun NodesHeader(onlineCount: Int, totalCount: Int, syncState: WearCompan
 }
 
 @Composable
-private fun NodesTabSelection(showFavs: Boolean, onTabSelect: (Boolean) -> Unit) {
+internal fun NodesTabSelection(showFavs: Boolean, onTabSelect: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 4.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TabChip(
@@ -226,8 +228,6 @@ fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
                 Spacer(Modifier.width(8.dp))
 
                 NodeInfo(node = node, modifier = Modifier.weight(1f))
-
-                Canvas(modifier = Modifier.size(7.dp)) { drawCircle(color = onlineColor) }
             }
         }
     }
@@ -261,18 +261,26 @@ private fun NodeAvatar(node: WearableNode) {
 private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = node.name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = COLOR_TEXT_PRIMARY,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (node.favorite) {
-                Text(" *", fontSize = 11.sp, color = COLOR_AMBER)
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = node.name,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = COLOR_TEXT_PRIMARY,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (node.favorite) {
+                    Text(" *", fontSize = 11.sp, color = COLOR_AMBER)
+                }
             }
+            Text(
+                text = stringResource(if (node.online) Res.string.online else Res.string.offline),
+                fontSize = 9.sp,
+                color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
+                modifier = Modifier.padding(start = 4.dp),
+            )
         }
 
         Spacer(Modifier.height(2.dp))
