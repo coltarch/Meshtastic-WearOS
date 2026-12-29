@@ -49,7 +49,9 @@ import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.core.repository.RecentMessageLimit
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.watch_message_retention_description
 import org.meshtastic.core.resources.watch_message_retention_label
 import org.meshtastic.core.resources.watch_message_retention_option
@@ -63,6 +65,7 @@ import org.meshtastic.core.resources.watch_sync_messages_label
 import org.meshtastic.core.resources.watch_sync_nodes_description
 import org.meshtastic.core.resources.watch_sync_nodes_label
 import org.meshtastic.core.resources.watch_sync_privacy_description
+import org.meshtastic.core.resources.watch_sync_privacy_save_failed
 import org.meshtastic.core.resources.watch_sync_quick_replies_description
 import org.meshtastic.core.resources.watch_sync_quick_replies_label
 import org.meshtastic.core.resources.watch_sync_radio_status_description
@@ -93,6 +96,7 @@ fun WatchConfigurationScreen(viewModel: WatchViewModel, onBack: () -> Unit, modi
         onSyncQuickRepliesChange = viewModel::setSyncQuickRepliesEnabled,
         onSyncRadioStatusChange = viewModel::setSyncRadioStatusEnabled,
         onSyncNow = viewModel::requestSync,
+        onRetryPrivacySave = viewModel::retryPrivacySave,
         onBack = onBack,
         modifier = modifier,
     )
@@ -109,6 +113,7 @@ internal fun WatchConfigurationScreen(
     onSyncQuickRepliesChange: (Boolean) -> Unit,
     onSyncRadioStatusChange: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    onRetryPrivacySave: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -136,6 +141,9 @@ internal fun WatchConfigurationScreen(
                         connectivityEnabled = state.watchConnectivityEnabled,
                         onSyncNow = onSyncNow,
                     )
+                    if (state.privacySaveState == WatchPrivacySaveState.Failed) {
+                        PrivacySaveFailure(onRetryPrivacySave)
+                    }
                     WatchSyncPreferences(
                         state = state,
                         onWatchConnectivityChange = onWatchConnectivityChange,
@@ -166,6 +174,7 @@ private fun WatchSyncPreferences(
     onSyncRadioStatusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val editsEnabled = state.privacySaveState == WatchPrivacySaveState.Idle
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -175,7 +184,7 @@ private fun WatchSyncPreferences(
                 title = stringResource(Res.string.watch_sync_enabled_label),
                 summary = stringResource(Res.string.watch_sync_enabled_description),
                 checked = state.watchConnectivityEnabled,
-                enabled = true,
+                enabled = editsEnabled,
                 onCheckedChange = onWatchConnectivityChange,
             )
         }
@@ -193,6 +202,7 @@ private fun WatchSyncPreferences(
                         title = stringResource(Res.string.watch_sync_nodes_label),
                         summary = stringResource(Res.string.watch_sync_nodes_description),
                         checked = state.syncPreferences.syncNodes,
+                        enabled = editsEnabled,
                         onCheckedChange = onSyncNodesChange,
                     )
                     PreferenceDivider()
@@ -200,6 +210,7 @@ private fun WatchSyncPreferences(
                         title = stringResource(Res.string.watch_sync_channels_label),
                         summary = stringResource(Res.string.watch_sync_channels_description),
                         checked = state.syncPreferences.syncChannels,
+                        enabled = editsEnabled,
                         onCheckedChange = onSyncChannelsChange,
                     )
                     PreferenceDivider()
@@ -207,6 +218,7 @@ private fun WatchSyncPreferences(
                         title = stringResource(Res.string.watch_sync_messages_label),
                         summary = stringResource(Res.string.watch_sync_messages_description),
                         checked = state.syncPreferences.syncRecentMessages,
+                        enabled = editsEnabled,
                         onCheckedChange = onSyncRecentMessagesChange,
                     )
                     AnimatedVisibility(visible = state.syncPreferences.syncRecentMessages) {
@@ -214,6 +226,7 @@ private fun WatchSyncPreferences(
                             PreferenceDivider()
                             MessageRetentionPreference(
                                 selected = state.syncPreferences.recentMessageLimit,
+                                enabled = editsEnabled,
                                 onSelect = onRecentMessageLimitChange,
                             )
                         }
@@ -223,6 +236,7 @@ private fun WatchSyncPreferences(
                         title = stringResource(Res.string.watch_sync_quick_replies_label),
                         summary = stringResource(Res.string.watch_sync_quick_replies_description),
                         checked = state.syncPreferences.syncQuickReplies,
+                        enabled = editsEnabled,
                         onCheckedChange = onSyncQuickRepliesChange,
                     )
                     PreferenceDivider()
@@ -230,6 +244,7 @@ private fun WatchSyncPreferences(
                         title = stringResource(Res.string.watch_sync_radio_status_label),
                         summary = stringResource(Res.string.watch_sync_radio_status_description),
                         checked = state.syncPreferences.syncRadioStatus,
+                        enabled = editsEnabled,
                         onCheckedChange = onSyncRadioStatusChange,
                     )
                 }
@@ -239,7 +254,13 @@ private fun WatchSyncPreferences(
 }
 
 @Composable
-private fun SyncSwitch(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SyncSwitch(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     val state =
         stringResource(if (checked) Res.string.watch_sync_state_enabled else Res.string.watch_sync_state_disabled)
     val accessibilityState = stringResource(Res.string.watch_sync_state_description, title, state)
@@ -247,17 +268,24 @@ private fun SyncSwitch(title: String, summary: String, checked: Boolean, onCheck
         title = title,
         summary = summary,
         checked = checked,
-        enabled = true,
+        enabled = enabled,
         onCheckedChange = onCheckedChange,
         modifier = Modifier.semantics { stateDescription = accessibilityState },
     )
 }
 
 @Composable
-private fun MessageRetentionPreference(selected: RecentMessageLimit, onSelect: (RecentMessageLimit) -> Unit) {
+private fun MessageRetentionPreference(
+    selected: RecentMessageLimit,
+    enabled: Boolean,
+    onSelect: (RecentMessageLimit) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+        Modifier.fillMaxWidth()
+            .clickable(enabled = enabled) { expanded = true }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -268,9 +296,9 @@ private fun MessageRetentionPreference(selected: RecentMessageLimit, onSelect: (
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = { expanded = true }) {
+        TextButton(onClick = { expanded = true }, enabled = enabled) {
             Text(stringResource(Res.string.watch_message_retention_option, selected.count))
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
                 RecentMessageLimit.entries.forEach { limit ->
                     DropdownMenuItem(
                         text = { Text(stringResource(Res.string.watch_message_retention_option, limit.count)) },
@@ -286,6 +314,21 @@ private fun MessageRetentionPreference(selected: RecentMessageLimit, onSelect: (
 }
 
 @Composable private fun PreferenceDivider() = HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+@Composable
+private fun PrivacySaveFailure(onRetry: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(Res.string.watch_sync_privacy_save_failed),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(Res.string.retry))
+            }
+        }
+    }
+}
 
 @Composable
 private fun PrivacyCard() {

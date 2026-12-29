@@ -224,7 +224,7 @@ class PhoneWearableListenerService : WearableListenerService() {
 
         try {
             startActivity(intent)
-            Logger.d { "Opened wearable conversation on phone" }
+            Logger.d { "Requested phone activity for wearable conversation" }
         } catch (e: ActivityNotFoundException) {
             failureLogger.log(WearableFailureLog.OpenConversation, e)
         } catch (e: SecurityException) {
@@ -242,7 +242,7 @@ class PhoneWearableListenerService : WearableListenerService() {
 
         try {
             startActivity(intent)
-            Logger.d { "Opened wearable node on phone" }
+            Logger.d { "Requested phone activity for wearable node" }
         } catch (e: ActivityNotFoundException) {
             failureLogger.log(WearableFailureLog.OpenNode, e)
         } catch (e: SecurityException) {

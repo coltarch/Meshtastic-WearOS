@@ -46,7 +46,6 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
-import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
@@ -54,6 +53,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.common.util.MetricFormatter
 import org.meshtastic.core.model.NodeAddress
@@ -68,7 +68,6 @@ import org.meshtastic.core.resources.no
 import org.meshtastic.core.resources.node_id
 import org.meshtastic.core.resources.node_list_help_node_details
 import org.meshtastic.core.resources.node_unavailable
-import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.short_name
 import org.meshtastic.core.resources.snr
 import org.meshtastic.core.resources.unavailable
@@ -76,7 +75,6 @@ import org.meshtastic.core.resources.wear_node_unavailable_hint
 import org.meshtastic.core.resources.wear_sharing_cleared
 import org.meshtastic.core.resources.yes
 import org.meshtastic.core.ui.icon.BatteryEmpty
-import org.meshtastic.core.ui.icon.Device
 import org.meshtastic.core.ui.icon.Favorite
 import org.meshtastic.core.ui.icon.History
 import org.meshtastic.core.ui.icon.MeshtasticIcons
@@ -91,17 +89,36 @@ import org.meshtastic.wear.presentation.components.CompanionSyncStatus
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 
 @Composable
-fun NodeDetailsScreen(
+internal fun NodeDetailsRoute(
+    nodeNum: Int?,
+    viewModel: NodeDetailsViewModel = koinViewModel(),
+    repository: WearableNodeRepository = koinInject(),
+) {
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val openOnPhoneState by viewModel.openOnPhoneState.collectAsStateWithLifecycle()
+    NodeDetailsScreen(
+        nodeNum = nodeNum,
+        onOpenOnPhone = viewModel::openOnPhone,
+        repository = repository,
+        syncState = syncState,
+        onRetry = viewModel::retrySync,
+        openOnPhoneState = openOnPhoneState,
+    )
+}
+
+@Composable
+internal fun NodeDetailsScreen(
     nodeNum: Int?,
     onOpenOnPhone: (Int) -> Unit,
     repository: WearableNodeRepository = koinInject(),
     syncState: WearCompanionSyncState = WearCompanionSyncState.Ready,
     onRetry: () -> Unit = {},
+    openOnPhoneState: OpenOnPhoneState = OpenOnPhoneState.Idle,
 ) {
     val nodes by repository.syncedNodes.collectAsStateWithLifecycle()
     val selectedNode = nodeNum?.let { selectedNum -> nodes.firstOrNull { it.num == selectedNum } }
 
-    NodeDetailsContent(node = selectedNode, onOpenOnPhone = onOpenOnPhone) {
+    NodeDetailsContent(node = selectedNode, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState) {
         if (nodeNum != null && syncState != WearCompanionSyncState.Ready) {
             CompanionSyncStatus(state = syncState, onRetry = onRetry)
         } else {
@@ -115,6 +132,7 @@ fun NodeDetailsScreen(
 internal fun NodeDetailsContent(
     node: WearableNode?,
     onOpenOnPhone: (Int) -> Unit = {},
+    openOnPhoneState: OpenOnPhoneState = OpenOnPhoneState.Idle,
     unavailable: @Composable () -> Unit = { NodeUnavailableCard() },
 ) {
     val listState = rememberTransformingLazyColumnState()
@@ -131,15 +149,26 @@ internal fun NodeDetailsContent(
             if (node == null) {
                 item { unavailable() }
             } else {
-                nodeDetailsItems(node = node, onOpenOnPhone = onOpenOnPhone)
+                nodeDetailsItems(node = node, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState)
             }
         }
     }
 }
 
-private fun TransformingLazyColumnScope.nodeDetailsItems(node: WearableNode, onOpenOnPhone: (Int) -> Unit) {
+private fun TransformingLazyColumnScope.nodeDetailsItems(
+    node: WearableNode,
+    onOpenOnPhone: (Int) -> Unit,
+    openOnPhoneState: OpenOnPhoneState,
+) {
     item { NodeDetailsHeader(node = node) }
-    item { OpenOnPhoneButton(onClick = { onOpenOnPhone(node.num) }) }
+    item {
+        OpenOnPhoneButton(
+            state = openOnPhoneState,
+            onClick = { onOpenOnPhone(node.num) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            showIcon = true,
+        )
+    }
     item {
         NodeInformationRow(
             icon = MeshtasticIcons.NodeId,
@@ -199,18 +228,6 @@ private fun TransformingLazyColumnScope.nodeBatteryItem(batteryLevel: Int?) {
                 value = MetricFormatter.percent(batteryLevel),
             )
         }
-    }
-}
-
-@Composable
-private fun OpenOnPhoneButton(onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        Icon(imageVector = MeshtasticIcons.Device, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text = stringResource(Res.string.open_on_phone), style = MaterialTheme.typography.labelLarge)
     }
 }
 

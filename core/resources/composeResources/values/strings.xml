@@ -2680,6 +2680,7 @@
     <string name="watch_sync_now_description">Request an immediate update using the selected categories.</string>
     <string name="watch_sync_now_label">Sync now</string>
     <string name="watch_sync_privacy_description">Only the categories you enable are shared with your connected Wear OS watch. Turning a category off clears that category on compatible watches and stops future updates.</string>
+    <string name="watch_sync_privacy_save_failed">Couldn’t save your watch sharing changes. Sharing is paused until you save them. Retry before closing the app.</string>
     <string name="watch_sync_problem">Sync problem</string>
     <string name="watch_sync_problem_transfer">Some data could not be sent to the watch.</string>
     <string name="watch_sync_progress">%1$s — %2$d of %3$d steps complete</string>
@@ -2729,6 +2730,7 @@
     <string name="wear_nodes_tab_all">ALL</string>
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
+    <string name="wear_open_on_phone_failed">Could not send the request to your phone.</string>
     <string name="wear_phone_connection">Phone connection</string>
     <string name="wear_phone_sync_complete">Phone sync complete</string>
     <string name="wear_phone_sync_complete_description">The watch may still be waiting for data or checking permissions.</string>

@@ -53,6 +53,12 @@ data class WatchSyncPrivacy(
     val pendingRevocations: Map<WatchSyncCategory, Long> = emptyMap(),
 )
 
+enum class WatchPrivacySaveState {
+    Idle,
+    Saving,
+    Failed,
+}
+
 /** Preferences that control synchronization from the phone to a paired Wear OS device. */
 interface WatchPrefs {
     val operatingMode: StateFlow<WearOperatingMode>
@@ -75,6 +81,11 @@ interface WatchPrefs {
 
     /** Serializes the permission check and submission of a non-suspending publication with privacy edits. */
     suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T
+
+    /** Status of queued privacy changes. A failed save can be retried without re-entering the changes. */
+    val privacySaveState: StateFlow<WatchPrivacySaveState>
+
+    fun retryPrivacySave()
 
     val syncPreferences: StateFlow<WatchSyncPreferences>
 

@@ -14,19 +14,17 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-@file:Suppress("TooGenericExceptionCaught")
-
 package org.meshtastic.wear.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.meshtastic.core.service.WearableIncomingActionRouter
 import org.meshtastic.wear.data.WearDataLayerClient
 
 class NodeDetailsViewModel(private val dataLayerClient: WearDataLayerClient) : ViewModel() {
+    private val openOnPhone = OpenOnPhoneAction(dataLayerClient)
+    internal val openOnPhoneState = openOnPhone.state
     val syncState = dataLayerClient.syncState
 
     fun retrySync() {
@@ -35,16 +33,7 @@ class NodeDetailsViewModel(private val dataLayerClient: WearDataLayerClient) : V
 
     fun openOnPhone(nodeNum: Int) {
         viewModelScope.launch {
-            try {
-                dataLayerClient.sendCommand(
-                    WearableIncomingActionRouter.PATH_OPEN_NODE_ON_PHONE,
-                    nodeNum.toString().encodeToByteArray(),
-                )
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                Logger.w { "Node could not be opened on the phone" }
-            }
+            openOnPhone.send(WearableIncomingActionRouter.PATH_OPEN_NODE_ON_PHONE, nodeNum.toString())
         }
     }
 }

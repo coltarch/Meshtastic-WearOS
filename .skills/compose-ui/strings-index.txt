@@ -2569,6 +2569,7 @@ watch_sync_nothing_selected
 watch_sync_now_description
 watch_sync_now_label
 watch_sync_privacy_description
+watch_sync_privacy_save_failed
 watch_sync_problem
 watch_sync_problem_transfer
 watch_sync_progress
@@ -2618,6 +2619,7 @@ wear_nodes_online_with_unknown
 wear_nodes_tab_all
 wear_nodes_tab_favorites
 wear_nodes_title
+wear_open_on_phone_failed
 wear_phone_connection
 wear_phone_sync_complete
 wear_phone_sync_complete_description

@@ -53,7 +53,6 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.error
 import org.meshtastic.core.resources.retry
@@ -124,16 +123,7 @@ class MainActivity : ComponentActivity() {
                                         onNodeSelect = { nodeNum -> navController.navigate(nodeDetailsRoute(nodeNum)) },
                                     )
                                 },
-                                nodeDetailsContent = { nodeNum ->
-                                    val nodeDetailsViewModel: NodeDetailsViewModel = koinViewModel()
-                                    val syncState by nodeDetailsViewModel.syncState.collectAsStateWithLifecycle()
-                                    NodeDetailsScreen(
-                                        nodeNum = nodeNum,
-                                        onOpenOnPhone = nodeDetailsViewModel::openOnPhone,
-                                        syncState = syncState,
-                                        onRetry = nodeDetailsViewModel::retrySync,
-                                    )
-                                },
+                                nodeDetailsContent = { nodeNum -> NodeDetailsRoute(nodeNum) },
                             )
                     }
                 }
