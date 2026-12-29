@@ -28,6 +28,7 @@ import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchConnectionError
 import org.meshtastic.core.repository.WatchConnectionState
 import org.meshtastic.core.repository.WatchPrefs
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncProgress
 import org.meshtastic.core.repository.WatchSyncState
@@ -44,6 +45,7 @@ class WatchViewModel(private val watchPrefs: WatchPrefs, private val watchSyncSt
             watchPrefs.syncPreferences,
             watchPrefs.lastSuccessfulSyncMillis,
             watchSyncStateHolder.state,
+            watchPrefs.privacySaveState,
             ::buildWatchSettingsUiState,
         )
             .stateInWhileSubscribed(
@@ -53,6 +55,7 @@ class WatchViewModel(private val watchPrefs: WatchPrefs, private val watchSyncSt
                     syncPreferences = watchPrefs.syncPreferences.value,
                     persistedLastSuccessfulSyncMillis = watchPrefs.lastSuccessfulSyncMillis.value,
                     syncState = watchSyncStateHolder.state.value,
+                    privacySaveState = watchPrefs.privacySaveState.value,
                 ),
             )
 
@@ -70,12 +73,18 @@ class WatchViewModel(private val watchPrefs: WatchPrefs, private val watchSyncSt
 
     fun setSyncRadioStatusEnabled(enabled: Boolean) = watchPrefs.setSyncRadioStatusEnabled(enabled)
 
+    fun retryPrivacySave() = watchPrefs.retryPrivacySave()
+
     /** Requests one serialized synchronization unless a connection check or sync is already active. */
     fun requestSync() {
         val retryCleanup = watchSyncStateHolder.state.value.error == WatchConnectionError.CleanupFailed
         if (
             !retryCleanup &&
-            (!watchPrefs.watchConnectivityEnabled.value || !watchPrefs.syncPreferences.value.hasEnabledCategory)
+            (
+                watchPrefs.privacySaveState.value != WatchPrivacySaveState.Idle ||
+                    !watchPrefs.watchConnectivityEnabled.value ||
+                    !watchPrefs.syncPreferences.value.hasEnabledCategory
+                )
         ) {
             return
         }
@@ -109,6 +118,7 @@ data class WatchSettingsUiState(
     val watchConnectivityEnabled: Boolean = true,
     val syncPreferences: WatchSyncPreferences = WatchSyncPreferences(),
     val connection: WatchConnectionUiState = WatchConnectionUiState(),
+    val privacySaveState: WatchPrivacySaveState = WatchPrivacySaveState.Idle,
 )
 
 private fun buildWatchSettingsUiState(
@@ -116,6 +126,7 @@ private fun buildWatchSettingsUiState(
     syncPreferences: WatchSyncPreferences,
     persistedLastSuccessfulSyncMillis: Long?,
     syncState: WatchSyncState,
+    privacySaveState: WatchPrivacySaveState,
 ): WatchSettingsUiState {
     val hasSyncContent = syncPreferences.hasEnabledCategory
     val isActive =
@@ -131,7 +142,7 @@ private fun buildWatchSettingsUiState(
                 lastCommunicationMillis = syncState.lastCommunicationMillis,
                 lastSuccessfulSyncMillis = syncState.lastSuccessfulSyncMillis ?: persistedLastSuccessfulSyncMillis,
                 syncProgress = syncState.syncProgress,
-                canSync = hasSyncContent && !isActive,
+                canSync = hasSyncContent && !isActive && privacySaveState == WatchPrivacySaveState.Idle,
                 nothingSelected = !hasSyncContent,
                 error = syncState.error,
             )
@@ -148,5 +159,6 @@ private fun buildWatchSettingsUiState(
         watchConnectivityEnabled = watchConnectivityEnabled,
         syncPreferences = syncPreferences,
         connection = visibleConnection,
+        privacySaveState = privacySaveState,
     )
 }
