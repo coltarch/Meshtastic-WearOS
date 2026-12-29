@@ -66,7 +66,9 @@ import org.meshtastic.wear.data.WearCompanionSyncStateHolder
 import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.notifications.WatchMessageDelivery
 import org.meshtastic.wear.notifications.WatchNotificationManager
+import org.meshtastic.wear.presentation.NodeConnectivity
 import org.meshtastic.wear.presentation.WearComposeTestRunner
+import org.meshtastic.wear.presentation.connectivity
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
@@ -1106,12 +1108,12 @@ class DataLayerListenerServiceTest {
         val nodeCategory = WatchSyncCategory.Nodes
         val radio = WatchSyncCategory.RadioStatus
         val node = WearableNode(1, "Node", "N", true, 90, 1f, 100)
-        fun snapshot(sequence: Long, radioVersion: Long) = event(
+        fun snapshot(sequence: Long, radioVersion: Long?, snapshotNode: WearableNode = node) = event(
             WatchSyncPaths.VERSIONED_PAYLOAD,
             WatchSyncPayload(
                 nodeCategory,
                 7,
-                Json.encodeToString(listOf(node)),
+                Json.encodeToString(listOf(snapshotNode)),
                 sequence,
                 "test-epoch",
                 radioVersion,
@@ -1120,37 +1122,56 @@ class DataLayerListenerServiceTest {
         val controller = Robolectric.buildService(DataLayerListenerService::class.java).create()
         try {
             val service = controller.get()
+            fun radioGrant(version: Long) =
+                grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to version))
+            fun assertRadioHidden(expected: WearableNode = node) {
+                val received = nodes.syncedNodes.value.single()
+                assertEquals(expected.copy(online = false, battery = null, snr = null, lastSeen = 0), received)
+                assertEquals(NodeConnectivity.Unknown, received.connectivity)
+            }
+
             service.readRevocations = { emptyList() }
             service.sendAcknowledgment = { _, _ -> }
             service.confirmPermissions = { grant(nodeCategory, 7) }
             service.onMessageReceived(snapshot(1, 3))
             runCurrent()
-            assertEquals("Node", nodes.syncedNodes.value.single().name)
-            assertNull(nodes.syncedNodes.value.single().battery)
+            assertRadioHidden()
 
-            service.confirmPermissions = {
-                grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to 3))
-            }
-            service.onMessageReceived(snapshot(2, 3))
+            service.confirmPermissions = { radioGrant(3) }
+            // An older snapshot lacking a radio generation cannot authorize the node telemetry.
+            service.onMessageReceived(snapshot(2, null))
             runCurrent()
-            assertEquals(90, nodes.syncedNodes.value.single().battery)
+            assertRadioHidden()
+            service.onMessageReceived(snapshot(3, 3))
+            runCurrent()
+            val received = nodes.syncedNodes.value.single()
+            assertEquals(node, received)
+            assertEquals(NodeConnectivity.Online, received.connectivity)
 
+            val inFlightGrant = CompletableDeferred<WatchSyncConfirmation>()
+            service.confirmPermissions = { inFlightGrant.await() }
+            val updated = node.copy(name = "Updated node")
+            service.onMessageReceived(snapshot(4, 3, updated))
+            runCurrent()
             service.onMessageReceived(
                 event(WatchSyncPaths.VERSIONED_CLEAR, WatchSyncRevocation(radio, 3, "test-epoch")),
             )
-            service.onMessageReceived(snapshot(3, 3))
             runCurrent()
-            assertNull(nodes.syncedNodes.value.single().battery)
+            assertRadioHidden()
+            inFlightGrant.complete(radioGrant(3))
+            runCurrent()
+            assertRadioHidden(updated)
 
-            service.confirmPermissions = {
-                grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to 4))
-            }
-            service.onMessageReceived(snapshot(4, 3))
+            service.confirmPermissions = { radioGrant(4) }
+            service.onMessageReceived(snapshot(5, 3))
             runCurrent()
-            assertNull(nodes.syncedNodes.value.single().battery)
-            service.onMessageReceived(snapshot(5, 4))
+            assertRadioHidden()
+            service.onMessageReceived(snapshot(6, 4))
             runCurrent()
-            assertEquals(90, nodes.syncedNodes.value.single().battery)
+            assertEquals(node, nodes.syncedNodes.value.single())
+            service.onMessageReceived(snapshot(5, 3))
+            runCurrent()
+            assertEquals(node, nodes.syncedNodes.value.single())
         } finally {
             controller.destroy()
             preferences.edit().clear().commit()

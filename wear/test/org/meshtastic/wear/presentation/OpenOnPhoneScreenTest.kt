@@ -42,6 +42,7 @@ import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.retry
+import org.meshtastic.core.resources.unknown
 import org.meshtastic.core.resources.wear_open_on_phone_failed
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.Shadows.shadowOf
@@ -62,7 +63,7 @@ class OpenOnPhoneScreenTest {
     }
 
     @Test
-    fun nodeDetailsShowsFailureAndRetriesOnTheSameScreen() = runComposeUiTest {
+    fun nodeDetailsWithUnknownConnectivityShowsFailureAndRetriesOnTheSameScreen() = runComposeUiTest {
         val viewModel = NodeDetailsViewModel(client)
         val nodes =
             WearableNodeRepository().apply {
@@ -72,7 +73,7 @@ class OpenOnPhoneScreenTest {
                             num = 202,
                             name = "Phone node",
                             shortName = "PN",
-                            online = true,
+                            online = false,
                             battery = null,
                             snr = null,
                             lastSeen = 0,
@@ -82,6 +83,7 @@ class OpenOnPhoneScreenTest {
             }
         try {
             setContent { MaterialTheme { AppScaffold { NodeDetailsRoute(202, viewModel, nodes) } } }
+            onNodeWithText(getString(Res.string.unknown)).assertIsDisplayed()
             checkFailureAndRetry("/open_node_on_phone" to "202")
         } finally {
             viewModel.viewModelScope.cancel()

@@ -72,8 +72,8 @@ class WearableSyncMappingTest {
     }
 
     @Test
-    fun `wearable node without radio status strips telemetry and forces offline`() {
-        val node = testNode(num = 7, isFavorite = true)
+    fun `wearable node without radio status strips telemetry and connectivity evidence`() {
+        val node = testNode(num = 7, lastHeard = Int.MAX_VALUE, snr = 5f, batteryLevel = 62, isFavorite = true)
         val wearable = node.toWearableNode(includeRadioStatus = false)
 
         assertEquals(7, wearable.num)

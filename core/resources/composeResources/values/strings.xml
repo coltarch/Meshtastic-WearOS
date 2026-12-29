@@ -2727,6 +2727,7 @@
     <string name="wear_node_snr">SNR %1$d</string>
     <string name="wear_node_unavailable_hint">Check the Nodes list or look on your phone.</string>
     <string name="wear_nodes_empty_favorites">No favourites here. Select All to see other nodes.</string>
+    <string name="wear_nodes_online_with_unknown">%1$d/%2$d · %3$d unknown</string>
     <string name="wear_nodes_tab_all">ALL</string>
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
