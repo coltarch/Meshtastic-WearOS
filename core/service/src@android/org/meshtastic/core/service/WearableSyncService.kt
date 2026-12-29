@@ -867,15 +867,12 @@ private fun Flow<Unit>.debounceWithMaxWait(): Flow<Unit> = flow {
             while (signals.receiveCatching().isSuccess) {
                 var closed = false
                 withTimeoutOrNull(REPOSITORY_SYNC_MAX_WAIT) {
-                    while (true) {
-                        val next = withTimeoutOrNull(REPOSITORY_SYNC_DEBOUNCE) { signals.receiveCatching() }
-                        if (next == null) break
-                        if (next.isClosed) {
-                            next.exceptionOrNull()?.let { throw it }
-                            closed = true
-                            break
-                        }
+                    var next = withTimeoutOrNull(REPOSITORY_SYNC_DEBOUNCE) { signals.receiveCatching() }
+                    while (next != null && !next.isClosed) {
+                        next = withTimeoutOrNull(REPOSITORY_SYNC_DEBOUNCE) { signals.receiveCatching() }
                     }
+                    next?.exceptionOrNull()?.let { throw it }
+                    closed = next?.isClosed == true
                 }
                 emit(Unit)
                 if (closed) break
