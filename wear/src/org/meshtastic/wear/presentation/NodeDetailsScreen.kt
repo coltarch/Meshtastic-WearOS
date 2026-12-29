@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
@@ -115,11 +114,7 @@ internal fun NodeDetailsScreen(
     onRetry: () -> Unit = {},
     openOnPhoneState: OpenOnPhoneState = OpenOnPhoneState.Idle,
 ) {
-    val nodes by
-        repository.nodesWithConnectivity.collectAsStateWithLifecycle(
-            initialValue = emptyList(),
-            minActiveState = Lifecycle.State.RESUMED,
-        )
+    val nodes by repository.nodesWithConnectivity.collectNodeConnectivity()
     val selectedNode = nodes.firstOrNull { it.node.num == nodeNum }
 
     NodeDetailsContent(entry = selectedNode, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState) {

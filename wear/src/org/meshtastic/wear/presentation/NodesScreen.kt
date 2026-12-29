@@ -35,6 +35,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -63,6 +64,8 @@ import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -88,11 +91,7 @@ import org.meshtastic.wear.presentation.components.TabChip
 
 @Composable
 fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinViewModel()) {
-    val allNodes by
-        viewModel.nodes.collectAsStateWithLifecycle(
-            initialValue = emptyList(),
-            minActiveState = Lifecycle.State.RESUMED,
-        )
+    val allNodes by viewModel.nodes.collectNodeConnectivity()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var showFavs by remember { mutableStateOf(false) }
 
@@ -135,6 +134,17 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
+}
+
+@Composable
+internal fun Flow<List<NodeWithConnectivity>>.collectNodeConnectivity(): State<List<NodeWithConnectivity>> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val connectivity =
+        remember(this, lifecycleOwner) {
+            // Keep updating while visible, and read the current time again when the screen resumes.
+            lifecycleOwner.lifecycle.currentStateFlow.flatMapLatest { this }
+        }
+    return connectivity.collectAsStateWithLifecycle(initialValue = emptyList(), lifecycleOwner = lifecycleOwner)
 }
 
 @Composable
