@@ -371,38 +371,16 @@ class WearableSyncService(
             } else {
                 null
             }
-        val reachableNodes =
-            clients.findReachableWatchNodes(targetNodeId, retryWhileSearching = reportDisconnectedAsError).onFailure {
-                failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it)
-            }
         val oversizedNodes = sanitizationError == WatchConnectionError.SnapshotTooLarge
-        if (!categoriesCleared || (sanitizationError != null && !oversizedNodes)) {
-            val nodeIds = reachableNodes.getOrNull().orEmpty().map { it.id }
-            sendCategoryClears(cleanupCategories, nodeIds)
-            sendSyncStatus(WatchSyncPaths.SYNC_FAILED, (nodeIds + listOfNotNull(targetNodeId)).distinct(), requestId)
-            watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
-            return
-        }
-        if (reachableNodes.isFailure) {
-            watchSyncStateHolder.syncFailed(WatchConnectionError.WearServicesUnavailable)
-            targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it), requestId) }
-            return
-        }
-        val targetNodes = reachableNodes.getOrThrow()
-        if (targetNodes.isEmpty()) {
-            if (oversizedNodes) {
-                watchSyncStateHolder.syncFailed(WatchConnectionError.SnapshotTooLarge)
-            } else if (reportDisconnectedAsError) {
-                watchSyncStateHolder.syncFailed(WatchConnectionError.NotConnected)
-            } else {
-                watchSyncStateHolder.disconnected()
-            }
-            targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it), requestId) }
-            return
-        }
-
-        watchSyncStateHolder.connectionVerified(targetNodes.map { it.displayName })
-        val targetNodeIds = targetNodes.map { it.id }
+        val targetNodeIds =
+            resolveSyncTargets(
+                targetNodeId,
+                reportDisconnectedAsError,
+                requestId,
+                cleanupCategories,
+                cleanupFailed = !categoriesCleared || (sanitizationError != null && !oversizedNodes),
+                oversizedNodes = oversizedNodes,
+            ) ?: return
 
         suspend fun publishCompletion(): Boolean {
             if (!versionedCompletion) return sendSyncStatus(WatchSyncPaths.SYNC_COMPLETED, targetNodeIds, requestId)
@@ -505,6 +483,44 @@ class WearableSyncService(
 
         if (syncError == null) watchSyncStateHolder.payloadsSent()
         finishPublication(targetNodeIds, requestId, syncError, ::publishCompletion)
+    }
+
+    private suspend fun resolveSyncTargets(
+        targetNodeId: String?,
+        reportDisconnectedAsError: Boolean,
+        requestId: String?,
+        cleanupCategories: List<WatchSyncCategory>,
+        cleanupFailed: Boolean,
+        oversizedNodes: Boolean,
+    ): List<String>? {
+        val reachableNodes =
+            clients
+                .findReachableWatchNodes(targetNodeId, retryWhileSearching = reportDisconnectedAsError)
+                .onFailure { failureLogger.log(WearableFailureLog.ConnectedNodeQuery, it) }
+                .getOrNull()
+        reachableNodes?.let { nodes -> watchSyncStateHolder.connectionVerified(nodes.map { it.displayName }) }
+        val targetNodeIds =
+            reachableNodes.orEmpty().filter { targetNodeId == null || it.id == targetNodeId }.map { it.id }
+        if (cleanupFailed) {
+            sendCategoryClears(cleanupCategories, targetNodeIds)
+            val failureRecipients = targetNodeId?.let(::listOf) ?: targetNodeIds
+            sendSyncStatus(WatchSyncPaths.SYNC_FAILED, failureRecipients, requestId)
+            watchSyncStateHolder.syncFailed(WatchConnectionError.CleanupFailed)
+        } else if (targetNodeIds.isNotEmpty()) {
+            return targetNodeIds
+        } else {
+            val error =
+                when {
+                    reachableNodes == null -> WatchConnectionError.WearServicesUnavailable
+                    oversizedNodes -> WatchConnectionError.SnapshotTooLarge
+                    reachableNodes.isNotEmpty() -> WatchConnectionError.SynchronizationFailed
+                    reportDisconnectedAsError -> WatchConnectionError.NotConnected
+                    else -> null
+                }
+            if (error == null) watchSyncStateHolder.disconnected() else watchSyncStateHolder.syncFailed(error)
+            targetNodeId?.let { sendSyncStatus(WatchSyncPaths.SYNC_FAILED, listOf(it), requestId) }
+        }
+        return null
     }
 
     private suspend fun finishPublication(
@@ -871,9 +887,15 @@ private suspend fun WearableClients.findReachableWatchNodes(
             getCapability(WATCH_COMPANION_SYNC_CAPABILITY, CapabilityClient.FILTER_REACHABLE)
                 .awaitOrThrow(CONNECTION_TIMEOUT, "Capability query timed out")
                 .nodes
-                .filter { targetNodeId == null || it.id == targetNodeId }
+                .toList()
         }
-        if (result.isFailure || result.getOrThrow().isNotEmpty() || attempt == attempts - 1) return result
+        if (
+            result.isFailure ||
+            attempt == attempts - 1 ||
+            result.getOrThrow().any { targetNodeId == null || it.id == targetNodeId }
+        ) {
+            return result
+        }
         delay(MANUAL_CONNECTION_SEARCH_INTERVAL)
     }
     return Result.success(emptyList())
