@@ -128,7 +128,9 @@ class WearableSyncReachabilityTest {
         runCurrent()
 
         assertEquals(setOf(target.id), messages.map { it.first }.toSet())
-        val requestMessages = messages.filter { it.second != WatchSyncPaths.CLEAR_CATEGORY }
+        val requestMessages = messages.filterNot { (_, path) ->
+            path == WatchSyncPaths.CLEAR_CATEGORY || path == WatchSyncPaths.VERSIONED_CLEAR
+        }
         assertNull(prefs.lastSuccessfulSyncMillis.value)
         if (targetReachable) {
             assertEquals(2, state.state.value.reachableWatchCount)
