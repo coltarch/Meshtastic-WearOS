@@ -270,15 +270,14 @@ class PlayServicesWearDataLayerClient(
                 },
                 submit = { target, bound ->
                     // A relink may have happened while we queried the connected nodes or confirmed a phone.
-                    val submission =
-                        processingMutex.withLock {
-                            val privacy = watchPrivacyState(application)
-                            if (!privacy.canUsePhoneBinding() || privacy.phoneSource() != bound) {
-                                null
-                            } else {
-                                messageClient.sendMessage(target, path, payload)
-                            }
+                    val submission = processingMutex.withLock {
+                        val privacy = watchPrivacyState(application)
+                        if (!privacy.canUsePhoneBinding() || privacy.phoneSource() != bound) {
+                            null
+                        } else {
+                            messageClient.sendMessage(target, path, payload)
                         }
+                    }
                     submission?.await() != null
                 },
             )
