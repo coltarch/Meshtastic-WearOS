@@ -130,7 +130,7 @@ internal class OpenOnPhoneTestClient : WearDataLayerClient {
 
     override suspend fun synchronize() = Unit
 
-    override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean {
+    override suspend fun sendOpenOnPhone(path: String, payload: ByteArray): Boolean {
         commands += path to payload?.decodeToString()
         return result()
     }

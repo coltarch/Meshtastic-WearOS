@@ -305,7 +305,7 @@ class WatchNotificationManagerTest {
             )
         }
 
-        override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean = false
+        override suspend fun sendOpenOnPhone(path: String, payload: ByteArray): Boolean = false
     }
 
     private companion object {

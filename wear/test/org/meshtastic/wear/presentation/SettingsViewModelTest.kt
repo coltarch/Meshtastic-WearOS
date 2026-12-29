@@ -94,5 +94,5 @@ private class RecordingDataLayerClient : WearDataLayerClient {
         syncCalls += 1
     }
 
-    override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean = true
+    override suspend fun sendOpenOnPhone(path: String, payload: ByteArray): Boolean = true
 }
