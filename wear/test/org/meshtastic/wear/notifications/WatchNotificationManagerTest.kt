@@ -26,6 +26,7 @@ import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -43,6 +44,8 @@ import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
 import org.meshtastic.wear.presentation.MainActivity
+import org.meshtastic.wear.presentation.WearableReplySender
+import org.meshtastic.wear.presentation.model.WatchSendStatus
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -64,19 +67,7 @@ class WatchNotificationManagerTest {
     @Test
     fun replyTextReachesTheServiceForEachConversation() = runTest {
         val client = RecordingDataLayerClient()
-        startKoin {
-            modules(
-                module {
-                    single<WearDataLayerClient> { client }
-                    single { WearableMessageRepository() }
-                    single<ApplicationCoroutineScope> {
-                        object : ApplicationCoroutineScope {
-                            override val coroutineContext = backgroundScope.coroutineContext
-                        }
-                    }
-                },
-            )
-        }
+        startReplyServiceDependencies(client, WearableMessageRepository(), backgroundScope)
         val posted = postConversations()
         val firstAction = posted.getValue(FIRST_CONTACT).actions.single()
         val secondAction = posted.getValue(SECOND_CONTACT).actions.single()
@@ -100,7 +91,10 @@ class WatchNotificationManagerTest {
                 replyIntent.send(application, 0, fillIn)
 
                 val delivered = shadowOf(application).nextStartedService
-                assertEquals(ComponentName(application, WatchReplyService::class.java), delivered.component)
+                assertEquals(
+                    ComponentName(application, WatchReplyService::class.java),
+                    delivered.component,
+                )
                 service.get().onStartCommand(delivered, 0, index + 1)
                 runCurrent()
             }
@@ -109,10 +103,78 @@ class WatchNotificationManagerTest {
         }
 
         assertEquals(
-            listOf(WearableReply(FIRST_CONTACT, 0, "First reply"), WearableReply(SECOND_CONTACT, 0, "Second reply")),
+            listOf(
+                WearableReply(FIRST_CONTACT, 0, "First reply"),
+                WearableReply(SECOND_CONTACT, 0, "Second reply"),
+            ),
             client.replies,
         )
-        assertEquals(0, notificationManager.activeNotifications.size)
+        assertEquals(
+            setOf(FIRST_CONTACT, SECOND_CONTACT),
+            notificationManager.activeNotifications.map { it.tag }.toSet(),
+        )
+    }
+
+    @Test
+    fun repeatedFailureUpdatesOnlyItsOwnRetryCard() {
+        postConversations()
+        notifications.replyFailed(FIRST_CONTACT, "first-reply", "Reply refused", "Retry")
+        notifications.replyFailed(FIRST_CONTACT, "second-reply", "Another reply refused", "Retry")
+        notifications.replyFailed(FIRST_CONTACT, "first-reply", "Reply still refused", "Retry")
+
+        val failures =
+            notificationManager.activeNotifications.filter {
+                it.notification.category != Notification.CATEGORY_MESSAGE
+            }
+        assertEquals(
+            setOf("Reply still refused", "Another reply refused"),
+            failures.map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) }.toSet(),
+        )
+        assertEquals(2, failures.size)
+        assertNotEquals(
+            failures.first().notification.actions.single().actionIntent,
+            failures.last().notification.actions.single().actionIntent,
+        )
+    }
+
+    @Test
+    fun acceptedRetryClearsItsOwnFailureAndKeepsNewMessages() = runTest {
+        val client = RecordingDataLayerClient()
+        val repository = WearableMessageRepository()
+        startReplyServiceDependencies(client, repository, backgroundScope)
+        postConversations()
+        val sender = WearableReplySender(repository, client)
+        client.result = WearableSendResult.REFUSED
+        val failed = sender.send(FIRST_CONTACT, "First reply")
+        assertEquals(WatchSendStatus.REFUSED, failed.status)
+        notifications.replyFailed(FIRST_CONTACT, failed.id, "Reply refused", "Retry")
+        notifications.post(FIRST_CONTACT, "First sender", "New incoming message", 3L, emptyList())
+
+        val active = notificationManager.activeNotifications.toList()
+        val failedCard = active.single {
+            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) == "Reply refused"
+        }
+        val retry = failedCard.notification.actions.single().actionIntent
+        client.result = WearableSendResult.ACCEPTED
+        val service = Robolectric.buildService(WatchReplyService::class.java).create()
+        try {
+            repeat(2) { attempt ->
+                retry.send()
+                service.get().onStartCommand(shadowOf(application).nextStartedService, 0, attempt + 1)
+                runCurrent()
+            }
+        } finally {
+            service.destroy()
+        }
+
+        assertEquals(listOf(failed.id, failed.id), client.requests.map { it.id })
+        assertEquals(WatchSendStatus.ACCEPTED, repository.sendStatuses.value[failed.id])
+        val remaining = notificationManager.activeNotifications.associate { it.tag to it.notification }
+        assertEquals(setOf(FIRST_CONTACT, SECOND_CONTACT), remaining.keys)
+        assertEquals(
+            "New incoming message",
+            remaining.getValue(FIRST_CONTACT).extras.getCharSequence(Notification.EXTRA_TEXT),
+        )
     }
 
     @Test
@@ -139,20 +201,50 @@ class WatchNotificationManagerTest {
         shadowOf(notificationManager).setNotificationsEnabled(true)
         notifications.post(FIRST_CONTACT, "First sender", "Incoming message", 1L, emptyList())
         notifications.post(SECOND_CONTACT, "Second sender", "Incoming message", 2L, emptyList())
-        return notificationManager.activeNotifications.associate { checkNotNull(it.tag) to it.notification }
+        return notificationManager.activeNotifications.associate {
+            checkNotNull(it.tag) to it.notification
+        }
+    }
+
+    private fun startReplyServiceDependencies(
+        client: WearDataLayerClient,
+        repository: WearableMessageRepository,
+        scope: CoroutineScope,
+    ) {
+        startKoin {
+            modules(
+                module {
+                    single { client }
+                    single { repository }
+                    single<ApplicationCoroutineScope> {
+                        object : ApplicationCoroutineScope {
+                            override val coroutineContext = scope.coroutineContext
+                        }
+                    }
+                },
+            )
+        }
     }
 
     private class RecordingDataLayerClient : WearDataLayerClient {
         override val syncState = MutableStateFlow<WearCompanionSyncState>(WearCompanionSyncState.PhoneUnavailable)
-        val replies = mutableListOf<WearableReply>()
+        val requests = mutableListOf<WearableSendRequest>()
+        val replies: List<WearableReply>
+            get() = requests.map { it.reply }
+
+        var result = WearableSendResult.ACCEPTED
 
         override suspend fun synchronize() = error("Unexpected synchronization")
 
         override suspend fun findReplyPhone(): String = "phone"
 
         override suspend fun sendReply(nodeId: String, request: WearableSendRequest): WearableSendReceipt {
-            replies += request.reply
-            return WearableSendReceipt(request.id, WearableSendResult.ACCEPTED)
+            requests += request
+            return WearableSendReceipt(
+                request.id,
+                result,
+                123L.takeIf { result == WearableSendResult.ACCEPTED },
+            )
         }
 
         override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean = false

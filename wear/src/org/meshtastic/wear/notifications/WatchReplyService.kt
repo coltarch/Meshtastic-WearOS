@@ -60,18 +60,20 @@ class WatchReplyService :
             try {
                 val reply =
                     if (requestId != null) sender.retry(requestId) else sender.send(contactKey, checkNotNull(text))
-                if (
-                    reply?.status == WatchSendStatus.ACCEPTED ||
-                    (requestId != null && requestId !in repository.sendStatuses.value)
-                ) {
-                    notifications.cancel(contactKey)
-                } else if (reply != null) {
-                    notifications.replyFailed(
-                        contactKey,
-                        reply.id,
-                        getStringSuspend(reply.status.label),
-                        getStringSuspend(Res.string.retry),
-                    )
+                val status = reply?.status ?: requestId?.let { repository.sendStatuses.value[it] }
+                when {
+                    requestId != null && (status == null || status == WatchSendStatus.ACCEPTED) ->
+                        notifications.cancelReplyFailure(requestId)
+
+                    status == WatchSendStatus.ACCEPTED -> Unit
+
+                    reply != null ->
+                        notifications.replyFailed(
+                            contactKey,
+                            reply.id,
+                            getStringSuspend(reply.status.label),
+                            getStringSuspend(Res.string.retry),
+                        )
                 }
             } finally {
                 stopSelf(startId)

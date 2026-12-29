@@ -113,12 +113,14 @@ class WatchNotificationManager(private val context: Context) {
     fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannel()
+        val retryUri = Uri.fromParts("meshtastic-watch-reply", requestId, null)
         val intent =
             Intent(context, WatchReplyService::class.java)
                 .setAction(RETRY_REPLY_ACTION)
+                .setData(retryUri)
                 .putExtra(EXTRA_CONTACT_KEY, contactKey)
                 .putExtra(EXTRA_SEND_REQUEST_ID, requestId)
-        val retry = PendingIntents.service(context, requestId.hashCode(), intent, updateCurrent = true)
+        val retry = PendingIntents.service(context, REPLY_FAILURE_ID, intent, updateCurrent = true)
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(drawable.meshtastic_ic_notification)
@@ -129,10 +131,15 @@ class WatchNotificationManager(private val context: Context) {
                 .setContentIntent(openIntent(contactKey))
                 .addAction(REPLY_ICON, retryLabel, retry)
                 .build()
-        NotificationManagerCompat.from(context).notify(contactKey.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(retryUri.toString(), REPLY_FAILURE_ID, notification)
     }
 
-    /** Clears the conversation's notification, whether the reply succeeded or the user dismissed it. */
+    internal fun cancelReplyFailure(requestId: String) {
+        val tag = Uri.fromParts("meshtastic-watch-reply", requestId, null).toString()
+        NotificationManagerCompat.from(context).cancel(tag, REPLY_FAILURE_ID)
+    }
+
+    /** Clears the incoming-message notification for the conversation. */
     fun cancel(contactKey: String) {
         NotificationManagerCompat.from(context).cancel(contactKey, contactKey.hashCode())
     }
@@ -187,6 +194,7 @@ class WatchNotificationManager(private val context: Context) {
         const val CHANNEL_DESCRIPTION = "Direct messages from the mesh"
         const val REPLY_LABEL = "Reply"
         const val SELF_NAME = "You"
+        const val REPLY_FAILURE_ID = 0
         val REPLY_ICON = android.R.drawable.ic_menu_send
     }
 }
