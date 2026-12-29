@@ -70,12 +70,12 @@ import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.ic_power
 import org.meshtastic.core.resources.ic_star
-import org.meshtastic.core.resources.offline
-import org.meshtastic.core.resources.online
+import org.meshtastic.core.resources.unknown
 import org.meshtastic.core.resources.wear_no_nodes
 import org.meshtastic.core.resources.wear_no_nodes_description
 import org.meshtastic.core.resources.wear_node_snr
 import org.meshtastic.core.resources.wear_nodes_empty_favorites
+import org.meshtastic.core.resources.wear_nodes_online_with_unknown
 import org.meshtastic.core.resources.wear_nodes_tab_all
 import org.meshtastic.core.resources.wear_nodes_tab_favorites
 import org.meshtastic.core.resources.wear_nodes_title
@@ -101,11 +101,7 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
             modifier = Modifier.fillMaxSize().background(COLOR_BG_DEEP),
         ) {
             item {
-                NodesHeader(
-                    onlineCount = allNodes.count { it.online },
-                    totalCount = allNodes.size,
-                    syncState = syncState,
-                )
+                NodesHeader(counts = allNodes.connectivityCounts(), syncState = syncState)
             }
 
             if (syncState != WearCompanionSyncState.Ready) {
@@ -139,7 +135,7 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
 }
 
 @Composable
-private fun NodesHeader(onlineCount: Int, totalCount: Int, syncState: WearCompanionSyncState) {
+private fun NodesHeader(counts: NodeConnectivityCounts, syncState: WearCompanionSyncState) {
     val statusColor =
         when (syncState) {
             WearCompanionSyncState.Ready -> COLOR_NEON_GREEN
@@ -165,7 +161,21 @@ private fun NodesHeader(onlineCount: Int, totalCount: Int, syncState: WearCompan
             color = COLOR_TEAL,
         )
         Spacer(Modifier.weight(1f))
-        Text(text = "$onlineCount/$totalCount", fontSize = 10.sp, color = COLOR_TEXT_SECONDARY)
+        val countText =
+            when {
+                counts.unknown == 0 -> "${counts.online}/${counts.known}"
+
+                counts.known == 0 -> stringResource(Res.string.unknown)
+
+                else ->
+                    stringResource(
+                        Res.string.wear_nodes_online_with_unknown,
+                        counts.online,
+                        counts.known,
+                        counts.unknown,
+                    )
+            }
+        Text(text = countText, fontSize = 10.sp, color = COLOR_TEXT_SECONDARY)
     }
 }
 
@@ -205,7 +215,12 @@ private fun EmptyFavourites() {
 
 @Composable
 fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
-    val onlineColor = if (node.online) COLOR_NEON_GREEN else COLOR_OFFLINE_GRAY
+    val statusColor =
+        when (node.connectivity) {
+            NodeConnectivity.Online -> COLOR_NEON_GREEN
+            NodeConnectivity.Offline -> COLOR_OFFLINE_GRAY
+            NodeConnectivity.Unknown -> COLOR_SURFACE2
+        }
 
     Card(
         onClick = { onNodeSelect(node.num) },
@@ -217,7 +232,7 @@ fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
         Box(
             modifier =
             Modifier.fillMaxWidth()
-                .drawBehind { drawRect(color = onlineColor, size = Size(3.dp.toPx(), size.height)) }
+                .drawBehind { drawRect(color = statusColor, size = Size(3.dp.toPx(), size.height)) }
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,7 +289,7 @@ private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                text = stringResource(if (node.online) Res.string.online else Res.string.offline),
+                text = stringResource(node.connectivity.label),
                 fontSize = 9.sp,
                 color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
                 modifier = Modifier.padding(start = 4.dp),
