@@ -30,6 +30,7 @@ import com.google.android.gms.wearable.DataItemAsset
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.MessageEvent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -68,7 +69,6 @@ import org.meshtastic.wear.notifications.WatchMessageDelivery
 import org.meshtastic.wear.notifications.WatchNotificationManager
 import org.meshtastic.wear.presentation.NodeConnectivity
 import org.meshtastic.wear.presentation.WearComposeTestRunner
-import org.meshtastic.wear.presentation.connectivity
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
@@ -81,6 +81,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 @RunWith(WearComposeTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -1087,7 +1090,12 @@ class DataLayerListenerServiceTest {
         val preferences = context.getSharedPreferences("watch_sync_v1", Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val nodes = WearableNodeRepository()
+        val start = Instant.parse("2026-01-01T00:00:00Z")
+        val clock =
+            object : Clock {
+                override fun now(): Instant = start + testScheduler.currentTime.milliseconds
+            }
+        val nodes = WearableNodeRepository(clock, testScheduler.timeSource)
         val startup = WearStartupState().apply { initialize(WearOperatingMode.COMPANION, standaloneSupported = false) }
         startKoin {
             modules(
@@ -1107,7 +1115,7 @@ class DataLayerListenerServiceTest {
         }
         val nodeCategory = WatchSyncCategory.Nodes
         val radio = WatchSyncCategory.RadioStatus
-        val node = WearableNode(1, "Node", "N", true, 90, 1f, 100)
+        val node = WearableNode(1, "Node", "N", true, 90, 1f, start.toEpochMilliseconds())
         fun snapshot(sequence: Long, radioVersion: Long?, snapshotNode: WearableNode = node) = event(
             WatchSyncPaths.VERSIONED_PAYLOAD,
             WatchSyncPayload(
@@ -1124,10 +1132,10 @@ class DataLayerListenerServiceTest {
             val service = controller.get()
             fun radioGrant(version: Long) =
                 grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to version))
-            fun assertRadioHidden(expected: WearableNode = node) {
+            suspend fun assertRadioHidden(expected: WearableNode = node) {
                 val received = nodes.syncedNodes.single()
                 assertEquals(expected.copy(online = false, battery = null, snr = null, lastSeen = 0), received)
-                assertEquals(NodeConnectivity.Unknown, received.connectivity)
+                assertEquals(NodeConnectivity.Unknown, nodes.nodesWithConnectivity.first().single().connectivity)
             }
 
             service.readRevocations = { emptyList() }
@@ -1146,7 +1154,7 @@ class DataLayerListenerServiceTest {
             runCurrent()
             val received = nodes.syncedNodes.single()
             assertEquals(node, received)
-            assertEquals(NodeConnectivity.Online, received.connectivity)
+            assertEquals(NodeConnectivity.Online, nodes.nodesWithConnectivity.first().single().connectivity)
 
             val inFlightGrant = CompletableDeferred<WatchSyncConfirmation>()
             service.confirmPermissions = { inFlightGrant.await() }
