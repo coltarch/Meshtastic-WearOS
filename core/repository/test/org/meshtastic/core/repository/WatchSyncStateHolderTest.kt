@@ -42,6 +42,78 @@ class WatchSyncStateHolderTest {
     }
 
     @Test
+    fun `capability updates leave a connection check active`() {
+        holder.checkingConnection()
+        holder.connectionVerified(listOf("Watch A"))
+        holder.reachableWatchesChanged(emptyList())
+
+        assertEquals(WatchConnectionState.CheckingConnection, holder.state.value.connectionState)
+        assertEquals(0, holder.state.value.reachableWatchCount)
+        assertFalse(holder.beginManualSyncRequest())
+    }
+
+    @Test
+    fun `success while unreachable records the send and leaves the watch disconnected`() {
+        holder.reachableWatchesChanged(listOf("Watch A"))
+        holder.syncing(WatchSyncStage.Nodes, completedStages = 0, totalStages = 1)
+
+        holder.reachableWatchesChanged(emptyList())
+        assertEquals(0, holder.state.value.reachableWatchCount)
+        assertEquals(WatchConnectionState.Syncing, holder.state.value.connectionState)
+        assertFalse(holder.beginManualSyncRequest())
+
+        holder.payloadsSent()
+        assertEquals(WatchSyncProgress(WatchSyncStage.Nodes, 1, 1), holder.state.value.syncProgress)
+        holder.syncSucceeded(completedAtMillis = 2_000L)
+
+        val state = holder.state.value
+        assertEquals(WatchConnectionState.Disconnected, state.connectionState)
+        assertEquals(0, state.reachableWatchCount)
+        assertEquals(2_000L, state.lastCommunicationMillis)
+        assertEquals(2_000L, state.lastSuccessfulSyncMillis)
+        assertNull(state.syncProgress)
+        assertNull(state.error)
+
+        holder.reachableWatchesChanged(listOf("Watch A"))
+        assertEquals(WatchConnectionState.Connected, holder.state.value.connectionState)
+        assertEquals(2_000L, holder.state.value.lastSuccessfulSyncMillis)
+    }
+
+    @Test
+    fun `reappearance during sync restores reachability and preserves progress`() {
+        holder.syncing(WatchSyncStage.Nodes, completedStages = 0, totalStages = 1)
+        holder.reachableWatchesChanged(emptyList())
+        holder.reachableWatchesChanged(listOf("Watch A"))
+
+        assertEquals(WatchConnectionState.Syncing, holder.state.value.connectionState)
+        assertEquals(1, holder.state.value.reachableWatchCount)
+        assertEquals(WatchSyncProgress(WatchSyncStage.Nodes, 0, 1), holder.state.value.syncProgress)
+        holder.syncSucceeded(completedAtMillis = 2_000L)
+        assertEquals(WatchConnectionState.Connected, holder.state.value.connectionState)
+
+        holder.reachableWatchesChanged(emptyList())
+        assertEquals(WatchConnectionState.Disconnected, holder.state.value.connectionState)
+        assertEquals(2_000L, holder.state.value.lastSuccessfulSyncMillis)
+    }
+
+    @Test
+    fun `failure while unreachable preserves the prior successful sync and allows retry`() {
+        holder.syncSucceeded(completedAtMillis = 1_000L)
+        holder.reachableWatchesChanged(listOf("Watch A"))
+        holder.syncing(WatchSyncStage.Nodes, completedStages = 0, totalStages = 1)
+        holder.reachableWatchesChanged(emptyList())
+        holder.syncFailed(WatchConnectionError.SynchronizationFailed)
+
+        val state = holder.state.value
+        assertEquals(WatchConnectionState.SyncFailed, state.connectionState)
+        assertEquals(WatchConnectionError.SynchronizationFailed, state.error)
+        assertEquals(0, state.reachableWatchCount)
+        assertEquals(1_000L, state.lastSuccessfulSyncMillis)
+        assertNull(state.syncProgress)
+        assertTrue(holder.beginManualSyncRequest())
+    }
+
+    @Test
     fun `disconnect clears progress and reachability but keeps sync history`() {
         holder.syncSucceeded(completedAtMillis = 1_000L)
         holder.syncing(WatchSyncStage.Nodes, completedStages = 0, totalStages = 3)

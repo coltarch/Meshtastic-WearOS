@@ -102,44 +102,27 @@ class WatchSyncStateHolder {
         }
     }
 
+    /** Reachability can change independently of a pending connection check or publication. */
     fun reachableWatchesChanged(watchNames: List<String>) {
         val names = watchNames.filter(String::isNotBlank).sorted()
         mutableState.update { current ->
-            if (watchNames.isEmpty()) {
-                current.copy(
-                    connectionState = WatchConnectionState.Disconnected,
-                    reachableWatchCount = 0,
-                    syncProgress = null,
-                    error = null,
-                )
-            } else {
-                current.copy(
-                    connectionState =
-                    if (current.connectionState.isActive) {
-                        current.connectionState
-                    } else {
-                        WatchConnectionState.Connected
-                    },
-                    watchName = names.firstOrNull(),
-                    reachableWatchCount = watchNames.size,
-                    error = if (current.connectionState.isActive) current.error else null,
-                )
-            }
-        }
-    }
-
-    fun connectionVerified(watchNames: List<String>) {
-        val names = watchNames.filter(String::isNotBlank).sorted()
-        mutableState.update {
-            it.copy(
-                connectionState = WatchConnectionState.Connected,
-                watchName = names.firstOrNull(),
+            val connectionState =
+                when {
+                    current.connectionState.isActive -> current.connectionState
+                    watchNames.isEmpty() -> WatchConnectionState.Disconnected
+                    else -> WatchConnectionState.Connected
+                }
+            current.copy(
+                connectionState = connectionState,
+                watchName = if (watchNames.isEmpty()) current.watchName else names.firstOrNull(),
                 reachableWatchCount = watchNames.size,
-                syncProgress = null,
-                error = null,
+                error = if (current.connectionState.isActive) current.error else null,
             )
         }
     }
+
+    /** Updates reachability after target discovery while the attempt prepares to publish. */
+    fun connectionVerified(watchNames: List<String>) = reachableWatchesChanged(watchNames)
 
     fun syncing(stage: WatchSyncStage, completedStages: Int, totalStages: Int) {
         mutableState.update {
@@ -158,10 +141,16 @@ class WatchSyncStateHolder {
         }
     }
 
+    /** Records phone-side publication success. Only a reachability observation can mark a watch reachable. */
     fun syncSucceeded(completedAtMillis: Long) {
         mutableState.update {
             it.copy(
-                connectionState = WatchConnectionState.Connected,
+                connectionState =
+                if (it.reachableWatchCount > 0) {
+                    WatchConnectionState.Connected
+                } else {
+                    WatchConnectionState.Disconnected
+                },
                 lastCommunicationMillis = completedAtMillis,
                 lastSuccessfulSyncMillis = completedAtMillis,
                 syncProgress = null,
