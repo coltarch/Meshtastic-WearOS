@@ -28,6 +28,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import org.meshtastic.core.common.util.PendingIntents
+import org.meshtastic.core.resources.Res
+import org.meshtastic.core.resources.getStringSuspend
+import org.meshtastic.core.resources.messages
+import org.meshtastic.core.resources.reply
+import org.meshtastic.core.resources.wear_message_notification_channel_description
+import org.meshtastic.core.resources.you
 import org.meshtastic.wear.R.drawable
 import org.meshtastic.wear.presentation.MainActivity
 
@@ -51,14 +57,13 @@ const val KEY_REPLY = "extra_voice_reply"
  *
  * It mirrors the phone's manager instead of inventing a convention — a single high-importance channel, a
  * `MessagingStyle` conversation, the app's own notification icon, and a reply action offering the phrases the user
- * already synced. The user-visible labels are literals like the rest of this module; they move to resources with the
- * other hardcoded watch strings.
+ * already synced.
  */
 class WatchNotificationManager(private val context: Context) {
 
     /** Posts the conversation's notification, replacing its previous one: the user's own phrases are the choices. */
     @Suppress("LongParameterList")
-    internal fun post(
+    internal suspend fun post(
         contactKey: String,
         senderName: String,
         text: String,
@@ -69,13 +74,16 @@ class WatchNotificationManager(private val context: Context) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         ensureChannel()
         val id = contactKey.hashCode()
-        val input = RemoteInput.Builder(KEY_REPLY).setLabel(REPLY_LABEL).setChoices(quickReplies.toTypedArray())
+        val replyLabel = getStringSuspend(Res.string.reply)
+        val input = RemoteInput.Builder(KEY_REPLY).setLabel(replyLabel).setChoices(quickReplies.toTypedArray())
         val action =
-            NotificationCompat.Action.Builder(REPLY_ICON, REPLY_LABEL, replyIntent(contactKey))
+            NotificationCompat.Action.Builder(REPLY_ICON, replyLabel, replyIntent(contactKey))
                 .addRemoteInput(input.build())
                 .setAllowGeneratedReplies(false)
                 .build()
-        val style = NotificationCompat.MessagingStyle(person(SELF_NAME)).addMessage(text, timestamp, person(senderName))
+        val style =
+            NotificationCompat.MessagingStyle(person(getStringSuspend(Res.string.you)))
+                .addMessage(text, timestamp, person(senderName))
         val notification =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(drawable.meshtastic_ic_notification)
@@ -110,7 +118,7 @@ class WatchNotificationManager(private val context: Context) {
             .flatMap { it.getLongArray(EXTRA_DELIVERY_ROWS)?.asSequence() ?: emptySequence() }
             .toSet()
 
-    fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
+    suspend fun replyFailed(contactKey: String, requestId: String, description: String, retryLabel: String) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannel()
         val retryUri = Uri.fromParts("meshtastic-watch-reply", requestId, null)
@@ -158,11 +166,17 @@ class WatchNotificationManager(private val context: Context) {
             .forEach { manager.cancel(it.tag, it.id) }
     }
 
-    private fun ensureChannel() {
+    private suspend fun ensureChannel() {
+        val name = getStringSuspend(Res.string.messages)
+        val description = getStringSuspend(Res.string.wear_message_notification_channel_description)
         val manager = NotificationManagerCompat.from(context)
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
-        channel.description = CHANNEL_DESCRIPTION
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing != null && existing.name == name && existing.description == description) return
+
+        // Re-register the same channel with updated text and retain its existing settings.
+        val channel = existing ?: NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_HIGH)
+        channel.name = name
+        channel.description = description
         manager.createNotificationChannel(channel)
     }
 
@@ -190,10 +204,6 @@ class WatchNotificationManager(private val context: Context) {
 
     private companion object {
         const val CHANNEL_ID = "watch_messages"
-        const val CHANNEL_NAME = "Messages"
-        const val CHANNEL_DESCRIPTION = "Direct messages from the mesh"
-        const val REPLY_LABEL = "Reply"
-        const val SELF_NAME = "You"
         const val REPLY_FAILURE_ID = 0
         val REPLY_ICON = android.R.drawable.ic_menu_send
     }

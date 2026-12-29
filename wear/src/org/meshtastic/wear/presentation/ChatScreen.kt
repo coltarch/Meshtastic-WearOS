@@ -74,6 +74,7 @@ import org.meshtastic.core.model.getMessageStatusStringRes
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.error
 import org.meshtastic.core.resources.message_status_queued
+import org.meshtastic.core.resources.replying_to
 import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.wear_chat_empty
 import org.meshtastic.core.resources.wear_chat_unavailable
@@ -271,10 +272,11 @@ private fun ReplyActions(
     openOnPhoneState: OpenOnPhoneState,
     sendEnabled: Boolean,
 ) {
+    val replyLabel = stringResource(Res.string.replying_to, chatName)
     Column {
         Button(
             onClick = {
-                val remoteInput = RemoteInput.Builder("extra_voice_reply").setLabel("Reply to $chatName").build()
+                val remoteInput = RemoteInput.Builder("extra_voice_reply").setLabel(replyLabel).build()
                 val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
                 RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(remoteInput))
                 launcher.launch(intent)

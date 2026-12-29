@@ -39,8 +39,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.input.RemoteInputIntentHelper
+import kotlinx.coroutines.cancel
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,9 +61,12 @@ import org.meshtastic.core.resources.offline
 import org.meshtastic.core.resources.online
 import org.meshtastic.core.resources.wear_nodes_tab_all
 import org.meshtastic.core.resources.wear_nodes_tab_favorites
+import org.meshtastic.core.resources.wear_reply_mic_keys
+import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(WearComposeTestRunner::class)
@@ -141,6 +148,37 @@ class WearAccessibilityTest {
         onNodeWithContentDescription(getString(Res.string.message_status_delivered)).assertIsDisplayed()
         onNodeWithContentDescription(getString(Res.string.message_status_relayed_not_confirmed)).assertIsDisplayed()
         onNodeWithContentDescription(getString(Res.string.message_status_queued)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "de-w320dp-h480dp")
+    fun replyInputLaunchesWithLocalizedConversationLabel() = runComposeUiTest {
+        val message =
+            WearableMessage(
+                uuid = 1,
+                contactKey = "!000000ca",
+                senderName = "Alpha",
+                senderShortName = "AL",
+                text = "Hello",
+                isMe = false,
+                timestamp = 0,
+            )
+        val repository = WearableMessageRepository().apply { updateMessages(listOf(message)) }
+        val viewModel = chatViewModel(OpenOnPhoneTestClient(), repository)
+        try {
+            setContent { MaterialTheme { AppScaffold { ChatScreen(message.contactKey, viewModel) } } }
+
+            onNodeWithText(getString(Res.string.wear_reply_mic_keys)).performClick()
+
+            val intent = checkNotNull(shadowOf(ContextServices.app).nextStartedActivity)
+            assertTrue(RemoteInputIntentHelper.isActionRemoteInput(intent))
+            val input = checkNotNull(RemoteInputIntentHelper.getRemoteInputsExtra(intent)).single()
+            assertEquals("Antworten auf Alpha", input.label)
+            assertEquals("extra_voice_reply", input.resultKey)
+            assertTrue(input.allowFreeFormInput)
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
     }
 
     @Test

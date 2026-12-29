@@ -20,17 +20,22 @@ package org.meshtastic.wear.notifications
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import org.jetbrains.compose.resources.setResourceReaderAndroidContext
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.startKoin
@@ -44,25 +49,78 @@ import org.meshtastic.core.model.WearableSendResult
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
 import org.meshtastic.wear.presentation.MainActivity
+import org.meshtastic.wear.presentation.WearComposeTestRunner
 import org.meshtastic.wear.presentation.WearableReplySender
 import org.meshtastic.wear.presentation.model.WatchSendStatus
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(WearComposeTestRunner::class)
 @Config(sdk = [30, 34], application = Application::class)
 class WatchNotificationManagerTest {
     private val application = RuntimeEnvironment.getApplication()
     private val notificationManager = checkNotNull(application.getSystemService(NotificationManager::class.java))
     private val notifications = WatchNotificationManager(application)
 
+    @Before
+    @OptIn(ExperimentalResourceApi::class)
+    fun initializeComposeResources() {
+        setResourceReaderAndroidContext(application)
+    }
+
     @After fun tearDown() = stopKoin()
+
+    @Test
+    @Config(qualifiers = "en")
+    fun localizedNotificationUpdatesTheExistingChannelAndPreservesItsSettings() = runTest {
+        shadowOf(notificationManager).setNotificationsEnabled(true)
+        val previousChannel =
+            NotificationChannel("watch_messages", "Messages", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Old description"
+                setSound(null, null)
+                enableVibration(true)
+                setShowBadge(false)
+            }
+        notificationManager.createNotificationChannel(previousChannel)
+        RuntimeEnvironment.setQualifiers("de")
+
+        notifications.post(FIRST_CONTACT, "Sender", "Incoming message", 1L, emptyList())
+
+        val channel = checkNotNull(notificationManager.getNotificationChannel("watch_messages"))
+        assertEquals("Nachrichten", channel.name)
+        assertEquals("Direct messages from the mesh", channel.description)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertEquals(previousChannel.sound, channel.sound)
+        assertEquals(previousChannel.shouldVibrate(), channel.shouldVibrate())
+        assertEquals(previousChannel.canShowBadge(), channel.canShowBadge())
+        assertEquals(1, notificationManager.notificationChannels.size)
+
+        val posted = notificationManager.activeNotifications.single().notification
+        assertEquals(channel.id, posted.channelId)
+        val action = posted.actions.single()
+        assertEquals("Antworten", action.title)
+        assertEquals("Antworten", action.remoteInputs.single().label)
+        val style = checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(posted))
+        assertEquals("Du", style.user.name)
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun replyFailureCreatesTheChannelWithDefaultLabels() = runTest {
+        shadowOf(notificationManager).setNotificationsEnabled(true)
+
+        notifications.replyFailed(FIRST_CONTACT, "failed-reply", "Reply failed", "Retry")
+
+        val channel = checkNotNull(notificationManager.getNotificationChannel("watch_messages"))
+        assertEquals("Messages", channel.name)
+        assertEquals("Direct messages from the mesh", channel.description)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+    }
 
     @Test
     fun replyTextReachesTheServiceForEachConversation() = runTest {
@@ -116,7 +174,7 @@ class WatchNotificationManagerTest {
     }
 
     @Test
-    fun repeatedFailureUpdatesOnlyItsOwnRetryCard() {
+    fun repeatedFailureUpdatesOnlyItsOwnRetryCard() = runTest {
         postConversations()
         notifications.replyFailed(FIRST_CONTACT, "first-reply", "Reply refused", "Retry")
         notifications.replyFailed(FIRST_CONTACT, "second-reply", "Another reply refused", "Retry")
@@ -178,7 +236,7 @@ class WatchNotificationManagerTest {
     }
 
     @Test
-    fun notificationTapsOpenTheirOwnConversationWithImmutableIntents() {
+    fun notificationTapsOpenTheirOwnConversationWithImmutableIntents() = runTest {
         val posted = postConversations()
         val first = checkNotNull(posted.getValue(FIRST_CONTACT).contentIntent)
         val second = checkNotNull(posted.getValue(SECOND_CONTACT).contentIntent)
@@ -195,7 +253,7 @@ class WatchNotificationManagerTest {
         }
     }
 
-    private fun postConversations(): Map<String, Notification> {
+    private suspend fun postConversations(): Map<String, Notification> {
         // The two valid node IDs deliberately collide under String.hashCode().
         assertEquals(FIRST_CONTACT.hashCode(), SECOND_CONTACT.hashCode())
         shadowOf(notificationManager).setNotificationsEnabled(true)

@@ -37,7 +37,10 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import org.jetbrains.compose.resources.setResourceReaderAndroidContext
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.startKoin
@@ -64,13 +67,13 @@ import org.meshtastic.wear.di.WearStartupState
 import org.meshtastic.wear.notifications.WatchMessageDelivery
 import org.meshtastic.wear.notifications.WatchNotificationManager
 import org.meshtastic.wear.presentation.NodeConnectivity
+import org.meshtastic.wear.presentation.WearComposeTestRunner
 import org.meshtastic.wear.presentation.connectivity
 import org.meshtastic.wear.presentation.model.WearableMessageRepository
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.meshtastic.wear.presentation.model.WearableQuickReplyRepository
 import org.meshtastic.wear.presentation.model.WearableRadioStatusRepository
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
@@ -79,9 +82,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(WearComposeTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DataLayerListenerServiceTest {
+    @Before
+    @OptIn(ExperimentalResourceApi::class)
+    fun initializeComposeResources() {
+        setResourceReaderAndroidContext(ApplicationProvider.getApplicationContext<Application>())
+    }
+
     @After
     fun tearDown() {
         stopKoin()
