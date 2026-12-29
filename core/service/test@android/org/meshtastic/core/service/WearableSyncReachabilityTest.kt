@@ -41,6 +41,7 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.Node
+import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
 import dev.mokkery.every
@@ -55,6 +56,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.repository.WatchConnectionError
@@ -99,10 +101,11 @@ class WearableSyncReachabilityTest {
         var reachable = unreachable
         every { clients.getCapability(any(), any()) } calls { Tasks.forResult(reachable) }
         every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
-        var snapshots = 0
+        var radioStatusSnapshots = 0
         every { clients.putDataItem(any()) } calls
             {
-                snapshots++
+                val request = it.args[0] as PutDataRequest
+                if (request.uri.path == WatchSyncCategory.RadioStatus.snapshotPath(0)) radioStatusSnapshots++
                 Tasks.forResult(mock<DataItem>())
             }
         val completion = TaskCompletionSource<Int>()
@@ -130,7 +133,7 @@ class WearableSyncReachabilityTest {
         if (targetReachable) {
             assertEquals(2, state.state.value.reachableWatchCount)
             assertEquals(WatchConnectionState.Syncing, state.state.value.connectionState)
-            assertEquals(1, snapshots)
+            assertEquals(1, radioStatusSnapshots)
             assertEquals(
                 listOf(
                     WatchSyncPaths.SYNC_STARTED,
@@ -159,7 +162,7 @@ class WearableSyncReachabilityTest {
             assertEquals(1, state.state.value.reachableWatchCount)
             assertEquals(other.displayName, state.state.value.watchName)
             assertEquals(WatchConnectionState.SyncFailed, state.state.value.connectionState)
-            assertEquals(0, snapshots)
+            assertEquals(0, radioStatusSnapshots)
             val failure = messages.single()
             assertEquals(WatchSyncPaths.SYNC_FAILED, failure.second)
             assertEquals(requestId, failure.third?.decodeToString())
