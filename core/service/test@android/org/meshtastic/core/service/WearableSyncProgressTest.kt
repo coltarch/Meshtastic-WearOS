@@ -175,13 +175,34 @@ class WearableSyncProgressTest {
         assertEquals(payload.sequence, data.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY))
         assertEquals(payload.payload, data.getString("messages_json"))
 
+        // Keep invalidating faster than the quiet period across multiple maximum-wait windows.
+        payloads.clear()
+        val readsBeforeTraffic = limits.size
+        repeat(18) { index ->
+            namespace = "traffic-$index"
+            assertTrue(invalidations.tryEmit(Unit))
+            runCurrent()
+            advanceTimeBy(500)
+            runCurrent()
+            if (index == 7) assertTrue(limits.size > readsBeforeTraffic)
+        }
+        assertTrue(limits.size >= readsBeforeTraffic + 3)
+        assertTrue(payloads.last().messageRowNamespace?.startsWith("traffic-") == true)
+        assertTrue(payloads.first().messageRowNamespace != payloads.last().messageRowNamespace)
+        assertEquals(setOf(50), limits.toSet())
+
+        // Cancel with a batch pending and verify the observer and pending refresh both stop.
+        namespace = "pending"
+        assertTrue(invalidations.tryEmit(Unit))
+        runCurrent()
+        val readsBeforeDisable = limits.size
         prefs.setSyncRecentMessagesEnabled(false)
         runCurrent()
         assertEquals(0, invalidations.subscriptionCount.value)
         assertTrue(invalidations.tryEmit(Unit))
-        advanceTimeBy(1_000)
+        advanceTimeBy(4_000)
         runCurrent()
-        assertEquals(initialReads + 1, limits.size)
+        assertEquals(readsBeforeDisable, limits.size)
     }
 
     @Test fun radioStatusCompletesProgressBeforeSendingCompletion() = verifyRadioStatusCompletion(versioned = false)
