@@ -20,14 +20,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import org.meshtastic.core.model.WearableNode
 import org.meshtastic.wear.data.WearCompanionSyncState
 import org.meshtastic.wear.data.WearDataLayerClient
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 
 class NodesViewModel(repository: WearableNodeRepository, private val dataLayerClient: WearDataLayerClient) :
     ViewModel() {
-    val nodes: StateFlow<List<WearableNode>> = repository.syncedNodes
+    internal val nodes = repository.nodesWithConnectivity
     val syncState: StateFlow<WearCompanionSyncState> = dataLayerClient.syncState
 
     init {

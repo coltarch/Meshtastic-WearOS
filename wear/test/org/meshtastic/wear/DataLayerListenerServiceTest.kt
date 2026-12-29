@@ -1125,7 +1125,7 @@ class DataLayerListenerServiceTest {
             fun radioGrant(version: Long) =
                 grant(nodeCategory, 7).copy(enabledVersions = mapOf(nodeCategory to 7, radio to version))
             fun assertRadioHidden(expected: WearableNode = node) {
-                val received = nodes.syncedNodes.value.single()
+                val received = nodes.syncedNodes.single()
                 assertEquals(expected.copy(online = false, battery = null, snr = null, lastSeen = 0), received)
                 assertEquals(NodeConnectivity.Unknown, received.connectivity)
             }
@@ -1144,7 +1144,7 @@ class DataLayerListenerServiceTest {
             assertRadioHidden()
             service.onMessageReceived(snapshot(3, 3))
             runCurrent()
-            val received = nodes.syncedNodes.value.single()
+            val received = nodes.syncedNodes.single()
             assertEquals(node, received)
             assertEquals(NodeConnectivity.Online, received.connectivity)
 
@@ -1168,10 +1168,10 @@ class DataLayerListenerServiceTest {
             assertRadioHidden()
             service.onMessageReceived(snapshot(6, 4))
             runCurrent()
-            assertEquals(node, nodes.syncedNodes.value.single())
+            assertEquals(node, nodes.syncedNodes.single())
             service.onMessageReceived(snapshot(5, 3))
             runCurrent()
-            assertEquals(node, nodes.syncedNodes.value.single())
+            assertEquals(node, nodes.syncedNodes.single())
         } finally {
             controller.destroy()
             preferences.edit().clear().commit()

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -87,11 +88,15 @@ import org.meshtastic.wear.presentation.components.TabChip
 
 @Composable
 fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinViewModel()) {
-    val allNodes by viewModel.nodes.collectAsStateWithLifecycle()
+    val allNodes by
+        viewModel.nodes.collectAsStateWithLifecycle(
+            initialValue = emptyList(),
+            minActiveState = Lifecycle.State.RESUMED,
+        )
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var showFavs by remember { mutableStateOf(false) }
 
-    val displayed = if (showFavs) allNodes.filter { it.favorite } else allNodes
+    val displayed = if (showFavs) allNodes.filter { it.node.favorite } else allNodes
     val listState = rememberTransformingLazyColumnState()
 
     ScreenScaffold(scrollState = listState) { padding ->
@@ -124,9 +129,7 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
             } else if (displayed.isEmpty() && allNodes.isNotEmpty()) {
                 item { EmptyFavourites() }
             } else {
-                items(displayed.sortedByDescending { it.online }) { node ->
-                    NodeCard(node = node, onNodeSelect = onNodeSelect)
-                }
+                items(displayed) { entry -> NodeCard(entry = entry, onNodeSelect = onNodeSelect) }
             }
 
             item { Spacer(Modifier.height(16.dp)) }
@@ -214,9 +217,10 @@ private fun EmptyFavourites() {
 }
 
 @Composable
-fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
+internal fun NodeCard(entry: NodeWithConnectivity, onNodeSelect: (Int) -> Unit) {
+    val node = entry.node
     val statusColor =
-        when (node.connectivity) {
+        when (entry.connectivity) {
             NodeConnectivity.Online -> COLOR_NEON_GREEN
             NodeConnectivity.Offline -> COLOR_OFFLINE_GRAY
             NodeConnectivity.Unknown -> COLOR_SURFACE2
@@ -236,24 +240,24 @@ fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NodeAvatar(node = node)
+                NodeAvatar(entry = entry)
 
                 Spacer(Modifier.width(8.dp))
 
-                NodeInfo(node = node, modifier = Modifier.weight(1f))
+                NodeInfo(entry = entry, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun NodeAvatar(node: WearableNode) {
+private fun NodeAvatar(entry: NodeWithConnectivity) {
     Box(
         modifier =
         Modifier.size(34.dp)
             .clip(CircleShape)
             .background(
-                if (node.online) {
+                if (entry.isOnline) {
                     Brush.radialGradient(listOf(COLOR_TEAL_DIM, Color(COLOR_NODES_BG)))
                 } else {
                     Brush.radialGradient(listOf(COLOR_SURFACE2, COLOR_SURFACE1))
@@ -262,16 +266,17 @@ private fun NodeAvatar(node: WearableNode) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = node.shortName,
+            text = entry.node.shortName,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
+            color = if (entry.isOnline) COLOR_TEAL else COLOR_TEXT_SECONDARY,
         )
     }
 }
 
 @Composable
-private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
+private fun NodeInfo(entry: NodeWithConnectivity, modifier: Modifier = Modifier) {
+    val node = entry.node
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -289,9 +294,9 @@ private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                text = stringResource(node.connectivity.label),
+                text = stringResource(entry.connectivity.label),
                 fontSize = 9.sp,
-                color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
+                color = if (entry.isOnline) COLOR_TEAL else COLOR_TEXT_SECONDARY,
                 modifier = Modifier.padding(start = 4.dp),
             )
         }

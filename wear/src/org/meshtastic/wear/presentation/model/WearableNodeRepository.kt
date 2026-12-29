@@ -17,15 +17,25 @@
 package org.meshtastic.wear.presentation.model
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
 import org.meshtastic.core.model.WearableNode
+import org.meshtastic.wear.presentation.NodeSnapshot
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 
-class WearableNodeRepository {
-    private val _syncedNodes = MutableStateFlow<List<WearableNode>>(emptyList())
-    val syncedNodes: StateFlow<List<WearableNode>> = _syncedNodes.asStateFlow()
+class WearableNodeRepository(
+    private val clock: Clock = Clock.System,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+) {
+    private val snapshot = MutableStateFlow(NodeSnapshot(emptyList(), clock.now(), timeSource.markNow()))
+    internal val nodesWithConnectivity = snapshot.flatMapLatest { it.observeConnectivity(clock) }
+    internal val syncedNodes: List<WearableNode>
+        get() = snapshot.value.nodes
 
     fun updateNodes(nodes: List<WearableNode>) {
-        _syncedNodes.value = nodes
+        snapshot.update { current ->
+            if (nodes == current.nodes) current else NodeSnapshot(nodes, clock.now(), timeSource.markNow())
+        }
     }
 }
