@@ -115,6 +115,7 @@
                 <data android:pathPrefix="/watch_sync/v1/clear" />
                 <data android:pathPrefix="/sync_started" />
                 <data android:pathPrefix="/sync_completed" />
+                <data android:path="/watch_sync/v3/completed" />
                 <data android:pathPrefix="/sync_failed" />
             </intent-filter>
         </service>

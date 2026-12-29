@@ -113,7 +113,7 @@ class WearableSnapshotSizeTest {
         val sync = SyncFixture(this)
         sync.dataFailure = ApiException(Status(WearableStatusCodes.DATA_ITEM_TOO_LARGE))
 
-        sync.run("rejected")
+        sync.run("rejected", versioned = true)
 
         assertTrue(sync.snapshotPaths.any { it.startsWith(WatchSyncCategory.QuickReplies.snapshotPrefix) })
         assertEquals(WatchSyncCategory.RadioStatus, sync.payloads.single().category)
@@ -270,6 +270,7 @@ class WearableSnapshotSizeTest {
 
                         WatchSyncPaths.SYNC_FAILED,
                         WatchSyncPaths.SYNC_COMPLETED,
+                        WatchSyncPaths.VERSIONED_COMPLETION,
                         -> terminalStatuses.add(path to body)
                     }
                     Tasks.forResult(1)
@@ -292,8 +293,12 @@ class WearableSnapshotSizeTest {
                 )
         }
 
-        suspend fun run(requestId: String) =
-            service.performSynchronization("watch", reportDisconnectedAsError = false, requestId = requestId)
+        suspend fun run(requestId: String, versioned: Boolean = false) = service.performSynchronization(
+            "watch",
+            reportDisconnectedAsError = false,
+            requestId = requestId,
+            versionedCompletion = versioned,
+        )
 
         fun setReply(text: String) = replies.setActions(listOf(QuickChatAction(message = text, position = 0)))
     }

@@ -31,6 +31,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.util.safeCatching
+import org.meshtastic.core.model.WatchSyncCompletion
+import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WearableSendReceipt
 import org.meshtastic.core.model.WearableSendRequest
 import org.meshtastic.core.model.WearableSendResult
@@ -47,6 +49,8 @@ sealed interface WearCompanionSyncState {
 
     data object Ready : WearCompanionSyncState
 
+    data object Unverified : WearCompanionSyncState
+
     data object PhoneUnavailable : WearCompanionSyncState
 
     data object WaitingForFirstSync : WearCompanionSyncState
@@ -60,78 +64,88 @@ sealed interface WearCompanionSyncState {
 class WearCompanionSyncStateHolder {
     private val mutableState = MutableStateFlow<WearCompanionSyncState>(WearCompanionSyncState.Loading)
 
-    @Volatile private var completedSync = false
+    private data class Request(val id: String, val source: String, val epoch: String?)
 
-    @Volatile private var attemptFailed = false
-
-    @Volatile private var requestId: String? = null
-
-    @Volatile private var timedOut = false
-
-    private var terminal = false
+    private var completedSync = false
+    private var attemptId: String? = null
+    private var request: Request? = null
+    private var completion: WatchSyncCompletion? = null
 
     val state: StateFlow<WearCompanionSyncState> = mutableState.asStateFlow()
 
     @Synchronized
-    fun beginAttempt(id: String? = null) {
-        requestId = id
-        timedOut = false
-        terminal = false
-        attemptFailed = false
+    fun beginAttempt(id: String) {
+        attemptId = id
+        request = null
+        completion = null
         mutableState.value = if (completedSync) WearCompanionSyncState.Retrying else WearCompanionSyncState.Loading
     }
 
     @Synchronized
-    fun syncStarted() {
-        beginAttempt()
-    }
-
-    @Synchronized
-    fun statusStarted(id: String?) {
-        if (id != requestId) return
-        if (id == null) syncStarted()
-    }
-
-    @Synchronized
-    fun statusCompleted(id: String?): Boolean {
-        if (id != requestId || terminal || (attemptFailed && !timedOut)) return false
-        attemptFailed = false
-        timedOut = false
-        syncCompleted()
-        terminal = true
+    internal fun prepareRequest(id: String, source: String, epoch: String?): Boolean {
+        if (attemptId != id) return false
+        request = Request(id, source, epoch)
         return true
     }
 
     @Synchronized
-    fun statusFailed(id: String?) {
-        if (id != requestId || terminal) return
-        syncFailed()
-        terminal = true
+    internal fun legacyCompleted(source: String, id: String) {
+        if (request != Request(id, source, epoch = null)) return
+        request = null
+        attemptId = null
+        mutableState.value = WearCompanionSyncState.Unverified
     }
 
     @Synchronized
-    fun syncCompleted() {
-        if (attemptFailed) return
+    internal fun recordCompletion(source: String, result: WatchSyncCompletion): Boolean {
+        if (request != Request(result.requestId, source, result.phoneEpoch)) return false
+        if (completion == null) completion = result
+        return completion == result
+    }
+
+    @Synchronized
+    internal fun pendingCompletion(source: String): WatchSyncCompletion? = completion?.takeIf {
+        request?.source == source
+    }
+
+    @Synchronized
+    internal fun verifiedCompletion(source: String, result: WatchSyncCompletion): Boolean {
+        if (pendingCompletion(source) != result) return false
+        request = null
+        completion = null
+        attemptId = null
         completedSync = true
         mutableState.value = WearCompanionSyncState.Ready
+        return true
     }
 
     @Synchronized
     fun recoveryUnavailable() {
-        if (requestId == null && !completedSync) phoneUnavailable()
+        if (attemptId == null && mutableState.value == WearCompanionSyncState.Loading) {
+            phoneUnavailable()
+        }
+    }
+
+    @Synchronized
+    internal fun resetPhone() {
+        completedSync = false
+        phoneUnavailable()
     }
 
     @Synchronized
     fun phoneUnavailable() {
-        timedOut = false
-        attemptFailed = true
+        attemptId = null
+        request = null
+        completion = null
         mutableState.value = WearCompanionSyncState.PhoneUnavailable
     }
 
     @Synchronized
-    fun syncFailed() {
-        timedOut = false
-        attemptFailed = true
+    internal fun syncFailed(id: String, source: String? = null) {
+        if (attemptId != id || (source != null && request?.source != source)) return
+        attemptId = null
+        request = null
+        completion = null
         mutableState.value = WearCompanionSyncState.SyncFailed
     }
 
@@ -143,8 +157,7 @@ class WearCompanionSyncStateHolder {
         ) {
             return
         }
-        timedOut = true
-        attemptFailed = true
+
         mutableState.value =
             if (completedSync) WearCompanionSyncState.SyncFailed else WearCompanionSyncState.WaitingForFirstSync
     }
@@ -198,23 +211,31 @@ class PlayServicesWearDataLayerClient(
     @Suppress("SuspendFunSwallowedCancellation")
     override suspend fun synchronize() {
         if (!syncMutex.tryLock()) return
+        val requestId = UUID.randomUUID().toString()
         try {
-            val requestId = UUID.randomUUID().toString()
             syncStateHolder.beginAttempt(requestId)
             val source = findSyncPhone()
             if (source == null) {
                 syncStateHolder.phoneUnavailable()
             } else {
+                val grant = WearRecoveryClient.confirm(application, source)
+                val epoch = grant?.phoneEpoch?.takeIf { grant.connectivityEnabled != null }
+                val path =
+                    if (epoch != null) {
+                        WatchSyncPaths.REQUEST_WITH_COMPLETION
+                    } else {
+                        WearableIncomingActionRouter.PATH_REQUEST_SYNC
+                    }
+                if (!syncStateHolder.prepareRequest(requestId, source, epoch)) return
                 val requestDelivered =
                     withTimeoutOrNull(COMMAND_TIMEOUT) {
-                        val path = WearableIncomingActionRouter.PATH_REQUEST_SYNC
                         messageClient.sendMessage(source, path, requestId.encodeToByteArray()).await()
                         true
                     } ?: false
                 if (requestDelivered) {
                     awaitSyncResult(syncStateHolder, SYNC_TIMEOUT)
                 } else {
-                    syncStateHolder.syncFailed()
+                    syncStateHolder.syncFailed(requestId)
                 }
             }
         } catch (cancellation: CancellationException) {
@@ -225,7 +246,7 @@ class PlayServicesWearDataLayerClient(
             }
             throw cancellation
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
+            syncStateHolder.syncFailed(requestId)
         } finally {
             syncMutex.unlock()
         }
@@ -254,6 +275,7 @@ class PlayServicesWearDataLayerClient(
             { source -> WearRecoveryClient.confirm(application, source) },
             ::synchronize,
             syncStateHolder::recoveryUnavailable,
+            { syncState.value == WearCompanionSyncState.Ready },
         )
     }
 
@@ -290,6 +312,7 @@ class PlayServicesWearDataLayerClient(
             watchPrivacyState(application).replacePhone(phone.source, phone.epoch) {
                 clearPairedData()
                 WearRecoveryClient.clear()
+                syncStateHolder.resetPhone()
             }
         }
         if (replaced) applicationScope.launch { recover() }

@@ -111,7 +111,9 @@ fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
     val displayedMessages = remember(chatMessages) { chatMessages.reversed() }
     val chatName = chatMessages.firstOrNull { !it.isMe }?.senderName ?: chatMessages.firstOrNull()?.senderName ?: "Chat"
     val validConversation = chatMessages.isNotEmpty() || channels.any { it.contactKey == contactKey }
-    val canSend = validConversation && syncState == WearCompanionSyncState.Ready
+    val canSend =
+        validConversation &&
+            (syncState == WearCompanionSyncState.Ready || syncState == WearCompanionSyncState.Unverified)
 
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->

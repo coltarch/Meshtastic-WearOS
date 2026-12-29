@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.meshtastic.core.model.WatchSyncCompletion
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,103 +30,117 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WearCompanionSyncStateHolderTest {
+    private val source = "phone"
+    private val epoch = "epoch"
+
     @Test
-    fun `sync can complete after thirty seconds`() = runTest {
+    fun `phone publication alone does not finish the wait`() = runTest {
         val holder = WearCompanionSyncStateHolder()
-        holder.beginAttempt("first")
+        holder.request("first")
         val waiting = launch { awaitSyncResult(holder, 750.seconds) }
         runCurrent()
         advanceTimeBy(31_000)
         runCurrent()
+        val completion = completion("first")
+        assertTrue(holder.recordCompletion(source, completion))
         assertEquals(WearCompanionSyncState.Loading, holder.state.value)
-        assertTrue(holder.statusCompleted("first"))
+        assertTrue(waiting.isActive)
+
+        assertTrue(holder.verifiedCompletion(source, completion))
         waiting.join()
         assertEquals(WearCompanionSyncState.Ready, holder.state.value)
+        assertFalse(holder.recordCompletion(source, completion))
     }
 
     @Test
-    fun `silent phone times out and matching late completion repairs state`() = runTest {
+    fun `timeout can recover with late verified application`() = runTest {
         val holder = WearCompanionSyncStateHolder()
-        holder.beginAttempt("first")
+        holder.request("first")
         val waiting = launch { awaitSyncResult(holder, 750.seconds) }
         runCurrent()
         advanceTimeBy(750_000)
         runCurrent()
         waiting.join()
         assertEquals(WearCompanionSyncState.WaitingForFirstSync, holder.state.value)
-        assertTrue(holder.statusCompleted("first"))
-        assertEquals(WearCompanionSyncState.Ready, holder.state.value)
-    }
 
-    @Test
-    fun `old and uncorrelated statuses cannot finish a newer attempt`() {
-        val holder = WearCompanionSyncStateHolder()
-        holder.beginAttempt("first")
-        holder.syncTimedOut()
-        holder.beginAttempt("second")
-        holder.statusStarted("first")
-        holder.statusFailed("first")
-        assertFalse(holder.statusCompleted("first"))
-        assertFalse(holder.statusCompleted(null))
-        assertEquals(WearCompanionSyncState.Loading, holder.state.value)
-        assertTrue(holder.statusCompleted("second"))
-        assertEquals(WearCompanionSyncState.Ready, holder.state.value)
-    }
-
-    @Test
-    fun `matching completion cannot undo a local failure or disconnect`() {
-        val holder = WearCompanionSyncStateHolder()
-        holder.beginAttempt("first")
-        holder.syncFailed()
-        assertFalse(holder.statusCompleted("first"))
-        holder.beginAttempt("second")
-        holder.phoneUnavailable()
-        assertFalse(holder.statusCompleted("second"))
-        assertEquals(WearCompanionSyncState.PhoneUnavailable, holder.state.value)
-    }
-
-    @Test
-    fun `initial timeout becomes waiting for first sync`() {
-        val holder = WearCompanionSyncStateHolder()
-
-        holder.beginAttempt()
-        holder.syncTimedOut()
-
+        val completion = completion("first")
+        assertTrue(holder.recordCompletion(source, completion))
         assertEquals(WearCompanionSyncState.WaitingForFirstSync, holder.state.value)
+        assertTrue(holder.verifiedCompletion(source, completion))
+        assertEquals(WearCompanionSyncState.Ready, holder.state.value)
     }
 
     @Test
-    fun `refresh failure preserves completed sync status for later retry`() {
+    fun `retry rejects old responses wrong peers and replaced installations`() {
         val holder = WearCompanionSyncStateHolder()
-        holder.syncCompleted()
+        holder.request("first")
+        val first = completion("first")
+        assertTrue(holder.recordCompletion(source, first))
+        holder.syncTimedOut()
+        holder.request("second")
+        val second = completion("second")
 
-        holder.beginAttempt()
-        assertEquals(WearCompanionSyncState.Retrying, holder.state.value)
+        holder.syncFailed("first", source)
+        holder.legacyCompleted(source, "second")
+        assertFalse(holder.verifiedCompletion(source, first))
+        assertFalse(holder.recordCompletion(source, first))
+        assertFalse(holder.recordCompletion("another phone", second))
+        assertFalse(holder.recordCompletion(source, second.copy(phoneEpoch = "reinstalled")))
+        assertEquals(WearCompanionSyncState.Loading, holder.state.value)
+        assertTrue(holder.recordCompletion(source, second))
+        assertTrue(holder.verifiedCompletion(source, second))
+    }
 
-        holder.syncFailed()
+    @Test
+    fun `failed request and relink invalidate pending completion`() {
+        val holder = WearCompanionSyncStateHolder()
+        holder.request("first")
+        val first = completion("first")
+        assertTrue(holder.recordCompletion(source, first))
+        holder.syncFailed("first", source)
+        assertFalse(holder.verifiedCompletion(source, first))
         assertEquals(WearCompanionSyncState.SyncFailed, holder.state.value)
 
-        holder.beginAttempt()
-        assertEquals(WearCompanionSyncState.Retrying, holder.state.value)
-    }
-
-    @Test
-    fun `phone unavailability is distinct from synchronization failure`() {
-        val holder = WearCompanionSyncStateHolder()
-
-        holder.phoneUnavailable()
-
+        holder.request("second")
+        val second = completion("second")
+        assertTrue(holder.recordCompletion(source, second))
+        holder.resetPhone()
+        assertFalse(holder.prepareRequest("second", source, epoch))
+        assertFalse(holder.verifiedCompletion(source, second))
         assertEquals(WearCompanionSyncState.PhoneUnavailable, holder.state.value)
     }
 
     @Test
-    fun `malformed payload failure cannot be overwritten by completion`() {
+    fun `legacy completion offers an unverified result`() {
         val holder = WearCompanionSyncStateHolder()
-
-        holder.beginAttempt()
-        holder.syncFailed()
-        holder.syncCompleted()
-
-        assertEquals(WearCompanionSyncState.SyncFailed, holder.state.value)
+        holder.beginAttempt("legacy")
+        assertTrue(holder.prepareRequest("legacy", source, epoch = null))
+        holder.legacyCompleted("wrong peer", "legacy")
+        assertEquals(WearCompanionSyncState.Loading, holder.state.value)
+        holder.legacyCompleted(source, "legacy")
+        assertEquals(WearCompanionSyncState.Unverified, holder.state.value)
     }
+
+    @Test
+    fun `refresh timeout preserves previous sync status for retry`() {
+        val holder = WearCompanionSyncStateHolder()
+        val first = completion("first")
+        holder.request(first.requestId)
+        assertTrue(holder.recordCompletion(source, first))
+        assertTrue(holder.verifiedCompletion(source, first))
+
+        holder.request("second")
+        assertEquals(WearCompanionSyncState.Retrying, holder.state.value)
+        holder.syncTimedOut()
+        assertEquals(WearCompanionSyncState.SyncFailed, holder.state.value)
+        holder.request("third")
+        assertEquals(WearCompanionSyncState.Retrying, holder.state.value)
+    }
+
+    private fun WearCompanionSyncStateHolder.request(id: String) {
+        beginAttempt(id)
+        assertTrue(prepareRequest(id, source, epoch))
+    }
+
+    private fun completion(id: String) = WatchSyncCompletion(id, epoch, emptyMap(), emptyMap())
 }

@@ -38,15 +38,16 @@ import androidx.wear.compose.material3.Text
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.retry
-import org.meshtastic.core.resources.wear_phone_sync_complete
-import org.meshtastic.core.resources.wear_phone_sync_complete_description
 import org.meshtastic.core.resources.wear_phone_sync_unavailable
 import org.meshtastic.core.resources.wear_phone_sync_unavailable_description
+import org.meshtastic.core.resources.wear_sync_applied
 import org.meshtastic.core.resources.wear_sync_failed
 import org.meshtastic.core.resources.wear_sync_failed_description
 import org.meshtastic.core.resources.wear_sync_in_progress
 import org.meshtastic.core.resources.wear_sync_now
 import org.meshtastic.core.resources.wear_sync_retrying
+import org.meshtastic.core.resources.wear_sync_unverified
+import org.meshtastic.core.resources.wear_sync_unverified_description
 import org.meshtastic.core.resources.wear_waiting_first_sync
 import org.meshtastic.core.resources.wear_waiting_first_sync_description
 import org.meshtastic.wear.data.WearCompanionSyncState
@@ -60,14 +61,15 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             WearCompanionSyncState.PhoneUnavailable -> stringResource(Res.string.wear_phone_sync_unavailable)
             WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync)
             WearCompanionSyncState.SyncFailed -> stringResource(Res.string.wear_sync_failed)
-            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete)
+            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_sync_applied)
+            WearCompanionSyncState.Unverified -> stringResource(Res.string.wear_sync_unverified)
         }
     val description =
         when (state) {
             WearCompanionSyncState.PhoneUnavailable ->
                 stringResource(Res.string.wear_phone_sync_unavailable_description)
 
-            WearCompanionSyncState.Ready -> stringResource(Res.string.wear_phone_sync_complete_description)
+            WearCompanionSyncState.Unverified -> stringResource(Res.string.wear_sync_unverified_description)
 
             WearCompanionSyncState.WaitingForFirstSync -> stringResource(Res.string.wear_waiting_first_sync_description)
 
@@ -82,6 +84,7 @@ internal fun CompanionSyncStatus(state: WearCompanionSyncState, onRetry: () -> U
             -> stringResource(Res.string.retry)
 
             WearCompanionSyncState.Ready,
+            WearCompanionSyncState.Unverified,
             WearCompanionSyncState.WaitingForFirstSync,
             -> stringResource(Res.string.wear_sync_now)
 

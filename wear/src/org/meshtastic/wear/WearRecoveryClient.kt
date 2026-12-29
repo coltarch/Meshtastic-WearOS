@@ -33,6 +33,7 @@ import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
+import org.meshtastic.core.model.WatchSyncPublication
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
@@ -62,6 +63,17 @@ internal object WearRecoveryClient {
         applied.update { it + (snapshot.category to Applied(snapshot.phoneEpoch, snapshot.version, sequence)) }
     }
 
+    fun covers(epoch: String, publications: Map<WatchSyncCategory, WatchSyncPublication>): Boolean {
+        val current = applied.value
+        return publications.all { (category, publication) ->
+            val snapshot = current[category]
+            snapshot != null &&
+                snapshot.epoch == epoch &&
+                snapshot.version == publication.version &&
+                snapshot.sequence >= publication.sequence
+        }
+    }
+
     fun clear() {
         applied.value = emptyMap()
     }
@@ -75,18 +87,22 @@ internal object WearRecoveryClient {
         confirm: suspend (String) -> WatchSyncConfirmation?,
         synchronize: suspend () -> Unit,
         unavailable: () -> Unit = {},
+        syncVerified: () -> Boolean = { false },
     ) {
         var epoch: String? = null
         var sequenceFloor = 0L
         while (currentCoroutineContext().isActive) {
             val source = findPhone()
             val grant = source?.let { confirm(it) }
-            if (grant != null && grant.enabledVersions.isNotEmpty()) {
+            if (grant?.connectivityEnabled == true && grant.enabledVersions.isEmpty()) {
+                synchronize()
+                if (syncVerified()) return
+            } else if (grant != null && grant.enabledVersions.isNotEmpty()) {
                 if (epoch != grant.phoneEpoch) {
                     epoch = grant.phoneEpoch
                     sequenceFloor = grant.lastSequence
                 }
-                if (
+                val hydrated =
                     grant.enabledVersions.all { (category, version) ->
                         val snapshot = applied.value[category]
                         snapshot != null &&
@@ -94,9 +110,7 @@ internal object WearRecoveryClient {
                             snapshot.version == version &&
                             snapshot.sequence > sequenceFloor
                     }
-                ) {
-                    return
-                }
+                if (hydrated && (grant.connectivityEnabled == null || syncVerified())) return
                 synchronize()
             } else {
                 unavailable()

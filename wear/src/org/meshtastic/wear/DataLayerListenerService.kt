@@ -46,6 +46,7 @@ import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncConfirmation
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
@@ -240,22 +241,35 @@ class DataLayerListenerService : WearableListenerService() {
                 companionUpdates.trySend { acceptConfirmedSnapshot(source, payload) }
             }
 
-            WatchSyncPaths.SYNC_STARTED ->
-                dispatchWhenCompanion {
-                    syncStateHolder.statusStarted(messageEvent.data.decodeToString().ifEmpty { null })
-                }
+            WatchSyncPaths.VERSIONED_COMPLETION -> enqueueCompletion(messageEvent)
 
-            WatchSyncPaths.SYNC_COMPLETED ->
+            WatchSyncPaths.SYNC_COMPLETED,
+            WatchSyncPaths.SYNC_FAILED,
+            -> {
+                val source = messageEvent.sourceNodeId
+                val id = messageEvent.data.decodeToString()
+                val failed = messageEvent.path == WatchSyncPaths.SYNC_FAILED
                 dispatchWhenCompanion {
-                    if (syncStateHolder.statusCompleted(messageEvent.data.decodeToString().ifEmpty { null })) {
-                        scope.launch { watchPrefs.setLastSuccessfulSyncMillis(nowMillis) }
+                    if (failed) {
+                        syncStateHolder.syncFailed(id, source)
+                    } else {
+                        syncStateHolder.legacyCompleted(source, id)
                     }
                 }
+            }
+        }
+    }
 
-            WatchSyncPaths.SYNC_FAILED ->
-                dispatchWhenCompanion {
-                    syncStateHolder.statusFailed(messageEvent.data.decodeToString().ifEmpty { null })
-                }
+    private fun enqueueCompletion(event: MessageEvent) {
+        val completion =
+            try {
+                json.decodeFromString<WatchSyncCompletion>(event.data.decodeToString(throwOnInvalidSequence = true))
+            } catch (_: IllegalArgumentException) {
+                return
+            }
+        val source = event.sourceNodeId
+        companionUpdates.trySend {
+            if (syncStateHolder.recordCompletion(source, completion)) verifyPendingCompletion(source)
         }
     }
 
@@ -281,6 +295,9 @@ class DataLayerListenerService : WearableListenerService() {
             }
         } else {
             processingMutex.withLock { applyRevocation(source, revocation) }
+            if (syncStateHolder.pendingCompletion(source) != null) {
+                companionUpdates.trySend { verifyPendingCompletion(source) }
+            }
         }
     }
 
@@ -291,29 +308,68 @@ class DataLayerListenerService : WearableListenerService() {
         val confirmation = confirmPermissions(source) ?: return
         if (confirmation.phoneEpoch != snapshot.phoneEpoch) return
         val retained = readRetainedRevocations() ?: return
-        processingMutex.withLock {
-            if (!privacy.bindsPhone(source, confirmation.phoneEpoch)) return
-            for ((category, version) in confirmation.pendingRevocations) {
-                if (!applyRevocation(source, WatchSyncRevocation(category, version, confirmation.phoneEpoch))) return
-            }
+        val completed = processingMutex.withLock {
+            if (!reconcilePrivacy(source, confirmation, retained)) return
             if (
-                !reconcileRevocations(retained) || confirmation.enabledVersions[snapshot.category] != snapshot.version
+                confirmation.enabledVersions[snapshot.category] == snapshot.version &&
+                privacy.allows(snapshot.category, snapshot.version) &&
+                validPayload(snapshot.category, snapshot.payload)
             ) {
-                return
+                val radioVersion = snapshot.radioVersion
+                val includeRadioStatus =
+                    radioVersion != null &&
+                        confirmation.enabledVersions[WatchSyncCategory.RadioStatus] == radioVersion &&
+                        privacy.allows(WatchSyncCategory.RadioStatus, radioVersion)
+                applyVersioned(snapshot, includeRadioStatus)
             }
-            if (
-                !privacy.allows(snapshot.category, snapshot.version) ||
-                !validPayload(snapshot.category, snapshot.payload)
-            ) {
-                return
-            }
-            val radioVersion = snapshot.radioVersion
-            val includeRadioStatus =
-                radioVersion != null &&
-                    confirmation.enabledVersions[WatchSyncCategory.RadioStatus] == radioVersion &&
-                    privacy.allows(WatchSyncCategory.RadioStatus, radioVersion)
-            applyVersioned(snapshot, includeRadioStatus)
+            finishVerifiedSync(source, confirmation)
         }
+        if (completed) watchPrefs.setLastSuccessfulSyncMillis(nowMillis)
+    }
+
+    @Suppress("ReturnCount") // Both an attempt and a fresh grant must still match after Data Layer I/O.
+    private suspend fun verifyPendingCompletion(source: String) {
+        val expected = syncStateHolder.pendingCompletion(source) ?: return
+        val confirmation = confirmPermissions(source) ?: return
+        if (confirmation.phoneEpoch != expected.phoneEpoch || confirmation.connectivityEnabled != true) return
+        val retained = readRetainedRevocations() ?: return
+        val completed = processingMutex.withLock {
+            if (syncStateHolder.pendingCompletion(source) != expected) return
+            if (!reconcilePrivacy(source, confirmation, retained)) return
+            finishVerifiedSync(source, confirmation)
+        }
+        if (completed) watchPrefs.setLastSuccessfulSyncMillis(nowMillis)
+    }
+
+    @Suppress("ReturnCount") // Each failed reconciliation step fails closed.
+    private fun reconcilePrivacy(
+        source: String,
+        confirmation: WatchSyncConfirmation,
+        retained: List<Pair<String, WatchSyncRevocation>>,
+    ): Boolean {
+        if (!privacy.bindsPhone(source, confirmation.phoneEpoch)) return false
+        for ((category, version) in confirmation.pendingRevocations) {
+            if (!applyRevocation(source, WatchSyncRevocation(category, version, confirmation.phoneEpoch))) return false
+        }
+        return reconcileRevocations(retained)
+    }
+
+    /** Called with the receive lock held, after applying the current grant and its revocations. */
+    private fun finishVerifiedSync(source: String, grant: WatchSyncConfirmation): Boolean {
+        val completion = syncStateHolder.pendingCompletion(source) ?: return false
+        val expectedVersions = completion.publications.mapValues { it.value.version }
+        return grant.connectivityEnabled == true &&
+            grant.phoneEpoch == completion.phoneEpoch &&
+            grant.enabledVersions == expectedVersions &&
+            WatchSyncCategory.entries.all { it in expectedVersions || it in completion.revocations } &&
+            completion.revocations.all { (category, version) ->
+                version >= 0 && privacy.watermark(category) >= version
+            } &&
+            completion.publications.all { (category, publication) ->
+                publication.sequence >= 0 && privacy.allows(category, publication.version)
+            } &&
+            WearRecoveryClient.covers(completion.phoneEpoch, completion.publications) &&
+            syncStateHolder.verifiedCompletion(source, completion)
     }
 
     private suspend fun readRetainedRevocations(): List<Pair<String, WatchSyncRevocation>>? = try {
@@ -454,11 +510,7 @@ class DataLayerListenerService : WearableListenerService() {
 
                 WatchSyncCategory.RadioStatus -> handleRadioStatusJson(payload)
             }
-        if (applied) {
-            WearRecoveryClient.applied(snapshot)
-        } else {
-            syncStateHolder.syncFailed()
-        }
+        if (applied) WearRecoveryClient.applied(snapshot)
     }
 
     private fun validPayload(category: WatchSyncCategory, payload: String): Boolean = try {
@@ -470,7 +522,6 @@ class DataLayerListenerService : WearableListenerService() {
             WatchSyncCategory.RadioStatus -> json.decodeFromString<WearableRadioStatus>(payload)
         }.let { true }
     } catch (_: Exception) {
-        syncStateHolder.syncFailed()
         false
     }
 
@@ -499,7 +550,6 @@ class DataLayerListenerService : WearableListenerService() {
             nodeRepository.updateNodes(if (includeRadioStatus) nodes else nodes.map(WearableNode::withoutRadioStatus))
             return true
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized nodes" }
             return false
         }
@@ -570,7 +620,6 @@ class DataLayerListenerService : WearableListenerService() {
             }
             return true
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
             Logger.w { "Unable to apply synchronized messages" }
             return false
         }
@@ -582,7 +631,6 @@ class DataLayerListenerService : WearableListenerService() {
             channelRepository.updateChannels(channels)
             return true
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized channels" }
             return false
         }
@@ -593,7 +641,6 @@ class DataLayerListenerService : WearableListenerService() {
             quickReplyRepository.updateReplies(json.decodeFromString<List<String>>(jsonStr))
             return true
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized quick replies" }
             return false
         }
@@ -604,7 +651,6 @@ class DataLayerListenerService : WearableListenerService() {
             radioStatusRepository.updateStatus(json.decodeFromString<WearableRadioStatus>(jsonStr))
             return true
         } catch (_: Exception) {
-            syncStateHolder.syncFailed()
             Logger.w { "Unable to decode synchronized radio status" }
             return false
         }
