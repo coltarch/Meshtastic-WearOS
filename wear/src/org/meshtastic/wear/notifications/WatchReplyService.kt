@@ -65,7 +65,7 @@ class WatchReplyService :
                     requestId != null && (status == null || status == WatchSendStatus.ACCEPTED) ->
                         notifications.cancelReplyFailure(requestId)
 
-                    status == WatchSendStatus.ACCEPTED -> notifications.cancel(contactKey)
+                    status == WatchSendStatus.ACCEPTED -> Unit
 
                     reply != null ->
                         notifications.replyFailed(

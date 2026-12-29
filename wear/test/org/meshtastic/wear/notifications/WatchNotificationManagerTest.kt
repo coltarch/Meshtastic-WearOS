@@ -109,7 +109,10 @@ class WatchNotificationManagerTest {
             ),
             client.replies,
         )
-        assertEquals(0, notificationManager.activeNotifications.size)
+        assertEquals(
+            setOf(FIRST_CONTACT, SECOND_CONTACT),
+            notificationManager.activeNotifications.map { it.tag }.toSet(),
+        )
     }
 
     @Test
