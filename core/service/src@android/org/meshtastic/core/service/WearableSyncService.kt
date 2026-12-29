@@ -512,6 +512,7 @@ class WearableSyncService(
     ) {
         val error = failure ?: WatchConnectionError.SynchronizationFailed.takeUnless { publishCompletion() }
         if (error == null) {
+            // Data Layer accepted the publication. Capability observations still determine reachability.
             val completedAtMillis = nowMillis
             watchPrefs.setLastSuccessfulSyncMillis(completedAtMillis)
             watchSyncStateHolder.syncSucceeded(completedAtMillis)
