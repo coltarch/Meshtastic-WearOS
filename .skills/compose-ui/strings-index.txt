@@ -2614,6 +2614,7 @@ wear_node_card_content_description
 wear_node_snr
 wear_node_unavailable_hint
 wear_nodes_empty_favorites
+wear_nodes_online_with_unknown
 wear_nodes_tab_all
 wear_nodes_tab_favorites
 wear_nodes_title

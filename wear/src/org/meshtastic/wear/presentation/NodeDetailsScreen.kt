@@ -68,8 +68,6 @@ import org.meshtastic.core.resources.no
 import org.meshtastic.core.resources.node_id
 import org.meshtastic.core.resources.node_list_help_node_details
 import org.meshtastic.core.resources.node_unavailable
-import org.meshtastic.core.resources.offline
-import org.meshtastic.core.resources.online
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.short_name
 import org.meshtastic.core.resources.snr
@@ -218,7 +216,7 @@ private fun OpenOnPhoneButton(onClick: () -> Unit) {
 
 @Composable
 private fun NodeDetailsHeader(node: WearableNode) {
-    val statusText = stringResource(if (node.online) Res.string.online else Res.string.offline)
+    val statusText = stringResource(node.connectivity.label)
     val statusColor = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY
 
     Column(

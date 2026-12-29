@@ -51,6 +51,7 @@ import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.node_unavailable
 import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.snr
+import org.meshtastic.core.resources.unknown
 import org.meshtastic.core.resources.wear_node_card_content_description
 import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import org.robolectric.RobolectricTestRunner
@@ -233,6 +234,24 @@ class NodeDetailsScreenTest {
 
         onAllNodesWithText(getString(Res.string.battery)).assertCountEquals(0)
         onAllNodesWithText(getString(Res.string.snr)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a redacted node card shows unknown connectivity`() = runComposeUiTest {
+        val node = testNode(num = 101, name = "Hidden status", online = false, battery = null, snr = null)
+
+        setContent { MaterialTheme { NodeCard(node = node, onNodeSelect = {}) } }
+
+        onNodeWithText(getString(Res.string.unknown)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `redacted node details show unknown connectivity`() = runComposeUiTest {
+        val node = testNode(num = 101, name = "Hidden status", online = false, battery = null, snr = null)
+
+        setContent { MaterialTheme { NodeDetailsContent(node = node) } }
+
+        onNodeWithText(getString(Res.string.unknown)).assertIsDisplayed()
     }
 
     @Test
