@@ -14,14 +14,10 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-@file:Suppress("TooGenericExceptionCaught")
-
 package org.meshtastic.wear.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,7 +42,9 @@ class ChatViewModel(
     private val applicationScope: ApplicationCoroutineScope,
 ) : ViewModel() {
     private val replies = WearableReplySender(repository, dataLayerClient)
+    private val openOnPhone = OpenOnPhoneAction(dataLayerClient)
 
+    internal val openOnPhoneState = openOnPhone.state
     val sendStatuses = repository.sendStatuses
 
     val messages: StateFlow<List<WearableMessage>> = repository.syncedMessages
@@ -70,16 +68,7 @@ class ChatViewModel(
 
     fun openOnPhone(contactKey: String) {
         viewModelScope.launch {
-            try {
-                dataLayerClient.sendCommand(
-                    WearableIncomingActionRouter.PATH_OPEN_ON_PHONE,
-                    contactKey.encodeToByteArray(),
-                )
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                Logger.w { "Conversation could not be opened on the phone" }
-            }
+            openOnPhone.send(WearableIncomingActionRouter.PATH_OPEN_ON_PHONE, contactKey)
         }
     }
 

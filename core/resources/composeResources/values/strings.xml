@@ -2728,6 +2728,7 @@
     <string name="wear_nodes_tab_all">ALL</string>
     <string name="wear_nodes_tab_favorites">FAV</string>
     <string name="wear_nodes_title">MESH NODES</string>
+    <string name="wear_open_on_phone_failed">Could not send the request to your phone.</string>
     <string name="wear_phone_connection">Phone connection</string>
     <string name="wear_phone_sync_complete">Phone sync complete</string>
     <string name="wear_phone_sync_complete_description">The watch may still be waiting for data or checking permissions.</string>
