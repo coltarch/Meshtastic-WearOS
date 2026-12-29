@@ -139,6 +139,11 @@ class WatchNotificationManager(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(tag, REPLY_FAILURE_ID)
     }
 
+    /** Clears the incoming-message notification for the conversation. */
+    fun cancel(contactKey: String) {
+        NotificationManagerCompat.from(context).cancel(contactKey, contactKey.hashCode())
+    }
+
     /** Removes message previews and suggested replies already posted to the notification shade. */
     fun cancelSyncedMessages(withQuickRepliesOnly: Boolean = false) {
         val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
