@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchPrefs
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncStateHolder
 import org.meshtastic.core.repository.WearOperatingMode
@@ -209,6 +210,10 @@ class WatchViewModelTest {
         override val operatingMode = MutableStateFlow(WearOperatingMode.COMPANION)
         override val watchConnectivityEnabled = MutableStateFlow(watchConnectivityEnabled)
         override val syncPreferences = MutableStateFlow(syncPreferences)
+        override val privacySaveState = MutableStateFlow(WatchPrivacySaveState.Idle)
+
+        override fun retryPrivacySave() = Unit
+
         override val syncPrivacy =
             kotlinx.coroutines.flow.combine(
                 this.watchConnectivityEnabled,

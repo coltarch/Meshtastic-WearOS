@@ -22,9 +22,12 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.meshtastic.core.common.util.safeCatching
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.store.PrefsSnapshot
@@ -40,6 +44,7 @@ import org.meshtastic.core.prefs.store.longPrefsKey
 import org.meshtastic.core.prefs.store.stringPrefsKey
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchPrefs
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
@@ -49,49 +54,108 @@ import kotlin.time.Duration.Companion.seconds
 class WatchPrefsImpl(private val dataStore: WatchDataStore, private val scope: CoroutineScope) : WatchPrefs {
     private val privacyMutex = Mutex()
     private val submissionLock = SynchronizedObject()
-    private var pendingPrivacyEdits = 0
+
+    // Keep unsaved edits in submission order, including the failed head, until DataStore commits them.
+    // The queue is process-local. After process death, only the last committed privacy snapshot is available.
+    private val privacyEdits = ArrayDeque<(PrefsSnapshot.Editor) -> Unit>()
+    private val privacySaveStateMutable = MutableStateFlow(WatchPrivacySaveState.Idle)
+    override val privacySaveState = privacySaveStateMutable.asStateFlow()
 
     override suspend fun <T> withSyncPrivacy(block: (WatchSyncPrivacy) -> T): T = privacyMutex.withLock {
         val settings = syncPrivacy.first()
         synchronized(submissionLock) {
-            block(if (pendingPrivacyEdits == 0) settings else settings.copy(connectivityEnabled = false))
+            block(if (privacyEdits.isEmpty()) settings else settings.copy(connectivityEnabled = false))
         }
     }
 
     private fun editPrivacy(transform: (PrefsSnapshot.Editor) -> Unit) {
-        synchronized(submissionLock) { pendingPrivacyEdits++ }
-        scope.launch {
-            privacyMutex.withLock {
-                dataStore.edit { editor ->
-                    val before = parsePrivacy(editor)
-                    transform(editor)
-                    val after = parsePrivacy(editor)
-                    val beforeEnabled = enabledCategories(before)
-                    val afterEnabled = enabledCategories(after)
-                    for (category in WatchSyncCategory.entries) {
-                        val changed = (category in beforeEnabled) != (category in afterEnabled)
-                        // Node payloads also contain radio telemetry when radio status is enabled.
-                        val nodeTelemetryChanged =
-                            category == WatchSyncCategory.Nodes &&
-                                before.preferences.syncRadioStatus != after.preferences.syncRadioStatus
-                        val messageLimitChanged =
-                            category == WatchSyncCategory.RecentMessages &&
-                                before.preferences.recentMessageLimit != after.preferences.recentMessageLimit
-                        if (changed || nodeTelemetryChanged || messageLimitChanged) {
-                            val versionKey = versionKey(category)
-                            val version = editor[versionKey] ?: 0L
-                            check(version < Long.MAX_VALUE) { "Watch privacy version exhausted" }
-                            editor[versionKey] = version + 1
-                            if (
-                                category in beforeEnabled &&
-                                (category !in afterEnabled || nodeTelemetryChanged || messageLimitChanged)
-                            ) {
-                                editor[pendingKey(category)] = version
-                            }
+        val startSaving =
+            synchronized(submissionLock) {
+                privacyEdits.addLast(transform)
+                startPrivacySaveIf(WatchPrivacySaveState.Idle)
+            }
+        if (startSaving) savePrivacyEdits()
+    }
+
+    override fun retryPrivacySave() {
+        val startSaving = synchronized(submissionLock) { startPrivacySaveIf(WatchPrivacySaveState.Failed) }
+        if (startSaving) savePrivacyEdits()
+    }
+
+    // Called with submissionLock held.
+    private fun startPrivacySaveIf(expected: WatchPrivacySaveState): Boolean {
+        if (privacySaveStateMutable.value != expected) return false
+        privacySaveStateMutable.value = WatchPrivacySaveState.Saving
+        return true
+    }
+
+    private fun savePrivacyEdits() {
+        var writeFailed = false
+        scope
+            .launch {
+                while (!writeFailed) {
+                    val edit = synchronized(submissionLock) { privacyEdits.firstOrNull() } ?: break
+                    privacyMutex.withLock {
+                        ensureActive()
+                        if (safeCatching { persistPrivacyEdit(edit) }.isSuccess) {
+                            synchronized(submissionLock) { privacyEdits.removeFirst() }
+                        } else {
+                            writeFailed = true
                         }
                     }
                 }
-                synchronized(submissionLock) { pendingPrivacyEdits-- }
+            }
+            .invokeOnCompletion { cause ->
+                // This also handles cancellation before the coroutine starts or while it waits for the mutex.
+                val resumeSaving =
+                    synchronized(submissionLock) {
+                        when {
+                            privacyEdits.isEmpty() -> {
+                                privacySaveStateMutable.value = WatchPrivacySaveState.Idle
+                                false
+                            }
+
+                            writeFailed || cause != null -> {
+                                privacySaveStateMutable.value = WatchPrivacySaveState.Failed
+                                false
+                            }
+
+                            // A submission arrived after the worker saw an empty queue.
+                            else -> true
+                        }
+                    }
+                if (resumeSaving) savePrivacyEdits()
+            }
+    }
+
+    private suspend fun persistPrivacyEdit(transform: (PrefsSnapshot.Editor) -> Unit) {
+        dataStore.edit { editor ->
+            val before = parsePrivacy(editor)
+            transform(editor)
+            val after = parsePrivacy(editor)
+            val beforeEnabled = enabledCategories(before)
+            val afterEnabled = enabledCategories(after)
+            for (category in WatchSyncCategory.entries) {
+                val changed = (category in beforeEnabled) != (category in afterEnabled)
+                // Node payloads also contain radio telemetry when radio status is enabled.
+                val nodeTelemetryChanged =
+                    category == WatchSyncCategory.Nodes &&
+                        before.preferences.syncRadioStatus != after.preferences.syncRadioStatus
+                val messageLimitChanged =
+                    category == WatchSyncCategory.RecentMessages &&
+                        before.preferences.recentMessageLimit != after.preferences.recentMessageLimit
+                if (changed || nodeTelemetryChanged || messageLimitChanged) {
+                    val versionKey = versionKey(category)
+                    val version = editor[versionKey] ?: 0L
+                    check(version < Long.MAX_VALUE) { "Watch privacy version exhausted" }
+                    editor[versionKey] = version + 1
+                    if (
+                        category in beforeEnabled &&
+                        (category !in afterEnabled || nodeTelemetryChanged || messageLimitChanged)
+                    ) {
+                        editor[pendingKey(category)] = version
+                    }
+                }
             }
         }
     }

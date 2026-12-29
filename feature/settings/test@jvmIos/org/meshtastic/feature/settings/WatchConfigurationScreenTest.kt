@@ -17,23 +17,28 @@
 package org.meshtastic.feature.settings
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.meshtastic.core.navigation.Route
 import org.meshtastic.core.navigation.SettingsRoute
 import org.meshtastic.core.repository.WatchConnectionError
+import org.meshtastic.core.repository.WatchPrefs
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncStateHolder
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.navigate_back
+import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.watch_message_retention_label
 import org.meshtastic.core.resources.watch_settings_title
 import org.meshtastic.core.resources.watch_sync_channels_label
@@ -42,6 +47,7 @@ import org.meshtastic.core.resources.watch_sync_enabled_label
 import org.meshtastic.core.resources.watch_sync_messages_label
 import org.meshtastic.core.resources.watch_sync_nodes_label
 import org.meshtastic.core.resources.watch_sync_now_label
+import org.meshtastic.core.resources.watch_sync_privacy_save_failed
 import org.meshtastic.core.resources.watch_sync_retry
 import org.meshtastic.core.testing.FakeWatchPrefs
 import org.meshtastic.core.ui.theme.AppTheme
@@ -98,6 +104,27 @@ class WatchConfigurationScreenTest {
 
         assertEquals(1L, watchPrefs.syncRequest.value)
         assertFalse(watchPrefs.watchConnectivityEnabled.value)
+    }
+
+    @Test
+    fun `failed privacy save shows retry and pauses manual sync`() = runComposeUiTest {
+        val watchPrefs =
+            object : WatchPrefs by FakeWatchPrefs() {
+                override val privacySaveState = MutableStateFlow(WatchPrivacySaveState.Failed)
+
+                override fun retryPrivacySave() {
+                    privacySaveState.value = WatchPrivacySaveState.Idle
+                }
+            }
+        val viewModel = WatchViewModel(watchPrefs, WatchSyncStateHolder())
+        setContent { AppTheme { WatchConfigurationScreen(viewModel = viewModel, onBack = {}) } }
+
+        onNodeWithText(getString(Res.string.watch_sync_privacy_save_failed)).assertExists()
+        onNodeWithText(getString(Res.string.watch_sync_now_label)).assertIsNotEnabled()
+        onNodeWithText(getString(Res.string.retry)).performClick()
+
+        onNodeWithText(getString(Res.string.watch_sync_privacy_save_failed)).assertDoesNotExist()
+        assertEquals(WatchPrivacySaveState.Idle, watchPrefs.privacySaveState.value)
     }
 
     @Test
@@ -162,6 +189,7 @@ class WatchConfigurationScreenTest {
                     onSyncQuickRepliesChange = {},
                     onSyncRadioStatusChange = {},
                     onSyncNow = {},
+                    onRetryPrivacySave = {},
                     onBack = onBack,
                 )
             }

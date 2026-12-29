@@ -17,6 +17,8 @@
 package org.meshtastic.core.prefs.watch
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -33,8 +35,10 @@ import okio.Path
 import org.meshtastic.core.model.WatchSyncCategory
 import org.meshtastic.core.prefs.di.WatchDataStore
 import org.meshtastic.core.prefs.di.asWatchDataStore
+import org.meshtastic.core.prefs.store.PrefsSnapshot
 import org.meshtastic.core.prefs.store.asPrefsStore
 import org.meshtastic.core.repository.RecentMessageLimit
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WearOperatingMode
 import kotlin.test.AfterTest
@@ -160,7 +164,7 @@ class WatchPrefsImplTest {
         var editStarted = false
         val recordingStore =
             object : WatchDataStore by dataStore {
-                override suspend fun edit(transform: (org.meshtastic.core.prefs.store.PrefsSnapshot.Editor) -> Unit) {
+                override suspend fun edit(transform: (PrefsSnapshot.Editor) -> Unit) {
                     editStarted = true
                     dataStore.edit(transform)
                 }
@@ -185,6 +189,108 @@ class WatchPrefsImplTest {
         assertFalse(allowed)
         runCurrent()
         assertFalse(guardedPrefs.syncPrivacy.first().connectivityEnabled)
+    }
+
+    @Test
+    fun `failed write blocks publication until retry commits the revocation`() = testScope.runTest {
+        val pausedScope = backgroundScope + StandardTestDispatcher(testScheduler)
+        val guardedPrefs = WatchPrefsImpl(failPrivacyWriteOnce(IllegalStateException("write failed")), pausedScope)
+        val initial = guardedPrefs.syncPrivacy.first()
+        val category = WatchSyncCategory.RecentMessages
+
+        guardedPrefs.setSyncRecentMessagesEnabled(false)
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Failed, guardedPrefs.privacySaveState.value)
+        assertEquals(initial, guardedPrefs.syncPrivacy.first())
+        assertFalse(guardedPrefs.withSyncPrivacy { it.connectivityEnabled })
+
+        guardedPrefs.retryPrivacySave()
+        assertEquals(WatchPrivacySaveState.Saving, guardedPrefs.privacySaveState.value)
+        assertFalse(guardedPrefs.withSyncPrivacy { it.connectivityEnabled })
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Idle, guardedPrefs.privacySaveState.value)
+        val saved = guardedPrefs.withSyncPrivacy { it }
+        assertTrue(saved.connectivityEnabled)
+        assertFalse(saved.preferences.syncRecentMessages)
+        assertEquals(1L, saved.versions[category])
+        assertEquals(0L, saved.pendingRevocations[category])
+        assertEquals(saved, WatchPrefsImpl(dataStore, backgroundScope).syncPrivacy.first())
+    }
+
+    @Test
+    fun `cancelled write is retryable without cancelling the preference scope`() = testScope.runTest {
+        val guardedPrefs = WatchPrefsImpl(failPrivacyWriteOnce(CancellationException()), backgroundScope)
+        guardedPrefs.setWatchConnectivityEnabled(false)
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Failed, guardedPrefs.privacySaveState.value)
+        assertTrue(guardedPrefs.syncPrivacy.first().connectivityEnabled)
+        assertFalse(guardedPrefs.withSyncPrivacy { it.connectivityEnabled })
+
+        guardedPrefs.retryPrivacySave()
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Idle, guardedPrefs.privacySaveState.value)
+        assertFalse(guardedPrefs.syncPrivacy.first().connectivityEnabled)
+    }
+
+    @Test
+    fun `cancellation before the writer starts leaves a visible failure`() = testScope.runTest {
+        val job = Job(backgroundScope.coroutineContext[Job])
+        val pausedScope = backgroundScope + StandardTestDispatcher(testScheduler) + job
+        val guardedPrefs = WatchPrefsImpl(dataStore, pausedScope)
+        guardedPrefs.setWatchConnectivityEnabled(false)
+        job.cancel()
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Failed, guardedPrefs.privacySaveState.value)
+        assertTrue(guardedPrefs.syncPrivacy.first().connectivityEnabled)
+        assertFalse(guardedPrefs.withSyncPrivacy { it.connectivityEnabled })
+    }
+
+    @Test
+    fun `retry drains queued edits in submission order`() = testScope.runTest {
+        val guardedPrefs = WatchPrefsImpl(failPrivacyWriteOnce(IllegalStateException("write failed")), backgroundScope)
+        val category = WatchSyncCategory.RecentMessages
+        guardedPrefs.setSyncRecentMessagesEnabled(false)
+        guardedPrefs.setSyncRecentMessagesEnabled(true)
+        runCurrent()
+
+        guardedPrefs.setSyncChannelsEnabled(false)
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Failed, guardedPrefs.privacySaveState.value)
+        assertEquals(WatchSyncPreferences(), guardedPrefs.syncPrivacy.first().preferences)
+        assertFalse(guardedPrefs.withSyncPrivacy { it.connectivityEnabled })
+
+        guardedPrefs.retryPrivacySave()
+        guardedPrefs.retryPrivacySave()
+        runCurrent()
+
+        assertEquals(WatchPrivacySaveState.Idle, guardedPrefs.privacySaveState.value)
+        val saved = guardedPrefs.withSyncPrivacy { it }
+        assertTrue(saved.connectivityEnabled)
+        assertTrue(saved.preferences.syncRecentMessages)
+        assertFalse(saved.preferences.syncChannels)
+        assertEquals(2L, saved.versions[category])
+        assertEquals(0L, saved.pendingRevocations[category])
+        assertEquals(1L, saved.versions[WatchSyncCategory.Channels])
+    }
+
+    private fun failPrivacyWriteOnce(failure: Exception): WatchDataStore = object : WatchDataStore by dataStore {
+        private var failNext = true
+
+        override suspend fun edit(transform: (PrefsSnapshot.Editor) -> Unit) {
+            dataStore.edit { editor ->
+                transform(editor)
+                if (failNext) {
+                    failNext = false
+                    throw failure
+                }
+            }
+        }
     }
 
     @Test

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import org.meshtastic.core.repository.RecentMessageLimit
 import org.meshtastic.core.repository.WatchPrefs
+import org.meshtastic.core.repository.WatchPrivacySaveState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncPrivacy
 import org.meshtastic.core.repository.WearOperatingMode
@@ -32,6 +33,10 @@ class FakeWatchPrefs :
     override val operatingMode = mutableStateFlow(WearOperatingMode.COMPANION)
     override val watchConnectivityEnabled = mutableStateFlow(true)
     override val syncPreferences = mutableStateFlow(WatchSyncPreferences())
+    override val privacySaveState = mutableStateFlow(WatchPrivacySaveState.Idle)
+
+    override fun retryPrivacySave() = Unit
+
     override val syncPrivacy =
         combine(watchConnectivityEnabled, syncPreferences) { connectivity, preferences ->
             WatchSyncPrivacy(connectivity, preferences)
