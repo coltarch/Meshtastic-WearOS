@@ -82,7 +82,7 @@ class WearAccessibilityTest {
                 online = true,
                 battery = 82,
                 snr = null,
-                lastSeen = 0,
+                lastSeen = 1_700_000_000_000,
             )
         val offlineNode = onlineNode.copy(num = 202, name = "Bravo", shortName = "BR", online = false)
         setContent {
