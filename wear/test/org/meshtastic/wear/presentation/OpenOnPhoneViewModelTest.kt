@@ -105,8 +105,11 @@ class OpenOnPhoneViewModelTest {
     }
 }
 
-internal fun chatViewModel(client: WearDataLayerClient) = ChatViewModel(
-    repository = WearableMessageRepository(),
+internal fun chatViewModel(
+    client: WearDataLayerClient,
+    repository: WearableMessageRepository = WearableMessageRepository(),
+) = ChatViewModel(
+    repository = repository,
     channelRepository = WearableChannelRepository(),
     quickReplyRepository = WearableQuickReplyRepository(),
     dataLayerClient = client,
