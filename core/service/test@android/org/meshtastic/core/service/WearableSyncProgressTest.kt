@@ -29,7 +29,12 @@ import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -41,6 +46,9 @@ import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.model.WatchSyncPayload
 import org.meshtastic.core.model.WatchSyncPublication
+import org.meshtastic.core.repository.PacketRepository
+import org.meshtastic.core.repository.RecentMessageLimit
+import org.meshtastic.core.repository.RecentMessageRows
 import org.meshtastic.core.repository.WatchConnectionState
 import org.meshtastic.core.repository.WatchSyncPreferences
 import org.meshtastic.core.repository.WatchSyncProgress
@@ -54,12 +62,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.meshtastic.core.model.Node as MeshNode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WearableSyncProgressTest {
     @Test
-    fun recentMessageSnapshotSendsTheSameRowNamespaceOnBothTransports() = runTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun recentMessageInvalidationsDebounceAndPublishTheBoundedSnapshotOnBothTransports() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val prefs =
             FakeWatchPrefs().apply {
@@ -68,6 +79,7 @@ class WearableSyncProgressTest {
                         syncNodes = false,
                         syncChannels = false,
                         syncRecentMessages = true,
+                        recentMessageLimit = RecentMessageLimit.FIFTY,
                         syncQuickReplies = false,
                         syncRadioStatus = false,
                     )
@@ -78,6 +90,7 @@ class WearableSyncProgressTest {
         val capability = mock<CapabilityInfo>()
         every { capability.nodes } returns setOf(watch)
         val clients = mock<WearableClients>()
+        every { clients.addListener(any(), any()) } returns Tasks.forResult(Unit)
         every { clients.getCapability(any(), any()) } returns Tasks.forResult(capability)
         every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
         val category = WatchSyncCategory.RecentMessages
@@ -98,12 +111,30 @@ class WearableSyncProgressTest {
                 }
                 Tasks.forResult(1)
             }
+        val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val limits = mutableListOf<Int>()
+        var namespace = "initial-rows"
+        val packets =
+            object : PacketRepository by FakePacketRepository() {
+                override fun getContacts() = error("Recent messages must not observe contacts")
+
+                override fun observeRecentMessageInvalidations() = invalidations.onStart { emit(Unit) }
+
+                override suspend fun getRecentMessages(
+                    limit: Int,
+                    getNode: suspend (String?) -> MeshNode,
+                ): RecentMessageRows {
+                    limits.add(limit)
+                    return RecentMessageRows(namespace, emptyList())
+                }
+            }
+
         val service =
             WearableSyncService(
                 clients,
                 prefs,
                 FakeNodeRepository(),
-                FakePacketRepository(),
+                packets,
                 mock(),
                 mock(),
                 FakeServiceRepository(),
@@ -114,15 +145,43 @@ class WearableSyncProgressTest {
                 },
                 ApplicationProvider.getApplicationContext(),
             )
-        service.performSynchronization(null, reportDisconnectedAsError = false)
+        service.start()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals("initial-rows", payloads.last().messageRowNamespace)
+        val initialReads = limits.size
+        snapshots.clear()
+        payloads.clear()
 
+        namespace = "merged-rows"
+        assertTrue(invalidations.tryEmit(Unit))
+        runCurrent()
+        advanceTimeBy(500)
+        assertTrue(invalidations.tryEmit(Unit))
+        runCurrent()
+        advanceTimeBy(749)
+        runCurrent()
+        assertEquals(initialReads, limits.size)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(initialReads + 1, limits.size)
+        assertEquals(setOf(50), limits.toSet())
         val data = snapshots.single()
         val payload = payloads.single()
         assertEquals(category, payload.category)
-        assertEquals("fake-packet-rows", payload.messageRowNamespace)
+        assertEquals("merged-rows", payload.messageRowNamespace)
         assertEquals(payload.messageRowNamespace, data.getString(WatchSyncPaths.MESSAGE_ROW_NAMESPACE_KEY))
         assertEquals(payload.sequence, data.getLong(WatchSyncPaths.SNAPSHOT_SEQUENCE_KEY))
         assertEquals(payload.payload, data.getString("messages_json"))
+
+        prefs.setSyncRecentMessagesEnabled(false)
+        runCurrent()
+        assertEquals(0, invalidations.subscriptionCount.value)
+        assertTrue(invalidations.tryEmit(Unit))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(initialReads + 1, limits.size)
     }
 
     @Test fun radioStatusCompletesProgressBeforeSendingCompletion() = verifyRadioStatusCompletion(versioned = false)

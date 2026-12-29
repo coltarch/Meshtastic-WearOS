@@ -236,7 +236,10 @@ class WearableSyncService(
                         if (needsNodes) {
                             add(nodeRepository.nodeDBbyNum.drop(1).map { Unit })
                         }
-                        if (preferences.syncRecentMessages) add(packetRepository.getContacts().drop(1).map { Unit })
+                        if (preferences.syncRecentMessages) {
+                            // Catch writes between the settings sync and observer registration.
+                            add(packetRepository.observeRecentMessageInvalidations())
+                        }
                         if (preferences.syncChannels) {
                             add(radioConfigRepository.channelSetFlow.drop(1).map { Unit })
                         }

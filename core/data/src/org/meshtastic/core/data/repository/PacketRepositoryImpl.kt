@@ -239,6 +239,14 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
             }
         }
 
+    override fun observeRecentMessageInvalidations(): Flow<Unit> = dbManager
+        .observeCurrentDb("PacketRepository.observeRecentMessageInvalidations") { db ->
+            // The active radio scopes the rows. A merge can change the namespace without changing the rows.
+            db.invalidationTracker.createFlow("packet", "my_node", "merge_marker")
+        }
+        .retryOnDbPoolFailure("PacketRepository.observeRecentMessageInvalidations")
+        .map {}
+
     override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
         withContext(dispatchers.io) {
             val cachedGetNode = memoize(getNode)

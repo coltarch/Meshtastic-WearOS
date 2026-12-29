@@ -28,8 +28,10 @@ import kotlin.concurrent.Volatile
 
 /** A real [DatabaseProvider] that uses an in-memory database for testing. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class FakeDatabaseProvider : DatabaseProvider {
-    @Volatile private var db: MeshtasticDatabase = getInMemoryDatabaseBuilder().build()
+class FakeDatabaseProvider(
+    private val createDatabase: () -> MeshtasticDatabase = { getInMemoryDatabaseBuilder().build() },
+) : DatabaseProvider {
+    @Volatile private var db: MeshtasticDatabase = createDatabase()
     private val _currentDb = MutableStateFlow(db)
     override val currentDb: StateFlow<MeshtasticDatabase> = _currentDb
 
@@ -52,7 +54,7 @@ class FakeDatabaseProvider : DatabaseProvider {
      */
     fun switchToNewDatabase() {
         val previous = db
-        db = getInMemoryDatabaseBuilder().build()
+        db = createDatabase()
         _currentDb.value = db
         previous.close()
     }
