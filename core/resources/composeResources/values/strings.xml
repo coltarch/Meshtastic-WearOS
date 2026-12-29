@@ -2712,6 +2712,7 @@
     <string name="wear_chat_empty">No recent messages in this chat.</string>
     <string name="wear_chat_unavailable">Chat unavailable on this watch. Try opening it on your phone.</string>
     <string name="wear_check_sharing">Check %1$s in Watch settings on your phone.</string>
+    <string name="wear_message_notification_channel_description">Direct messages from the mesh</string>
     <string name="wear_messages_badge_chats">CHATS</string>
     <string name="wear_messages_badge_dms">DMS</string>
     <string name="wear_messages_recent_activity">Recent activity</string>

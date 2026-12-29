@@ -88,7 +88,7 @@ class DataLayerListenerService : WearableListenerService() {
     private val privacy by lazy { watchPrivacyState(this) }
     internal var clearSynchronizedCategory: (WatchSyncCategory) -> Unit = ::clearCategory
     internal var readRevocations: suspend () -> List<Pair<String, WatchSyncRevocation>> = ::queryRevocations
-    internal var postNotification: (() -> Boolean) -> Boolean = { it() }
+    internal var postNotification: suspend (suspend () -> Boolean) -> Boolean = { it() }
     internal var confirmPermissions: suspend (String) -> WatchSyncConfirmation? = { source ->
         WearRecoveryClient.confirm(this, source)
     }
@@ -468,7 +468,7 @@ class DataLayerListenerService : WearableListenerService() {
         return true
     }
 
-    private fun applyVersioned(snapshot: WatchSyncPayload, includeRadioStatus: Boolean) {
+    private suspend fun applyVersioned(snapshot: WatchSyncPayload, includeRadioStatus: Boolean) {
         val (category, version, payload) = snapshot
         val namespace = snapshot.messageRowNamespace
         val digest = MessageDigest.getInstance("SHA-256")
@@ -591,7 +591,7 @@ class DataLayerListenerService : WearableListenerService() {
     }
 
     @Suppress("ReturnCount") // A skipped or failed post must leave its rows pending.
-    private fun handleMessages(messages: List<WearableMessage>, state: MessageNotificationState): Boolean {
+    private suspend fun handleMessages(messages: List<WearableMessage>, state: MessageNotificationState): Boolean {
         try {
             messageRepository.updateMessages(messages)
             if (state.pendingIds.isNotEmpty()) {
@@ -619,6 +619,8 @@ class DataLayerListenerService : WearableListenerService() {
                     }
             }
             return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             Logger.w { "Unable to apply synchronized messages" }
             return false
