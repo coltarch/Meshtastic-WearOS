@@ -53,6 +53,8 @@ internal class ScriptedPacketRepository : PacketRepository {
         getNode: suspend (String?) -> Node,
     ): Flow<List<Message>> = flowOf(history)
 
+    override fun observeRecentMessageInvalidations(): Flow<Unit> = error("not used")
+
     override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
         error("not used")
 

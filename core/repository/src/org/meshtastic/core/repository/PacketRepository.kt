@@ -151,6 +151,9 @@ interface PacketRepository {
      */
     suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows
 
+    /** Signals when collection starts and when recent watch messages or their row namespace may have changed. */
+    fun observeRecentMessageInvalidations(): Flow<Unit>
+
     /** Returns a paged flow of messages for a conversation. */
     fun getMessagesFromPaged(contact: String, getNode: suspend (String?) -> Node): Flow<PagingData<Message>>
 

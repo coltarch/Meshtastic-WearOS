@@ -421,6 +421,8 @@ class FakePacketRepository :
         return id
     }
 
+    override fun observeRecentMessageInvalidations(): Flow<Unit> = rows.map {}
+
     override suspend fun getRecentMessages(limit: Int, getNode: suspend (String?) -> Node): RecentMessageRows =
         RecentMessageRows(
             namespace = "fake-packet-rows",
