@@ -74,7 +74,6 @@ import org.meshtastic.core.model.getMessageStatusStringRes
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.error
 import org.meshtastic.core.resources.message_status_queued
-import org.meshtastic.core.resources.open_on_phone
 import org.meshtastic.core.resources.retry
 import org.meshtastic.core.resources.wear_chat_empty
 import org.meshtastic.core.resources.wear_chat_unavailable
@@ -102,6 +101,7 @@ fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val syncedQuickReplies by viewModel.quickReplies.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val openOnPhoneState by viewModel.openOnPhoneState.collectAsStateWithLifecycle()
     val listState = rememberTransformingLazyColumnState()
 
     val chatMessages =
@@ -177,6 +177,7 @@ fun ChatScreen(contactKey: String, viewModel: ChatViewModel = koinViewModel()) {
                     chatName = chatName,
                     launcher = launcher,
                     onOpenOnPhone = { viewModel.openOnPhone(contactKey) },
+                    openOnPhoneState = openOnPhoneState,
                     sendEnabled = canSend,
                 )
             }
@@ -267,6 +268,7 @@ private fun ReplyActions(
     chatName: String,
     launcher: ManagedActivityResultLauncher<Intent, ActivityResult>,
     onOpenOnPhone: () -> Unit,
+    openOnPhoneState: OpenOnPhoneState,
     sendEnabled: Boolean,
 ) {
     Column {
@@ -289,9 +291,11 @@ private fun ReplyActions(
             )
         }
 
-        FilledTonalButton(onClick = onOpenOnPhone, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            Text(stringResource(Res.string.open_on_phone), fontSize = 11.sp)
-        }
+        OpenOnPhoneButton(
+            state = openOnPhoneState,
+            onClick = onOpenOnPhone,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        )
     }
 }
 
