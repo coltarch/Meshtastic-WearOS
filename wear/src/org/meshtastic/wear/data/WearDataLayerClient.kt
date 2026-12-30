@@ -191,7 +191,7 @@ interface WearDataLayerClient {
 
     suspend fun relinkPhone(phone: WearPhoneRelink): Boolean = false
 
-    suspend fun sendCommand(path: String, payload: ByteArray? = null): Boolean
+    suspend fun sendOpenOnPhone(path: String, payload: ByteArray): Boolean
 }
 
 /** Play Services implementation; it contains no radio, database, network, USB, or worker dependencies. */
@@ -252,17 +252,36 @@ class PlayServicesWearDataLayerClient(
         }
     }
 
-    override suspend fun sendCommand(path: String, payload: ByteArray?): Boolean = try {
-        // Deliver-only: a dropped command is not a disconnect, so leave the sync state to synchronize().
+    override suspend fun sendOpenOnPhone(path: String, payload: ByteArray): Boolean = try {
+        // Queueing is the only confirmation available for this action.
         val nodes = withTimeoutOrNull(CONNECTION_TIMEOUT) { nodeClient.connectedNodes.await() }.orEmpty()
-        if (nodes.isEmpty()) {
-            false
-        } else {
-            withTimeoutOrNull(COMMAND_TIMEOUT) {
-                nodes.forEach { node -> messageClient.sendMessage(node.id, path, payload).await() }
-                true
-            } ?: false
-        }
+        withTimeoutOrNull(COMMAND_TIMEOUT) {
+            sendOpenOnPhoneCommand(
+                connected = nodes.map { it.id },
+                binding = {
+                    processingMutex.withLock {
+                        val privacy = watchPrivacyState(application)
+                        check(privacy.canUsePhoneBinding())
+                        privacy.phoneSource()
+                    }
+                },
+                confirmPhone = { source ->
+                    !WearRecoveryClient.confirm(application, source)?.phoneEpoch.isNullOrBlank()
+                },
+                submit = { target, bound ->
+                    // A relink may have happened while we queried the connected nodes or confirmed a phone.
+                    val submission = processingMutex.withLock {
+                        val privacy = watchPrivacyState(application)
+                        if (!privacy.canUsePhoneBinding() || privacy.phoneSource() != bound) {
+                            null
+                        } else {
+                            messageClient.sendMessage(target, path, payload)
+                        }
+                    }
+                    submission?.await() != null
+                },
+            )
+        } ?: false
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {

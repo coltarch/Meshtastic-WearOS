@@ -67,6 +67,9 @@ internal class WatchPrivacyState(
 
     fun phoneSource(): String? = preferences.getString("phoneSource", null)
 
+    /** Failed commits may have changed the in-memory preferences without persisting the binding. */
+    fun canUsePhoneBinding(): Boolean = !failedReplacement && !failedInitialBinding
+
     fun bindsPhone(source: String, epoch: String): Boolean {
         if (source.isBlank() || epoch.isBlank() || failedReplacement) return false
         return if (phoneSource() != null) {

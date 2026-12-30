@@ -39,7 +39,7 @@ internal class OpenOnPhoneAction(private val client: WearDataLayerClient) {
         var result = OpenOnPhoneState.Idle
         try {
             // A successful submission only means the command was queued for delivery.
-            if (!safeCatching { client.sendCommand(path, payload.encodeToByteArray()) }.getOrDefault(false)) {
+            if (!safeCatching { client.sendOpenOnPhone(path, payload.encodeToByteArray()) }.getOrDefault(false)) {
                 result = OpenOnPhoneState.Failed
             }
         } finally {
