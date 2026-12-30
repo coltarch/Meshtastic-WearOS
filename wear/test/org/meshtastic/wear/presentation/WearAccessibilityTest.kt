@@ -95,8 +95,8 @@ class WearAccessibilityTest {
         setContent {
             MaterialTheme {
                 Column {
-                    NodeCard(node = onlineNode, onNodeSelect = {})
-                    NodeCard(node = offlineNode, onNodeSelect = {})
+                    NodeCard(entry = NodeWithConnectivity(onlineNode, NodeConnectivity.Online), onNodeSelect = {})
+                    NodeCard(entry = NodeWithConnectivity(offlineNode, NodeConnectivity.Offline), onNodeSelect = {})
                 }
             }
         }

@@ -16,43 +16,114 @@
  */
 package org.meshtastic.wear.presentation
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.meshtastic.core.model.WearableNode
+import org.meshtastic.wear.presentation.model.WearableNodeRepository
 import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 class NodeConnectivityTest {
     private val redacted = WearableNode(1, "Hidden", "H", online = false, battery = null, snr = null, lastSeen = 0)
+    private val start = Instant.fromEpochMilliseconds(1_700_000_000_000)
+    private val fresh = redacted.copy(num = 2, online = true, lastSeen = start.toEpochMilliseconds())
 
     @Test
-    fun nodeConnectivityUsesOnlineAndLastSeenIndependentlyOfOtherTelemetry() {
-        val offline = redacted.copy(lastSeen = 1_700_000_000_000)
-        val online = offline.copy(online = true)
+    fun offlineAndUnknownKeepTheirSnapshotSemantics() = runTest {
+        val repository = WearableNodeRepository(FakeClock { start }, testScheduler.timeSource)
+        val offline = fresh.copy(online = false)
         val unknownWithTelemetry = redacted.copy(battery = 80, snr = 2f)
+        val legacyOnlineWithoutLastSeen = redacted.copy(online = true)
+        repository.updateNodes(listOf(fresh, offline, redacted, unknownWithTelemetry, legacyOnlineWithoutLastSeen))
 
-        assertEquals(NodeConnectivity.Online, online.connectivity)
-        assertEquals(NodeConnectivity.Offline, offline.connectivity)
-        assertEquals(NodeConnectivity.Unknown, redacted.connectivity)
-        assertEquals(NodeConnectivity.Unknown, unknownWithTelemetry.connectivity)
+        val states = repository.nodesWithConnectivity.first()
+
+        assertEquals(
+            listOf(
+                NodeConnectivity.Online,
+                NodeConnectivity.Offline,
+                NodeConnectivity.Unknown,
+                NodeConnectivity.Unknown,
+                NodeConnectivity.Unknown,
+            ),
+            states.map { it.connectivity },
+        )
+        assertEquals(NodeConnectivityCounts(1, 2, 3), states.connectivityCounts())
     }
 
     @Test
-    fun onlineCountsExcludeUnknownConnectivityFromTheDenominator() {
-        val online = redacted.copy(num = 2, online = true, lastSeen = 1_700_000_000_000)
-        val offline = redacted.copy(num = 3, lastSeen = 1_600_000_000_000)
+    fun activeCollectionExpiresNodesAtTheirBoundariesAndAcceptsFreshSnapshot() = runTest {
+        val clock = FakeClock { start + testScheduler.currentTime.milliseconds }
+        val repository = WearableNodeRepository(clock, testScheduler.timeSource)
+        val older = fresh.copy(num = 3, lastSeen = (start - 1.hours).toEpochMilliseconds())
+        val rendered = mutableListOf<List<NodeWithConnectivity>>()
+        repository.updateNodes(listOf(older, fresh, redacted))
+        backgroundScope.launch { repository.nodesWithConnectivity.collect { rendered.add(it) } }
+        runCurrent()
 
-        assertEquals(NodeConnectivityCounts(1, 2, 1), listOf(online, offline, redacted).connectivityCounts())
-        assertEquals(NodeConnectivityCounts(0, 0, 1), listOf(redacted).connectivityCounts())
-        assertEquals(NodeConnectivityCounts(0, 1, 0), listOf(offline).connectivityCounts())
+        advanceTimeBy(1.hours - 1.milliseconds)
+        runCurrent()
+        assertEquals(NodeConnectivityCounts(2, 2, 1), rendered.single().connectivityCounts())
+
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(NodeConnectivity.Offline, rendered.last().first { it.node == older }.connectivity)
+        assertEquals(NodeConnectivityCounts(1, 2, 1), rendered.last().connectivityCounts())
+        assertEquals(fresh, rendered.last().first().node)
+
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertEquals(NodeConnectivityCounts(0, 2, 1), rendered.last().connectivityCounts())
+        assertEquals(3, rendered.size)
+
+        val updated = fresh.copy(lastSeen = clock.now().toEpochMilliseconds())
+        repository.updateNodes(listOf(older, updated, redacted))
+        runCurrent()
+        assertEquals(NodeConnectivityCounts(1, 2, 1), rendered.last().connectivityCounts())
+        assertEquals(updated, rendered.last().first().node)
     }
 
     @Test
-    fun olderNodeJsonWithoutLastSeenEvidenceRemainsUnknown() {
+    fun collectingAgainExpiresFutureTimestampsEvenIfWatchClockMovedBackwards() = runTest {
+        var now = start
+        val repository = WearableNodeRepository(FakeClock { now }, testScheduler.timeSource)
+        val future = fresh.copy(lastSeen = (start + 24.hours).toEpochMilliseconds())
+        repository.updateNodes(listOf(future))
+
+        val collection = backgroundScope.launch {
+            repository.nodesWithConnectivity.collect { assertEquals(NodeConnectivity.Online, it.single().connectivity) }
+        }
+        runCurrent()
+        collection.cancelAndJoin()
+
+        now -= 1.hours
+        advanceTimeBy(2.hours)
+        repository.updateNodes(listOf(future))
+        assertEquals(NodeConnectivity.Offline, repository.nodesWithConnectivity.first().single().connectivity)
+    }
+
+    @Test
+    fun olderNodeJsonWithoutLastSeenEvidenceRemainsUnknown() = runTest {
+        val repository = WearableNodeRepository(FakeClock { start }, testScheduler.timeSource)
         val node =
             Json.decodeFromString<WearableNode>(
                 """{"num":1,"name":"Old","shortName":"O","online":false,"battery":null,"snr":null,"lastSeen":0}""",
             )
 
-        assertEquals(NodeConnectivity.Unknown, node.connectivity)
+        repository.updateNodes(listOf(node))
+        assertEquals(NodeConnectivity.Unknown, repository.nodesWithConnectivity.first().single().connectivity)
     }
+}
+
+private class FakeClock(private val readTime: () -> Instant) : Clock {
+    override fun now(): Instant = readTime()
 }

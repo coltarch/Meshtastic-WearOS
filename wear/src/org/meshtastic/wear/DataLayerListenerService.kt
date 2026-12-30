@@ -537,7 +537,7 @@ class DataLayerListenerService : WearableListenerService() {
                     WatchNotificationManager(this).cancelSyncedMessages(withQuickRepliesOnly = true)
 
                 WatchSyncCategory.RadioStatus ->
-                    nodeRepository.updateNodes(nodeRepository.syncedNodes.value.map(WearableNode::withoutRadioStatus))
+                    nodeRepository.updateNodes(nodeRepository.syncedNodes.map(WearableNode::withoutRadioStatus))
 
                 else -> Unit
             }
@@ -677,7 +677,7 @@ class DataLayerListenerService : WearableListenerService() {
 
             WatchSyncCategory.RadioStatus -> {
                 radioStatusRepository.updateStatus(null)
-                nodeRepository.updateNodes(nodeRepository.syncedNodes.value.map(WearableNode::withoutRadioStatus))
+                nodeRepository.updateNodes(nodeRepository.syncedNodes.map(WearableNode::withoutRadioStatus))
             }
         }
     }

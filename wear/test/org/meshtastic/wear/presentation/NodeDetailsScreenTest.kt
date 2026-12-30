@@ -77,7 +77,9 @@ class NodeDetailsScreenTest {
     fun `tapping a node card reports its numeric ID`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Alpha")
         var selectedNodeNum: Int? = null
-        setContent { MaterialTheme { NodeCard(node = node, onNodeSelect = { selectedNodeNum = it }) } }
+        setContent {
+            MaterialTheme { NodeCard(entry = node.unknownConnectivity(), onNodeSelect = { selectedNodeNum = it }) }
+        }
 
         onNodeWithText(node.name).performClick()
 
@@ -92,8 +94,8 @@ class NodeDetailsScreenTest {
         setContent {
             MaterialTheme {
                 Column {
-                    NodeCard(node = first, onNodeSelect = { selectedNodeNum = it })
-                    NodeCard(node = second, onNodeSelect = { selectedNodeNum = it })
+                    NodeCard(entry = first.unknownConnectivity(), onNodeSelect = { selectedNodeNum = it })
+                    NodeCard(entry = second.unknownConnectivity(), onNodeSelect = { selectedNodeNum = it })
                 }
             }
         }
@@ -117,7 +119,10 @@ class NodeDetailsScreenTest {
                 WearNavigationHost(
                     navController = navController,
                     mainPagerContent = {
-                        NodeCard(node = selected, onNodeSelect = { navController.navigate(nodeDetailsRoute(it)) })
+                        NodeCard(
+                            entry = selected.unknownConnectivity(),
+                            onNodeSelect = { navController.navigate(nodeDetailsRoute(it)) },
+                        )
                     },
                     nodeDetailsContent = { nodeNum ->
                         NodeDetailsScreen(nodeNum = nodeNum, onOpenOnPhone = {}, repository = repository)
@@ -230,7 +235,7 @@ class NodeDetailsScreenTest {
     fun `nullable battery and SNR rows are omitted safely`() = runComposeUiTest {
         val node = testNode(num = 101, name = "No telemetry", battery = null, snr = null)
 
-        setContent { MaterialTheme { NodeDetailsContent(node = node) } }
+        setContent { MaterialTheme { NodeDetailsContent(entry = node.unknownConnectivity()) } }
 
         onAllNodesWithText(getString(Res.string.battery)).assertCountEquals(0)
         onAllNodesWithText(getString(Res.string.snr)).assertCountEquals(0)
@@ -240,7 +245,7 @@ class NodeDetailsScreenTest {
     fun `a redacted node card shows unknown connectivity`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Hidden status", online = false, battery = null, snr = null)
 
-        setContent { MaterialTheme { NodeCard(node = node, onNodeSelect = {}) } }
+        setContent { MaterialTheme { NodeCard(entry = node.unknownConnectivity(), onNodeSelect = {}) } }
 
         onNodeWithText(getString(Res.string.unknown)).assertIsDisplayed()
     }
@@ -248,8 +253,12 @@ class NodeDetailsScreenTest {
     @Test
     fun `redacted node details show unknown connectivity`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Hidden status", online = false, battery = null, snr = null)
+        val repository = WearableNodeRepository()
+        repository.updateNodes(listOf(node))
 
-        setContent { MaterialTheme { NodeDetailsContent(node = node) } }
+        setContent {
+            MaterialTheme { NodeDetailsScreen(nodeNum = node.num, onOpenOnPhone = {}, repository = repository) }
+        }
 
         onNodeWithText(getString(Res.string.unknown)).assertIsDisplayed()
     }
@@ -258,7 +267,7 @@ class NodeDetailsScreenTest {
     fun `zero SNR remains a displayed measurement`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Zero SNR", snr = 0f)
 
-        setContent { MaterialTheme { NodeDetailsContent(node = node) } }
+        setContent { MaterialTheme { NodeDetailsContent(entry = node.unknownConnectivity()) } }
 
         onNode(hasScrollAction()).performTouchInput { swipeUp() }
         onAllNodesWithText("0.0 dB").assertCountEquals(1)
@@ -269,7 +278,11 @@ class NodeDetailsScreenTest {
         val node = testNode(num = 202, name = "Phone node")
         var openedNodeNum: Int? = null
 
-        setContent { MaterialTheme { NodeDetailsContent(node = node, onOpenOnPhone = { openedNodeNum = it }) } }
+        setContent {
+            MaterialTheme {
+                NodeDetailsContent(entry = node.unknownConnectivity(), onOpenOnPhone = { openedNodeNum = it })
+            }
+        }
 
         onNodeWithText(getString(Res.string.open_on_phone)).performClick()
 
@@ -289,7 +302,10 @@ class NodeDetailsScreenTest {
                 WearNavigationHost(
                     navController = navController,
                     mainPagerContent = {
-                        NodeCard(node = node, onNodeSelect = { navController.navigate(nodeDetailsRoute(it)) })
+                        NodeCard(
+                            entry = node.unknownConnectivity(),
+                            onNodeSelect = { navController.navigate(nodeDetailsRoute(it)) },
+                        )
                     },
                     nodeDetailsContent = { nodeNum ->
                         NodeDetailsScreen(nodeNum = nodeNum, onOpenOnPhone = {}, repository = repository)
@@ -309,7 +325,7 @@ class NodeDetailsScreenTest {
     @Test
     fun `a node card does not hide its status behind a content description`() = runComposeUiTest {
         val node = testNode(num = 101, name = "Alpha", battery = 82)
-        setContent { MaterialTheme { NodeCard(node = node, onNodeSelect = {}) } }
+        setContent { MaterialTheme { NodeCard(entry = node.unknownConnectivity(), onNodeSelect = {}) } }
 
         onNodeWithText(node.name).assertIsDisplayed()
         onNodeWithText("82%").assertIsDisplayed()
@@ -346,3 +362,5 @@ private fun testNode(
     lastSeen = lastSeen,
     favorite = favorite,
 )
+
+private fun WearableNode.unknownConnectivity() = NodeWithConnectivity(this, NodeConnectivity.Unknown)

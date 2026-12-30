@@ -16,12 +16,20 @@
  */
 package org.meshtastic.wear.presentation
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import org.jetbrains.compose.resources.StringResource
 import org.meshtastic.core.model.WearableNode
+import org.meshtastic.core.model.util.ONLINE_WINDOW_SECONDS
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.offline
 import org.meshtastic.core.resources.online
 import org.meshtastic.core.resources.unknown
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.time.TimeMark
 
 internal enum class NodeConnectivity(val label: StringResource) {
     Online(Res.string.online),
@@ -29,21 +37,57 @@ internal enum class NodeConnectivity(val label: StringResource) {
     Unknown(Res.string.unknown),
 }
 
-internal val WearableNode.connectivity: NodeConnectivity
-    get() =
-        when {
-            online -> NodeConnectivity.Online
+internal data class NodeWithConnectivity(val node: WearableNode, val connectivity: NodeConnectivity) {
+    val isOnline: Boolean
+        get() = connectivity == NodeConnectivity.Online
+}
 
-            // Redacted snapshots also encode online=false and lastSeen=0.
-            lastSeen > 0 -> NodeConnectivity.Offline
-
-            else -> NodeConnectivity.Unknown
+internal class NodeSnapshot(
+    val nodes: List<WearableNode>,
+    private val receivedAt: Instant,
+    private val receipt: TimeMark,
+) {
+    fun observeConnectivity(clock: Clock): Flow<List<NodeWithConnectivity>> = flow {
+        val expiries = nodes.map { node ->
+            // Bound a future last-heard time by receipt so phone/watch clock skew cannot prolong this snapshot.
+            if (node.online && node.lastSeen > 0) {
+                minOf(Instant.fromEpochMilliseconds(node.lastSeen), receivedAt) + ONLINE_WINDOW_SECONDS.seconds
+            } else {
+                null
+            }
         }
+        while (true) {
+            val now = currentTime(clock)
+            emit(
+                nodes
+                    .mapIndexed { index, node ->
+                        val expiry = expiries[index]
+                        val connectivity =
+                            when {
+                                // Redacted and older payloads without a last-heard time have no evidence to age.
+                                node.lastSeen <= 0 -> NodeConnectivity.Unknown
+
+                                expiry != null && now < expiry -> NodeConnectivity.Online
+
+                                else -> NodeConnectivity.Offline
+                            }
+                        NodeWithConnectivity(node, connectivity)
+                    }
+                    .sortedByDescending { it.isOnline },
+            )
+            val nextExpiry = expiries.asSequence().filterNotNull().filter { it > now }.minOrNull() ?: break
+            delay(nextExpiry - currentTime(clock))
+        }
+    }
+
+    // Elapsed time keeps a watch clock correction backwards from postponing expiry.
+    private fun currentTime(clock: Clock): Instant = maxOf(clock.now(), receivedAt + receipt.elapsedNow())
+}
 
 internal data class NodeConnectivityCounts(val online: Int, val known: Int, val unknown: Int)
 
-internal fun List<WearableNode>.connectivityCounts(): NodeConnectivityCounts {
-    val online = count { it.connectivity == NodeConnectivity.Online }
+internal fun List<NodeWithConnectivity>.connectivityCounts(): NodeConnectivityCounts {
+    val online = count { it.isOnline }
     val unknown = count { it.connectivity == NodeConnectivity.Unknown }
     return NodeConnectivityCounts(online, size - unknown, unknown)
 }

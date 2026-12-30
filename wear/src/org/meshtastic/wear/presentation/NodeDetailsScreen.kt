@@ -58,7 +58,6 @@ import org.meshtastic.core.common.util.DateFormatter
 import org.meshtastic.core.common.util.MetricFormatter
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.WatchSyncCategory
-import org.meshtastic.core.model.WearableNode
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.battery
 import org.meshtastic.core.resources.externally_powered
@@ -115,10 +114,10 @@ internal fun NodeDetailsScreen(
     onRetry: () -> Unit = {},
     openOnPhoneState: OpenOnPhoneState = OpenOnPhoneState.Idle,
 ) {
-    val nodes by repository.syncedNodes.collectAsStateWithLifecycle()
-    val selectedNode = nodeNum?.let { selectedNum -> nodes.firstOrNull { it.num == selectedNum } }
+    val nodes by repository.nodesWithConnectivity.collectNodeConnectivity()
+    val selectedNode = nodes.firstOrNull { it.node.num == nodeNum }
 
-    NodeDetailsContent(node = selectedNode, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState) {
+    NodeDetailsContent(entry = selectedNode, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState) {
         if (nodeNum != null && syncState != WearCompanionSyncState.Ready) {
             CompanionSyncStatus(state = syncState, onRetry = onRetry)
         } else {
@@ -130,7 +129,7 @@ internal fun NodeDetailsScreen(
 
 @Composable
 internal fun NodeDetailsContent(
-    node: WearableNode?,
+    entry: NodeWithConnectivity?,
     onOpenOnPhone: (Int) -> Unit = {},
     openOnPhoneState: OpenOnPhoneState = OpenOnPhoneState.Idle,
     unavailable: @Composable () -> Unit = { NodeUnavailableCard() },
@@ -146,21 +145,22 @@ internal fun NodeDetailsContent(
         ) {
             item { ListHeader { Text(text = stringResource(Res.string.node_list_help_node_details)) } }
 
-            if (node == null) {
+            if (entry == null) {
                 item { unavailable() }
             } else {
-                nodeDetailsItems(node = node, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState)
+                nodeDetailsItems(entry = entry, onOpenOnPhone = onOpenOnPhone, openOnPhoneState = openOnPhoneState)
             }
         }
     }
 }
 
 private fun TransformingLazyColumnScope.nodeDetailsItems(
-    node: WearableNode,
+    entry: NodeWithConnectivity,
     onOpenOnPhone: (Int) -> Unit,
     openOnPhoneState: OpenOnPhoneState,
 ) {
-    item { NodeDetailsHeader(node = node) }
+    val node = entry.node
+    item { NodeDetailsHeader(entry = entry) }
     item {
         OpenOnPhoneButton(
             state = openOnPhoneState,
@@ -232,9 +232,10 @@ private fun TransformingLazyColumnScope.nodeBatteryItem(batteryLevel: Int?) {
 }
 
 @Composable
-private fun NodeDetailsHeader(node: WearableNode) {
-    val statusText = stringResource(node.connectivity.label)
-    val statusColor = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY
+private fun NodeDetailsHeader(entry: NodeWithConnectivity) {
+    val node = entry.node
+    val statusText = stringResource(entry.connectivity.label)
+    val statusColor = if (entry.isOnline) COLOR_TEAL else COLOR_TEXT_SECONDARY
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),

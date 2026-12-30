@@ -35,6 +35,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -62,6 +64,8 @@ import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -87,11 +91,11 @@ import org.meshtastic.wear.presentation.components.TabChip
 
 @Composable
 fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinViewModel()) {
-    val allNodes by viewModel.nodes.collectAsStateWithLifecycle()
+    val allNodes by viewModel.nodes.collectNodeConnectivity()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var showFavs by remember { mutableStateOf(false) }
 
-    val displayed = if (showFavs) allNodes.filter { it.favorite } else allNodes
+    val displayed = if (showFavs) allNodes.filter { it.node.favorite } else allNodes
     val listState = rememberTransformingLazyColumnState()
 
     ScreenScaffold(scrollState = listState) { padding ->
@@ -124,14 +128,23 @@ fun NodesScreen(onNodeSelect: (Int) -> Unit, viewModel: NodesViewModel = koinVie
             } else if (displayed.isEmpty() && allNodes.isNotEmpty()) {
                 item { EmptyFavourites() }
             } else {
-                items(displayed.sortedByDescending { it.online }) { node ->
-                    NodeCard(node = node, onNodeSelect = onNodeSelect)
-                }
+                items(displayed) { entry -> NodeCard(entry = entry, onNodeSelect = onNodeSelect) }
             }
 
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
+}
+
+@Composable
+internal fun Flow<List<NodeWithConnectivity>>.collectNodeConnectivity(): State<List<NodeWithConnectivity>> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val connectivity =
+        remember(this, lifecycleOwner) {
+            // Keep updating while visible, and read the current time again when the screen resumes.
+            lifecycleOwner.lifecycle.currentStateFlow.flatMapLatest { this }
+        }
+    return connectivity.collectAsStateWithLifecycle(initialValue = emptyList(), lifecycleOwner = lifecycleOwner)
 }
 
 @Composable
@@ -214,9 +227,10 @@ private fun EmptyFavourites() {
 }
 
 @Composable
-fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
+internal fun NodeCard(entry: NodeWithConnectivity, onNodeSelect: (Int) -> Unit) {
+    val node = entry.node
     val statusColor =
-        when (node.connectivity) {
+        when (entry.connectivity) {
             NodeConnectivity.Online -> COLOR_NEON_GREEN
             NodeConnectivity.Offline -> COLOR_OFFLINE_GRAY
             NodeConnectivity.Unknown -> COLOR_SURFACE2
@@ -236,24 +250,24 @@ fun NodeCard(node: WearableNode, onNodeSelect: (Int) -> Unit) {
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NodeAvatar(node = node)
+                NodeAvatar(entry = entry)
 
                 Spacer(Modifier.width(8.dp))
 
-                NodeInfo(node = node, modifier = Modifier.weight(1f))
+                NodeInfo(entry = entry, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun NodeAvatar(node: WearableNode) {
+private fun NodeAvatar(entry: NodeWithConnectivity) {
     Box(
         modifier =
         Modifier.size(34.dp)
             .clip(CircleShape)
             .background(
-                if (node.online) {
+                if (entry.isOnline) {
                     Brush.radialGradient(listOf(COLOR_TEAL_DIM, Color(COLOR_NODES_BG)))
                 } else {
                     Brush.radialGradient(listOf(COLOR_SURFACE2, COLOR_SURFACE1))
@@ -262,16 +276,17 @@ private fun NodeAvatar(node: WearableNode) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = node.shortName,
+            text = entry.node.shortName,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
+            color = if (entry.isOnline) COLOR_TEAL else COLOR_TEXT_SECONDARY,
         )
     }
 }
 
 @Composable
-private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
+private fun NodeInfo(entry: NodeWithConnectivity, modifier: Modifier = Modifier) {
+    val node = entry.node
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -289,9 +304,9 @@ private fun NodeInfo(node: WearableNode, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                text = stringResource(node.connectivity.label),
+                text = stringResource(entry.connectivity.label),
                 fontSize = 9.sp,
-                color = if (node.online) COLOR_TEAL else COLOR_TEXT_SECONDARY,
+                color = if (entry.isOnline) COLOR_TEAL else COLOR_TEXT_SECONDARY,
                 modifier = Modifier.padding(start = 4.dp),
             )
         }
