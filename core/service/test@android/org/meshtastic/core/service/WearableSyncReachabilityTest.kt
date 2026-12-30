@@ -41,18 +41,23 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.Node
+import com.google.android.gms.wearable.PutDataRequest
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.meshtastic.core.common.di.ApplicationCoroutineScope
 import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.model.WatchSyncCategory
+import org.meshtastic.core.model.WatchSyncCompletion
 import org.meshtastic.core.model.WatchSyncPaths
 import org.meshtastic.core.repository.WatchConnectionError
 import org.meshtastic.core.repository.WatchConnectionState
@@ -76,25 +81,101 @@ class WearableSyncReachabilityTest {
 
     @Test fun failedCompletionLeavesTheWatchUnreachableAndDoesNotRecordASend() = verifyLateCompletion(succeeds = false)
 
-    private fun verifyLateCompletion(succeeds: Boolean) = runTest {
-        val prefs =
-            FakeWatchPrefs().apply {
-                syncPreferences.value =
-                    WatchSyncPreferences(
-                        syncNodes = false,
-                        syncChannels = false,
-                        syncRecentMessages = false,
-                        syncQuickReplies = false,
-                        syncRadioStatus = true,
-                    )
+    @Test fun targetedSyncKeepsBothWatchesReachableUntilACapabilityChange() = verifyTargetedSync(targetReachable = true)
+
+    @Test
+    fun missingTargetFailsOnlyItsRequestAndKeepsTheOtherWatchReachable() = verifyTargetedSync(targetReachable = false)
+
+    private fun verifyTargetedSync(targetReachable: Boolean) = runTest {
+        val prefs = radioStatusOnlyPrefs()
+        val target = watch("a", "Watch A")
+        val other = watch("b", "Watch B")
+        val unreachable = capability()
+        val clients = mock<WearableClients>()
+        lateinit var listener: CapabilityClient.OnCapabilityChangedListener
+        every { clients.addListener(any(), any()) } calls
+            {
+                listener = it.args[0] as CapabilityClient.OnCapabilityChangedListener
+                Tasks.forResult(Unit)
             }
-        val watch = mock<Node>()
-        every { watch.id } returns "watch"
-        every { watch.displayName } returns "Watch"
-        val reachable = mock<CapabilityInfo>()
-        every { reachable.nodes } returns setOf(watch)
-        val unreachable = mock<CapabilityInfo>()
-        every { unreachable.nodes } returns emptySet()
+        var reachable = unreachable
+        every { clients.getCapability(any(), any()) } calls { Tasks.forResult(reachable) }
+        every { clients.deleteDataItems(any<Uri>()) } returns Tasks.forResult(1)
+        var radioStatusSnapshots = 0
+        every { clients.putDataItem(any()) } calls
+            {
+                val request = it.args[0] as PutDataRequest
+                if (request.uri.path == WatchSyncCategory.RadioStatus.snapshotPath(0)) radioStatusSnapshots++
+                Tasks.forResult(mock<DataItem>())
+            }
+        val completion = TaskCompletionSource<Int>()
+        val messages = mutableListOf<Triple<String, String, ByteArray?>>()
+        every { clients.sendMessage(any(), any(), any()) } calls
+            {
+                val path = it.args[1] as String
+                messages.add(Triple(it.args[0] as String, path, it.args[2] as ByteArray?))
+                if (path == WatchSyncPaths.VERSIONED_COMPLETION) completion.task else Tasks.forResult(1)
+            }
+        val state = WatchSyncStateHolder()
+        val service = createService(clients, prefs, state)
+        service.start()
+        runCurrent()
+        assertEquals(0, messages.size)
+
+        reachable = if (targetReachable) capability(target, other) else capability(other)
+        val requestId = "78f6639f-83d6-427d-a142-5d01bd78dfbe"
+        service.forceSync(target.id, requestId, versionedCompletion = true)
+        runCurrent()
+
+        assertEquals(setOf(target.id), messages.map { it.first }.toSet())
+        val requestMessages = messages.filterNot { (_, path) ->
+            path == WatchSyncPaths.CLEAR_CATEGORY || path == WatchSyncPaths.VERSIONED_CLEAR
+        }
+        assertNull(prefs.lastSuccessfulSyncMillis.value)
+        if (targetReachable) {
+            assertEquals(2, state.state.value.reachableWatchCount)
+            assertEquals(WatchConnectionState.Syncing, state.state.value.connectionState)
+            assertEquals(1, radioStatusSnapshots)
+            assertEquals(
+                listOf(
+                    WatchSyncPaths.SYNC_STARTED,
+                    WatchSyncPaths.VERSIONED_PAYLOAD,
+                    WatchSyncPaths.VERSIONED_COMPLETION,
+                ),
+                requestMessages.map { it.second },
+            )
+            assertEquals(requestId, requestMessages.first().third?.decodeToString())
+            val envelope = assertNotNull(requestMessages.last().third).decodeToString()
+            assertEquals(requestId, Json.decodeFromString<WatchSyncCompletion>(envelope).requestId)
+
+            listener.onCapabilityChanged(unreachable)
+            assertEquals(0, state.state.value.reachableWatchCount)
+            assertEquals(WatchSyncProgress(WatchSyncStage.RadioStatus, 1, 1), state.state.value.syncProgress)
+            completion.setResult(1)
+            runCurrent()
+
+            assertEquals(0, state.state.value.reachableWatchCount)
+            assertEquals(WatchConnectionState.Disconnected, state.state.value.connectionState)
+            assertEquals(
+                assertNotNull(prefs.lastSuccessfulSyncMillis.value),
+                state.state.value.lastSuccessfulSyncMillis,
+            )
+        } else {
+            assertEquals(1, state.state.value.reachableWatchCount)
+            assertEquals(other.displayName, state.state.value.watchName)
+            assertEquals(WatchConnectionState.SyncFailed, state.state.value.connectionState)
+            assertEquals(0, radioStatusSnapshots)
+            val failure = messages.single()
+            assertEquals(WatchSyncPaths.SYNC_FAILED, failure.second)
+            assertEquals(requestId, failure.third?.decodeToString())
+        }
+        assertNull(state.state.value.syncProgress)
+    }
+
+    private fun verifyLateCompletion(succeeds: Boolean) = runTest {
+        val prefs = radioStatusOnlyPrefs()
+        val reachable = capability(watch("watch", "Watch"))
+        val unreachable = capability()
         val clients = mock<WearableClients>()
         lateinit var listener: CapabilityClient.OnCapabilityChangedListener
         every { clients.addListener(any(), any()) } calls
@@ -125,23 +206,7 @@ class WearableSyncReachabilityTest {
             }
 
         val state = WatchSyncStateHolder()
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val service =
-            WearableSyncService(
-                clients,
-                prefs,
-                FakeNodeRepository(),
-                mock(),
-                mock(),
-                mock(),
-                FakeServiceRepository(),
-                state,
-                CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
-                object : ApplicationCoroutineScope {
-                    override val coroutineContext = backgroundScope.coroutineContext
-                },
-                ApplicationProvider.getApplicationContext(),
-            )
+        val service = createService(clients, prefs, state)
         service.start()
         runCurrent()
         assertEquals(1, statuses.count { it == WatchSyncPaths.SYNC_STARTED })
@@ -179,5 +244,48 @@ class WearableSyncReachabilityTest {
         }
         assertEquals(0, state.state.value.reachableWatchCount)
         assertNull(state.state.value.syncProgress)
+    }
+
+    private fun radioStatusOnlyPrefs() = FakeWatchPrefs().apply {
+        syncPreferences.value =
+            WatchSyncPreferences(
+                syncNodes = false,
+                syncChannels = false,
+                syncRecentMessages = false,
+                syncQuickReplies = false,
+                syncRadioStatus = true,
+            )
+    }
+
+    private fun watch(id: String, displayName: String) = mock<Node>().also {
+        every { it.id } returns id
+        every { it.displayName } returns displayName
+    }
+
+    private fun capability(vararg watches: Node) = mock<CapabilityInfo>().also {
+        every { it.nodes } returns watches.toSet()
+    }
+
+    private fun TestScope.createService(
+        clients: WearableClients,
+        prefs: FakeWatchPrefs,
+        state: WatchSyncStateHolder,
+    ): WearableSyncService {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return WearableSyncService(
+            clients,
+            prefs,
+            FakeNodeRepository(),
+            mock(),
+            mock(),
+            mock(),
+            FakeServiceRepository(),
+            state,
+            CoroutineDispatchers(dispatcher, dispatcher, dispatcher),
+            object : ApplicationCoroutineScope {
+                override val coroutineContext = backgroundScope.coroutineContext
+            },
+            ApplicationProvider.getApplicationContext(),
+        )
     }
 }
