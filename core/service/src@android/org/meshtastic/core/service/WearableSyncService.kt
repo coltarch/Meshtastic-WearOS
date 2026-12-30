@@ -38,15 +38,19 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
@@ -250,9 +254,12 @@ class WearableSyncService(
                             add(serviceRepository.connectionState.drop(1).map { Unit })
                         }
                     }
-                    if (invalidations.isEmpty()) emptyFlow() else merge(*invalidations.toTypedArray())
+                    if (invalidations.isEmpty()) {
+                        emptyFlow()
+                    } else {
+                        merge(*invalidations.toTypedArray()).debounceWithMaxWait()
+                    }
                 }
-                .debounce(REPOSITORY_SYNC_DEBOUNCE)
                 .collect { if (connectivityAllowed) repositoryInvalidations.trySend(Unit) }
         }
     }
@@ -848,9 +855,36 @@ class WearableSyncService(
         // Five categories can each need cleanup and payload operations with individual timeouts.
         private val REQUEST_SYNC_TIMEOUT = 720.seconds
         private val CLEANUP_RETRY_DELAY = 1.seconds
-        private val REPOSITORY_SYNC_DEBOUNCE = 750.milliseconds
     }
 }
+
+// Flush after a quiet period or a fixed maximum wait, whichever comes first.
+// The caller still serializes publication and rechecks privacy when it runs.
+private fun Flow<Unit>.debounceWithMaxWait(): Flow<Unit> = flow {
+    coroutineScope {
+        val signals = this@debounceWithMaxWait.conflate().produceIn(this)
+        try {
+            while (signals.receiveCatching().isSuccess) {
+                var closed = false
+                withTimeoutOrNull(REPOSITORY_SYNC_MAX_WAIT) {
+                    var next = withTimeoutOrNull(REPOSITORY_SYNC_DEBOUNCE) { signals.receiveCatching() }
+                    while (next != null && !next.isClosed) {
+                        next = withTimeoutOrNull(REPOSITORY_SYNC_DEBOUNCE) { signals.receiveCatching() }
+                    }
+                    next?.exceptionOrNull()?.let { throw it }
+                    closed = next?.isClosed == true
+                }
+                emit(Unit)
+                if (closed) break
+            }
+        } finally {
+            signals.cancel()
+        }
+    }
+}
+
+private val REPOSITORY_SYNC_DEBOUNCE = 750.milliseconds
+private val REPOSITORY_SYNC_MAX_WAIT = 3.seconds
 
 private val WatchConnectionState.isSynchronizationActive: Boolean
     get() = this == WatchConnectionState.CheckingConnection || this == WatchConnectionState.Syncing
